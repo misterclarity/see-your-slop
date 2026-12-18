@@ -5,6 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>See Your Slop</title>
 <meta name="claude:search" content="A converter that turns Python, JavaScript or TypeScript source code into a cross-stitch style pattern on chart paper, and a motif editor that works the other way. Paste code and each statement becomes a motif, nested blocks become frames and names become colours; or build a program by adding motifs and typing names and values, and the page writes the Python or JavaScript. A code visualiser and block-style visual programming editor, also describable as code as embroidery chart.">
+<meta name="description" content="Paste a GitHub link or some code and see it as a cross-stitch pattern. Each statement is a motif, each nested block a frame, each name a set of colours.">
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="See Your Slop">
+<meta property="og:description" content="Paste a GitHub link or some code and see it as a cross-stitch pattern.">
+<meta property="og:url" content="https://misterclarity.github.io/see-your-slop/">
+<meta property="og:image" content="https://misterclarity.github.io/see-your-slop/social.png">
+<meta property="og:image:alt" content="A cross-stitch style pattern drawn from a small program">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Karla:wght@400;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
@@ -79,7 +89,8 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 #gh-status.warn{color:var(--ink);border-left:6px solid var(--orange);padding-left:10px}
 .files{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:10px;align-items:start}
 .file{display:grid;gap:5px;width:100%;text-align:left;padding:6px;background:var(--paper)}
-.thumb{display:block;width:100%;height:auto;image-rendering:pixelated;background:#f8f6f1;border:1px solid var(--rule)}
+.thumb{display:block;max-width:100%;height:auto;margin:0 auto;image-rendering:pixelated;background:#f8f6f1;border:1px solid var(--rule)}
+#gh-filter{flex:1 1 10rem;min-width:0;font:400 1rem/1.4 var(--mono);color:var(--ink);background:var(--paper);border:2px solid var(--ink);border-radius:0;padding:9px 10px}
 .fname{font:500 .85rem/1.25 var(--mono);overflow-wrap:anywhere}
 .fdir,.fmeta{font:400 .75rem/1.3 var(--mono);color:var(--muted);overflow-wrap:anywhere}
 .file[aria-pressed="true"] .fdir,.file[aria-pressed="true"] .fmeta{color:var(--sheet)}
@@ -95,10 +106,20 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
   </form>
   <div id="gh-panel" hidden>
     <p class="hint" id="gh-status" role="status"></p>
+    <div class="row" id="gh-tools" hidden>
+      <div class="seg" role="radiogroup" aria-label="Order of the files">
+        <input type="radio" name="gh-sort" id="gh-sort-path" value="path" checked><label for="gh-sort-path">By folder</label>
+        <input type="radio" name="gh-sort" id="gh-sort-size" value="size"><label for="gh-sort-size">Largest first</label>
+      </div>
+      <input type="search" id="gh-filter" placeholder="Filter by name" aria-label="Filter the files by name" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
+      <span class="hint" id="gh-busy" role="status"></span>
+    </div>
     <ol class="files" id="gh-files"></ol>
     <div class="row">
       <button type="button" id="gh-more" hidden></button>
       <button type="button" id="gh-borrowed" hidden></button>
+      <button type="button" id="gh-share" hidden>Share this view</button>
+      <span class="hint" id="gh-shared" role="status"></span>
     </div>
   </div>
   <div class="row">
@@ -195,14 +216,20 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 #note{margin:0;font-size:.92rem;color:var(--muted)}
 #note.warn{color:var(--ink);border-left:6px solid var(--orange);padding-left:10px}
 .frame{border:2px solid var(--ink);background:#f8f6f1;min-height:160px;overflow-x:auto;position:relative}
-#pattern img{display:block;width:100%;height:auto;cursor:pointer}
+#pattern img{display:block;width:100%;height:auto;cursor:pointer;max-width:calc(var(--cells) * 12px)}
+.result.no-guide{grid-template-columns:minmax(0,1fr)}
+.result.no-guide #pattern img{max-width:none}        /* with the guide hidden, the picture takes the whole width */
+.head .row{gap:8px}
 .mark{position:absolute;border:3px solid #1d4ed8;box-shadow:0 0 0 2px #fffdf8;pointer-events:none}
 </style>
 <div class="result">
   <section class="sheet output" aria-labelledby="h-pattern">
     <div class="head">
       <h2 id="h-pattern">Its pattern</h2>
-      <button type="button" id="save" hidden>Save image</button>
+      <div class="row">
+        <button type="button" id="guide-toggle" aria-expanded="true" aria-controls="legend">Hide the reading guide</button>
+        <button type="button" id="save" hidden>Save image</button>
+      </div>
     </div>
     <div class="options">
       <div class="row" role="radiogroup" aria-labelledby="l-style">
@@ -225,6 +252,7 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
     </div>
     <ul id="stats" aria-label="Counts for this code"></ul>
     <p id="note" role="status">Loading the parsers.</p>
+    <p class="hint" id="drawing" role="status" hidden></p>
     <div class="frame" id="pattern"></div>
     <p class="hint">Read each panel left to right, then down. Tap a motif to see the line it was drawn from. A long pattern is drawn in sections; on a phone, press and hold a section to keep it.</p>
   </section>
@@ -245,7 +273,7 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 .legend ul.alphabet{grid-template-columns:repeat(auto-fill,minmax(34px,1fr));gap:10px 4px}
 .legend .alphabet li{grid-template-columns:1fr;justify-items:center;gap:3px;font:500 .8rem/1 var(--mono)}
 </style>
-  <aside class="sheet legend" aria-labelledby="h-legend">
+  <aside class="sheet legend" id="legend" aria-labelledby="h-legend">
     <h2 id="h-legend">How to read it</h2>
     <h3>Motifs</h3>
     <ul>
@@ -313,7 +341,9 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 <style>
 /* pinned to the bottom of the screen: the way back to the top, and under it what the tapped motif is */
 #dock{position:fixed;left:0;right:0;bottom:0;z-index:10;display:grid;justify-items:end;gap:12px;padding:0 16px 16px;pointer-events:none}
-#dock > *{pointer-events:auto;box-shadow:4px 4px 0 var(--ink)}
+#dock-row{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:12px}
+#dock-row > *,#tapped{pointer-events:auto;box-shadow:4px 4px 0 var(--ink)}
+#jump{font:500 1rem/1 var(--mono);color:var(--ink);background:var(--sheet);border:2px solid var(--ink);border-radius:0;padding:9px 10px;max-width:12.5rem}
 #tapped{justify-self:stretch;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;align-items:start;background:var(--sheet);border:2px solid var(--ink);border-left:8px solid #1d4ed8;padding:10px 10px 10px 12px}
 @media (min-width:760px){#tapped{justify-self:end;width:min(640px,100%)}}
 #tapped-words{display:grid;gap:4px;min-width:0}
@@ -323,7 +353,10 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 #tapped-edit{grid-column:1 / -1;justify-self:start}
 </style>
 <div id="dock">
-  <button type="button" id="to-top" hidden>↑ Back to top</button>
+  <div id="dock-row">
+    <select id="jump" aria-label="Jump to a function or class" hidden></select>
+    <button type="button" id="to-top" hidden>↑ Back to top</button>
+  </div>
   <div id="tapped" hidden>
     <div id="tapped-words" role="status"><span id="tapped-what"></span><code id="tapped-text"></code></div>
     <button type="button" id="tapped-close" aria-label="Close">×</button>
@@ -332,7 +365,8 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 </div>
 
 <script type="module">
-import { buildPattern, boxAt, colourway, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, glyphGrid, letterGrid, squareGrid, ALPHABET } from "./pattern.js";
+import { buildPattern, boxAt, outline, colourway, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, glyphGrid, letterGrid, squareGrid, ALPHABET } from "./pattern.js";
+import { thumbnail } from "./thumb.js";
 import { makeParsers, readCode, LANGUAGE_NAMES } from "./read.js";
 import { parseLink, listRepo, fetchFile, languageOf, LARGE } from "./github.js";
 import { SAMPLES } from "./samples.js";
@@ -429,27 +463,33 @@ async function pngOf(ix) {
 }
 
 // One image per section of rows, stacked without gaps.
-async function draw(pattern, text) {
-  const mine = ++drawing;
+async function draw(pattern, text, jumps) {
+  const mine = ++drawing, progress = $("drawing");
   // Drawn larger than shown, so lines stay even when the browser scales the picture down.
-  const cell = Math.max(6, Math.min(24, Math.round(1200 / pattern.w), Math.floor(Math.sqrt(24e6 / (pattern.w * pattern.h)))));
-  const rows = Math.max(20, Math.floor(8000 / cell)), made = [], next = [];
+  const cell = Math.max(6, Math.min(30, Math.round(1200 / pattern.w), Math.floor(Math.sqrt(24e6 / (pattern.w * pattern.h)))));
+  const rows = Math.max(20, Math.floor(8000 / cell)), count = Math.ceil(pattern.h / rows), next = [];
+  let shown = 0;
   for (let from = 0; from < pattern.h; from += rows) {
     const to = Math.min(pattern.h, from + rows);
     const blob = await pngOf(renderIndexed(pattern, cell, { from, to }));
     const el = new Image(), src = URL.createObjectURL(blob);
-    next.push(src);
     el.src = src; el.alt = from ? "" : mode === "write" ? "Pattern drawn from your program" : "Pattern drawn from the code above";
-    el.style.maxWidth = pattern.w * 12 + "px";
+    el.style.setProperty("--cells", pattern.w);
     el.dataset.from = from; el.dataset.rows = to - from;
-    await el.decode().catch(() => {});                                               // sized before it is shown, so marks land in the right place
-    if (mine !== drawing) { next.forEach((u) => URL.revokeObjectURL(u)); return; }   // newer text arrived meanwhile
-    made.push(el);
+    await el.decode().catch(() => {});                 // sized before it is shown, so marks land in the right place
+    if (mine !== drawing) { URL.revokeObjectURL(src); return; }      // newer text arrived meanwhile
+    next.push(src);
+    if (shown++) box.append(el);
+    else {                                             // the first section replaces the old picture; the rest follow as they are made
+      box.replaceChildren(el);
+      urls.forEach((u) => URL.revokeObjectURL(u)); urls = next;
+      current = { pattern, cell, text, starts: lineStarts(text) };
+      saveBtn.disabled = false;
+      fillJump(jumps);
+    }
+    progress.hidden = shown >= count;
+    progress.textContent = shown < count ? `Drawing a long pattern: section ${shown} of ${count} is up.` : "";
   }
-  box.replaceChildren(...made);
-  urls.forEach((u) => URL.revokeObjectURL(u)); urls = next;
-  current = { pattern, cell, text, starts: lineStarts(text) };
-  saveBtn.disabled = false;
   if (mode === "write") markStep(editor.selected); else placeMarks();
 }
 
@@ -457,7 +497,7 @@ function convert() {
   if (!parsers) return;
   const { text, choice } = source();
   if (!text.trim()) {
-    drawing++; setStats([]); box.replaceChildren(); current = null; saveBtn.disabled = true; clearTapped();
+    drawing++; setStats([]); box.replaceChildren(); current = null; saveBtn.disabled = true; clearTapped(); fillJump([]); $("drawing").hidden = true;
     note.className = ""; note.textContent = mode === "write" ? "Add a step above to see its pattern." : "Paste some code above to see its pattern.";
     if (mode === "write") editor.setLooks(new Map());
     return;
@@ -467,7 +507,7 @@ function convert() {
   const style = picked("style"), width = +picked("width");
   const pattern = buildPattern(ir, { width, style });
   const s = pattern.stats;
-  draw(pattern, text);
+  draw(pattern, text, outline(ir));
   if (mode === "write") editor.setLooks(looksFrom(ir, lineStarts(text), written.python.ids));
 
   setStats([
@@ -515,7 +555,7 @@ const MEANING = {
   raise: ["X", "raise or throw"], expr: ["Cross", "other expression"], jump: ["Dot", "pass, break or continue"],
   comment: ["Checker", "comment"], doc: ["Hatch", "docstring"],
   number: ["Number square", "a number given to a name"], text: ["Dotted square", "text given to a name"],
-  panel: ["Panel", "one function"], medallion: ["Medallion", "a short function, folded four ways"],
+  panel: ["Panel", "one function"], medallion: ["Medallion", "a short function, folded four ways"], class: ["Class panel", "a class and its methods"],
 };
 // The bar at the bottom of the screen: what was tapped, and its line. It is
 // shown for a tap on the pattern, which can be far from the top of the page.
@@ -538,6 +578,21 @@ function markStep(id) {
 }
 function stepSelected(id) { hideBar(); if (mode === "write") markStep(id); }
 
+// A motif or a panel was picked, by a tap or from the jump list: mark it and say what it is.
+function choose(hit) {
+  const line = lineOf(current.starts, hit.at);
+  if (mode === "write") {
+    const id = written.python.ids[line], step = id && editor.find(id);
+    if (!step) return false;
+    editor.select(id);                       // opens the step; the page stays where it is
+    showBar(hit.glyph, `${KINDS[step.t].label}: ${summary(step)}`, true);
+    return true;
+  }
+  tapped = { at: hit.at };
+  showBar(hit.glyph, `Line ${line + 1}: ${current.text.slice(current.starts[line], current.starts[line + 1] ?? current.text.length).trim()}`, false);
+  placeMarks();
+  return true;
+}
 box.addEventListener("click", (e) => {
   const img = e.target.closest("img");
   if (!img || !current) return;
@@ -546,18 +601,45 @@ box.addEventListener("click", (e) => {
   const y = +img.dataset.from + Math.floor((e.clientY - r.top) / r.height * +img.dataset.rows);
   const hit = boxAt(p.boxes, x, y);
   if (!hit) { if (mode === "write") editor.select(null); else clearTapped(); return; }
-  const line = lineOf(current.starts, hit.at);
-  if (mode === "write") {
-    const id = written.python.ids[line], step = id && editor.find(id);
-    if (!step) return;
-    editor.select(id);                       // opens the step; the page stays where it is
-    showBar(hit.glyph, `${KINDS[step.t].label}: ${summary(step)}`, true);
-    return;
-  }
-  tapped = { at: hit.at };
-  showBar(hit.glyph, `Line ${line + 1}: ${current.text.slice(current.starts[line], current.starts[line + 1] ?? current.text.length).trim()}`, false);
-  placeMarks();
+  choose(hit);
 });
+
+// ---- the jump list: the functions and classes of a long pattern, one tap away
+// It sits beside Back to top while the pattern is on screen.
+const jump = $("jump");
+let jumpCount = 0, patternInView = !("IntersectionObserver" in self);
+function showJump() { jump.hidden = jumpCount < 2 || !patternInView; }
+function fillJump(entries) {
+  const p = current && current.pattern, known = p ? new Set(p.boxes.filter((b) => b.band).map((b) => b.at)) : new Set();
+  const list = (entries || []).filter((e) => known.has(e.at)), first = document.createElement("option");
+  first.value = ""; first.textContent = "Jump to…";
+  jump.replaceChildren(first, ...list.map((e) => { const o = document.createElement("option"); o.value = e.at; o.textContent = e.name; return o; }));
+  jumpCount = list.length;
+  showJump();
+}
+if ("IntersectionObserver" in self) new IntersectionObserver((entries) => { patternInView = entries[entries.length - 1].isIntersecting; showJump(); }).observe(box);
+jump.addEventListener("change", () => {
+  const at = +jump.value, hit = jump.value !== "" && current && current.pattern.boxes.find((b) => b.band && b.at === at);
+  jump.value = "";
+  if (!hit) return;
+  const img = [...box.querySelectorAll("img")].find((i) => hit.y >= +i.dataset.from && hit.y < +i.dataset.from + +i.dataset.rows);
+  if (!img) return;                          // that part of a long pattern is still being drawn
+  choose(hit);
+  const top = img.getBoundingClientRect().top + scrollY + (hit.y - +img.dataset.from) * (img.clientHeight / +img.dataset.rows);
+  scrollTo({ top: Math.max(0, top - 16), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+});
+
+// ---- the reading guide can be put away, and the picture then takes the whole width
+function setGuide(shown) {
+  $("legend").hidden = !shown;
+  document.querySelector(".result").classList.toggle("no-guide", !shown);
+  const b = $("guide-toggle");
+  b.setAttribute("aria-expanded", String(shown));
+  b.textContent = shown ? "Hide the reading guide" : "Show the reading guide";
+  placeMarks();
+}
+$("guide-toggle").addEventListener("click", () => { setGuide($("legend").hidden); saveDraft(); });
+
 $("tapped-edit").addEventListener("click", () => { if (editor.selected) editor.select(editor.selected, { scroll: true, focus: editor.selected }); });
 $("tapped-close").addEventListener("click", () => { if (mode === "write") hideBar(); else clearTapped(); });
 addEventListener("resize", placeMarks);
@@ -686,7 +768,7 @@ for (const r of document.querySelectorAll('input[name="mode"]')) r.addEventListe
 // Outside Claude the page may fetch from other sites, so a pasted link can be
 // read directly: one request lists a repository, and each file is fetched
 // when its card comes into view. Inside Claude this part stays hidden.
-const gh = { where: null, listing: null, shown: 0, borrowed: false, texts: new Map(), open: null, ask: 0, run: 0 };   // ask: which link; run: which drawing of the gallery
+const gh = { where: null, listing: null, shown: 0, borrowed: false, texts: new Map(), thumbs: new Map(), open: null, ask: 0, run: 0, order: "path", filter: "" };   // ask: which link; run: which drawing of the gallery
 const PAGE = 48, THUMB_HEIGHT = 240;
 const ghForm = $("gh-form"), ghLink = $("gh-link"), ghPanel = $("gh-panel"), ghFiles = $("gh-files");
 function ghSay(words, warn = false) { const p = $("gh-status"); p.textContent = words; p.className = warn ? "hint warn" : "hint"; ghPanel.hidden = false; }
@@ -696,6 +778,8 @@ function ghRemember() {                    // the address then leads back to the
   const q = new URLSearchParams({ link: linkOf(gh.where) });
   if (gh.open && gh.where.kind !== "file") q.set("file", gh.open);
   try { history.replaceState(null, "", "?" + q + location.hash); } catch { /* the view is unchanged; only the address is not updated */ }
+  document.title = `${gh.open && gh.where.kind !== "file" ? gh.open.split("/").pop() + " · " : gh.where.kind === "file" ? gh.where.path.split("/").pop() + " · " : ""}${gh.where.owner}/${gh.where.repo} · See Your Slop`;
+  $("gh-share").hidden = false; $("gh-shared").textContent = "";
 }
 function ghText(file) {
   if (!gh.texts.has(file.path)) {
@@ -707,23 +791,34 @@ function ghText(file) {
 }
 // a few files at a time, as their cards come into view
 const waiting = []; let busy = 0;
-function pump() { while (busy < 4 && waiting.length) { busy++; waiting.shift()().finally(() => { busy--; pump(); }); } }
+function pump() {
+  while (busy < 4 && waiting.length) { busy++; waiting.shift()().finally(() => { busy--; pump(); }); }
+  const left = busy + waiting.length;
+  $("gh-busy").textContent = left ? `Drawing thumbnails: ${left} to go.` : "";
+}
 const inView = "IntersectionObserver" in self ? new IntersectionObserver((entries) => {
   for (const e of entries) if (e.isIntersecting) { inView.unobserve(e.target); waiting.push(() => ghThumb(e.target)); }
   pump();
 }, { rootMargin: "400px" }) : null;
 
+// A thumbnail is the whole file, shrunk to fit its card. Once drawn it is kept, so sorting and filtering are instant.
+function ghPaint(card, made) {
+  paint(card.querySelector("canvas"), made.grid, 1, { grid: false });
+  card.querySelector(".fmeta").textContent = made.words;
+}
 async function ghThumb(card) {
-  const run = gh.run, file = card.file, meta = card.querySelector(".fmeta");
+  const run = gh.run, file = card.file, meta = card.querySelector(".fmeta"), style = picked("style"), key = style + " " + file.path;
+  if (gh.thumbs.has(key)) { ghPaint(card, gh.thumbs.get(key)); return; }
   if (file.size > LARGE) { meta.textContent = `Large file (${Math.round(file.size / 1000)} kB). Tap to draw it.`; return; }
+  meta.textContent = "Fetching…";
   try {
     const text = await ghText(file);
     await parsersReady;
     if (run !== gh.run || !parsers) return;
-    const style = picked("style"), p = buildPattern(readCode(parsers, text, file.lang).ir, { width: 40, style });
-    const cell = p.w > 40 ? 2 : 3, rows = Math.min(p.h, Math.floor(THUMB_HEIGHT / cell));
-    paint(card.querySelector("canvas"), { w: p.w, h: rows, cells: p.cells.subarray(0, p.w * rows) }, cell, { grid: false });
-    meta.textContent = `${p.stats.statements} ${p.stats.statements === 1 ? "statement" : "statements"}`;
+    const p = buildPattern(readCode(parsers, text, file.lang).ir, { width: 40, style }), grid = thumbnail(p), n = p.stats.statements;
+    const made = { grid, words: `${n} ${n === 1 ? "statement" : "statements"}` + (grid.shown < grid.total ? `, first ${Math.round(100 * grid.shown / grid.total)}% shown` : "") };
+    gh.thumbs.set(key, made);
+    ghPaint(card, made);
   } catch (e) { if (run === gh.run) meta.textContent = "Could not be loaded."; }
 }
 function ghCard(file) {
@@ -731,7 +826,7 @@ function ghCard(file) {
   const cut = file.path.lastIndexOf("/"), part = (cls, words) => { const s = document.createElement("span"); s.className = cls; s.textContent = words; return s; };
   card.type = "button"; card.className = "file"; card.file = file;
   card.setAttribute("aria-pressed", String(gh.open === file.path));
-  canvas.className = "thumb"; canvas.width = 120; canvas.height = 90; canvas.setAttribute("aria-hidden", "true");
+  canvas.className = "thumb"; canvas.width = 128; canvas.height = 96; canvas.setAttribute("aria-hidden", "true");
   card.append(canvas, part("fname", file.path.slice(cut + 1)), part("fdir", cut < 0 ? "" : file.path.slice(0, cut + 1)), part("fmeta", "\u00a0"));
   card.addEventListener("click", () => ghOpen(file));
   li.append(card);
@@ -739,17 +834,23 @@ function ghCard(file) {
   return li;
 }
 function ghRender() {
-  const l = gh.listing, all = gh.borrowed ? [...l.files, ...l.borrowed] : l.files, name = `${l.owner}/${l.repo}${l.path ? "/" + l.path : ""}`;
+  const l = gh.listing, every = gh.borrowed ? [...l.files, ...l.borrowed] : l.files, name = `${l.owner}/${l.repo}${l.path ? "/" + l.path : ""}`;
+  let all = gh.filter ? every.filter((f) => f.path.toLowerCase().includes(gh.filter)) : every;
+  if (gh.order === "size") all = [...all].sort((a, b) => b.size - a.size || a.path.localeCompare(b.path));
   gh.run++; waiting.length = 0; if (inView) inView.disconnect();
   gh.shown = Math.min(Math.max(gh.shown, PAGE), all.length);
   ghFiles.replaceChildren(...all.slice(0, gh.shown).map(ghCard));
-  const parts = [all.length ? `${name}: ${all.length} code ${all.length === 1 ? "file" : "files"}. Tap one to draw it in full.` : `${name} has no Python, JavaScript or TypeScript files${l.borrowed.length ? " of its own" : ""}.`];
+  const parts = [every.length ? `${name}: ${every.length} code ${every.length === 1 ? "file" : "files"}.` : `${name} has no Python, JavaScript or TypeScript files${l.borrowed.length ? " of its own" : ""}.`];
+  if (gh.filter) parts.push(`${all.length} ${all.length === 1 ? "has" : "have"} “${gh.filter}” in the name.`);
+  else if (every.length) parts.push("Tap one to draw it in full.");
   if (l.partial) parts.push("The repository is very large, so GitHub listed only part of it.");
-  ghSay(parts.join(" "), !all.length);
+  ghSay(parts.join(" "), !every.length);
+  $("gh-tools").hidden = every.length < 2;
   const more = $("gh-more"), borrowed = $("gh-borrowed"), left = all.length - gh.shown;
   more.hidden = left <= 0; more.textContent = `Show ${Math.min(PAGE, left)} more`;
   borrowed.hidden = !l.borrowed.length;
   borrowed.textContent = gh.borrowed ? "Hide installed and built code" : `Also show ${l.borrowed.length} installed or built ${l.borrowed.length === 1 ? "file" : "files"}`;
+  pump();
 }
 async function ghOpen(file, { jump = true } = {}) {
   const ask = gh.ask;
@@ -770,8 +871,9 @@ async function ghShow(link, { open = null, jump = true } = {}) {
   if (!where.ok) { ghSay(where.message, true); return; }
   const ask = ++gh.ask;
   gh.run++;
-  gh.where = where; gh.listing = null; gh.shown = 0; gh.borrowed = false; gh.open = null; gh.texts = new Map();
-  ghFiles.replaceChildren(); $("gh-more").hidden = true; $("gh-borrowed").hidden = true;
+  gh.where = where; gh.listing = null; gh.shown = 0; gh.borrowed = false; gh.open = null; gh.texts = new Map(); gh.thumbs = new Map();
+  gh.filter = ""; $("gh-filter").value = ""; gh.order = "path"; pick("gh-sort", "path");
+  ghFiles.replaceChildren(); $("gh-more").hidden = true; $("gh-borrowed").hidden = true; $("gh-tools").hidden = true; $("gh-share").hidden = true; $("gh-shared").textContent = "";
   $("gh-go").disabled = true;
   try {
     if (where.kind === "file") {
@@ -800,6 +902,18 @@ async function ghShow(link, { open = null, jump = true } = {}) {
 ghForm.addEventListener("submit", (e) => { e.preventDefault(); ghShow(ghLink.value); });
 $("gh-more").addEventListener("click", () => { gh.shown += PAGE; ghRender(); });
 $("gh-borrowed").addEventListener("click", () => { gh.borrowed = !gh.borrowed; ghRender(); });
+$("gh-filter").addEventListener("input", () => { gh.filter = $("gh-filter").value.trim().toLowerCase(); gh.shown = 0; ghRender(); });
+for (const r of document.querySelectorAll('input[name="gh-sort"]')) r.addEventListener("change", () => { gh.order = picked("gh-sort"); gh.shown = 0; ghRender(); });
+// Sharing: the phone's own share sheet where there is one, otherwise the link is copied.
+$("gh-share").addEventListener("click", async () => {
+  const url = location.href, say = (words) => { $("gh-shared").textContent = words; };
+  if (navigator.share) {
+    try { await navigator.share({ title: document.title, url }); return; }
+    catch (e) { if (e && e.name === "AbortError") return; }
+  }
+  try { await navigator.clipboard.writeText(url); say("Link copied."); }
+  catch { say(url); }                       // shown in full, to copy by hand
+});
 
 // ---- back to top ----------------------------------------------------------
 // A long pattern makes a long page, so a button to return appears after a
@@ -821,12 +935,12 @@ const DRAFT = "see-your-slop:draft:v1";
 let started = false;
 function saveDraft() {
   if (!started) return;
-  try { localStorage.setItem(DRAFT, JSON.stringify({ v: 1, mode, out: picked("out"), program: editor.program })); } catch { /* no storage here: nothing is lost but the draft */ }
+  try { localStorage.setItem(DRAFT, JSON.stringify({ v: 1, mode, out: picked("out"), guide: !$("legend").hidden, program: editor.program })); } catch { /* no storage here: nothing is lost but the draft */ }
 }
 function loadDraft() {
   try { const d = JSON.parse(localStorage.getItem(DRAFT) || "null"); return d && d.v === 1 ? d : null; } catch { return null; }
 }
-window.claude?.hot?.snapshot?.(() => ({ v: 2, mode, lang: picked("lang"), width: picked("width"), style: picked("style"), out: picked("out"), code: code.value, box: $("code-box").open, program: editor.program }));
+window.claude?.hot?.snapshot?.(() => ({ v: 2, mode, lang: picked("lang"), width: picked("width"), style: picked("style"), out: picked("out"), code: code.value, box: $("code-box").open, guide: !$("legend").hidden, program: editor.program }));
 
 function start(saved) {
   if (started) return;
@@ -849,6 +963,8 @@ function start(saved) {
   // The code box starts folded on a phone, so the pattern is nearer the top.
   $("code-box").open = typeof saved.box === "boolean" ? saved.box : !matchMedia("(max-width: 640px)").matches;
   countCode();
+  const guide = typeof saved.guide === "boolean" ? saved.guide : draft && typeof draft.guide === "boolean" ? draft.guide : true;
+  if (!guide) setGuide(false);
   editor.load(saved.program || (draft && draft.program) || exampleProgram(), { keep: false });
   started = true;
   markSample();

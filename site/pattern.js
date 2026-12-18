@@ -445,7 +445,7 @@ function jsStmts(nodes, code, top) {
         const body = [];
         const cb = k.find((c) => c.name === "ClassBody");
         for (const m of cb ? kids(cb) : []) {
-          const mk = kids(m);
+          const mk = kids(m), first = body.length;
           const nm = firstIdent(mk.find((c) => c.name === "PropertyDefinition" || c.name === "PrivatePropertyDefinition"), code) || code.slice(m.from, Math.min(m.to, m.from + 12));
           if (m.name === "MethodDeclaration") body.push({ t: "fn", name: nm, params: jsParams(m), nested: false, isAsync: hasAsync(m), body: jsFnBody(m, code) });
           else if (m.name === "PropertyDeclaration") {
@@ -453,6 +453,7 @@ function jsStmts(nodes, code, top) {
             if (f) body.push({ t: "fn", name: nm, params: jsParams(f), nested: false, body: jsFnBody(f, code) });
             else { const ex = mk.filter(isExprNode); body.push({ t: "assign", name: nm, ...classify(ex[ex.length - 1], code) }); }
           } else if (/Comment$/.test(m.name)) body.push({ t: "comment", len: m.to - m.from });
+          setWeights(body, first, m);          // members are read here, not by the loop above, so they are placed here too
         }
         out.push({ t: "class", name: firstIdent(k.find((c) => c.name === "VariableDefinition"), code), body });
         break;
@@ -933,7 +934,7 @@ function plan(nodes, ctx) {
     } else if (n.t === "class") {
       flush();
       ctx.stats.classes++; ctx.stats.statements++;
-      out.push({ cls: true, cw: colourway(n.name), name: n.name, sections: plan(n.body, ctx) });
+      out.push({ cls: true, cw: colourway(n.name), name: n.name, at: n.at, sections: plan(n.body, ctx) });
     } else loose.push(n);
   }
   flush();
@@ -982,6 +983,7 @@ function drawSections(grid, secs, x0, y, avail, o) {
         for (let r = top; r <= bottom; r++) for (let x = x0; x < x0 + avail; x++) grid.set(x, r, r === top || r === bottom || x === x0 ? 1 : cw[0]);
         drawSections(grid, sec.sections, x0 + 3, y + 9, avail - 3, inner);
         if (o.labels && sec.name) for (const ly of [top + 2, end]) o.labels.push({ text: sec.name, y: ly, span: 2 * avail - 6, ink: 0, ground: cw[0] });
+        if (o.boxes && sec.at !== undefined) o.boxes.push({ at: sec.at, glyph: "class", x: x0, y: top, w: avail, h: bottom - top + 1, band: true });
         y = bottom + 4;
       } else {
         const bottom = drawSections(grid, sec.sections, x0 + 3, y + 3, avail - 6, o);
@@ -993,6 +995,7 @@ function drawSections(grid, secs, x0, y, avail, o) {
           grid.set(x0, r, 1); grid.set(x0 + avail - 1, r, 1);
           if (r > top && r < bottom) { grid.set(x0 + 1, r, cw[0]); grid.set(x0 + avail - 2, r, cw[0]); }
         }
+        if (o.boxes && sec.at !== undefined) o.boxes.push({ at: sec.at, glyph: "class", x: x0, y: top, w: avail, h: bottom - top + 1, band: true });
         y = bottom + 4;
       }
     } else if (chart && sec.medallion) y = drawMedallion(grid, x0 + avail, y, sec, { ground: o.ground || 0, labels: o.labels, span: 2 * avail - 4, boxes: o.boxes }) + 2;
@@ -1007,7 +1010,8 @@ function drawSections(grid, secs, x0, y, avail, o) {
  * Returns { w, h, cells (Uint8Array, row-major colour indices), stats, boxes }.
  * boxes: where each statement was drawn, as { at, glyph, x, y, w, h } in cells,
  * with "at" the statement's position in the text and "glyph" the motif drawn
- * there. band: true marks a whole function (glyph "panel" or "medallion").
+ * there. band: true marks a whole function (glyph "panel" or "medallion") or
+ * a whole class (glyph "class").
  */
 export function buildPattern(ir, { width = 80, style = "plain" } = {}) {
   const chart = style === "chart", detail = style === "detail";
@@ -1067,6 +1071,21 @@ export function buildPattern(ir, { width = 80, style = "plain" } = {}) {
     }
   }
   return { w: W, h, cells, stats, boxes };
+}
+
+/**
+ * The functions and classes that are drawn as a panel of their own, in order:
+ * [{ name, at, kind: "fn" | "class" }]. A method is named Class · method.
+ */
+export function outline(ir) {
+  const out = [];
+  (function walk(nodes, prefix) {
+    for (const n of nodes) {
+      if (n.t === "class") { out.push({ name: prefix + (n.name || "(no name)"), at: n.at, kind: "class" }); walk(n.body, prefix + (n.name || "?") + " · "); }
+      else if (n.t === "fn" && !n.nested) out.push({ name: prefix + (n.name || "(no name)"), at: n.at, kind: "fn" });
+    }
+  })(ir, "");
+  return out;
 }
 
 /** The statement drawn at a cell: the smallest box around it, or null. */
