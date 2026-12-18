@@ -7,7 +7,7 @@ import fs from 'fs';
 import { createHash } from 'crypto';
 import { parser as python } from '@lezer/python';
 import { parser as javascript } from '@lezer/javascript';
-import { buildPattern, boxAt, outline, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, STYLES,
+import { buildPattern, boxAt, outline, saveParts, SAVE_CELL, SHARP_CELL, SAVE_PIXELS, SAVE_SIDE, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, STYLES,
   ALPHABET, letterRows, numberRows, parseNumber, SEED_LIMIT } from '../site/pattern.js';
 import { SAMPLES } from '../site/samples.js';
 import { writeProgram, exampleProgram } from '../site/emit.js';
@@ -49,6 +49,13 @@ for (const [id, { lang, code }] of Object.entries(cases)) {
     // every function and class in the outline has a panel to jump to
     const bands = new Set(p.boxes.filter((b) => b.band).map((b) => b.at));
     check(outline(ir).every((e) => bands.has(e.at)), `${key}: something in the outline has no panel`);
+    // the saved picture: cells large enough to zoom into, no image too large to open, nothing cut through
+    const plan = saveParts(p), cuts = plan.parts.slice(1).map((q) => q.from);
+    check(plan.cell >= SHARP_CELL && plan.cell <= SAVE_CELL, `${key}: saved cells are ${plan.cell} pixels`);
+    check(plan.parts[0].from === 0 && plan.parts.at(-1).to === p.h && plan.parts.every((q, i) => q.to > q.from && (!i || q.from === plan.parts[i - 1].to)),
+      `${key}: the saved images do not cover the pattern once, in order`);
+    check(plan.parts.every((q) => plan.width * q.height <= SAVE_PIXELS * 1.01 && q.height <= SAVE_SIDE + plan.cell), `${key}: a saved image is too large (${plan.width} wide, ${plan.parts.map((q) => q.height)})`);
+    check(cuts.every((r) => !p.boxes.some((b) => !b.band && b.y < r && r < b.y + b.h)), `${key}: a saved image is cut through a motif`);
     // the thumbnail fits its card and is not blank
     const t = thumbnail(p);
     check(t.w <= 140 && t.h <= 240 && t.w > 0 && t.h > 0 && t.cells.length === t.w * t.h, `${key}: the thumbnail does not fit its card (${t.w}x${t.h})`);
@@ -70,6 +77,33 @@ else {
   const names = (id) => outline(parse(cases[id].lang, cases[id].code)).map((e) => `${e.kind} ${e.name}`);
   check(JSON.stringify(names('tidy-python')) === JSON.stringify(['fn load_items', 'fn total_value', 'fn low_stock', 'fn report']), 'outline: the functions of the tidy sample, in order');
   check(JSON.stringify(names('class-python')) === JSON.stringify(['class Store', 'fn Store · __init__', 'fn Store · ready', 'fn Store · load']), 'outline: a class and its methods');
+  // saving: a short pattern is one image at the largest cell; a long one is several, cut between panels
+  {
+    const short = buildPattern(parse('python', cases['tidy-python'].code), { width: 80 }), one = saveParts(short);
+    check(one.parts.length === 1 && one.cell === SAVE_CELL && one.width === 80 * SAVE_CELL + 3 && one.parts[0].height === short.h * SAVE_CELL + 3,
+      `save: a short pattern is one image at ${SAVE_CELL} pixels a cell (${JSON.stringify(one)})`);
+    const ix = renderIndexed(short, one.cell, { from: 0, to: short.h, close: true });
+    check(ix.width === one.width && ix.height === one.parts[0].height, `save: the plan gives the size that is drawn (${ix.width}x${ix.height})`);
+
+    const long = buildPattern(parse('python', cases['archetypal_brain.py'].code), { width: 80, style: 'chart' }), many = saveParts(long);
+    const empty = (r) => { for (let x = 0; x < long.w; x++) if (long.cells[r * long.w + x]) return false; return true; };
+    const cuts = many.parts.slice(1).map((q) => q.from);
+    check(many.parts.length > 1 && many.cell === SHARP_CELL, `save: a long pattern is several images at ${SHARP_CELL} pixels a cell (${many.parts.length} at ${many.cell})`);
+    check(cuts.every((r) => empty(r) || empty(r - 1)), `save: this long pattern is cut only in the empty rows between panels (${cuts})`);
+    const mid = many.parts[1], part = renderIndexed(long, many.cell, { from: mid.from, to: mid.to, close: true });
+    check(part.width === many.width && part.height === mid.height, `save: a middle image has the planned size, closing line included (${part.width}x${part.height})`);
+    const open = renderIndexed(long, many.cell, { from: mid.from, to: mid.to });
+    check(open.height === mid.height - 1 && open.raw.every((v, i) => v === part.raw[i]), 'save: the closing line is added to the rows, which are otherwise the same');
+    const blob = await encodePNG(part), bytes = new Uint8Array(await blob.arrayBuffer()), view = new DataView(bytes.buffer);
+    check(view.getUint32(16) === part.width && view.getUint32(20) === part.height && blob.size < 2e6, `save: the image is written as a PNG of that size (${blob.size} bytes)`);
+
+    // where the picture has to go through a canvas the images are smaller, and a pattern with nowhere good to cut is still cut
+    const small = saveParts(long, { pixels: 12e6, side: 16000 });
+    check(small.parts.length > many.parts.length && small.parts.every((q) => small.width * q.height <= 12e6 * 1.01 && q.height <= 16000 + small.cell), 'save: a smaller limit gives more, smaller images');
+    const solid = { w: 40, h: 9000, cells: new Uint8Array(40 * 9000).fill(2), boxes: [{ x: 0, y: 0, w: 40, h: 9000, glyph: 'fn' }] }, forced = saveParts(solid);
+    check(forced.parts.length > 1 && forced.parts.at(-1).to === 9000 && forced.parts.every((q) => q.height <= SAVE_SIDE + forced.cell), 'save: a pattern with no good place to cut is still cut');
+  }
+
   // a very long file still gets a whole thumbnail, at a fraction of a cell a pixel
   const long = buildPattern(parse('python', cases['archetypal_brain.py'].code), { width: 40 }), t = thumbnail(long);
   check(t.scale < 1 && t.shown === t.total, `thumbnail: a long file is shrunk, not cut (${t.scale}, ${t.shown} of ${t.total})`);

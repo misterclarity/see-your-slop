@@ -5,6 +5,7 @@ Reads Python, JavaScript and TypeScript as cross-stitch style patterns, and writ
 - **Read.** Paste code, or a link to a public GitHub repository. Each statement becomes a motif, each nested block a frame, each name a set of colours. Three drawing styles: Plain, Code detail and Chart look.
 - **From GitHub.** A repository link gives a gallery with the whole of each code file as a small pattern; sort it by size, filter it by name, and tap a file to draw it in full. A link to a folder or to a single file works too. The address of the page then leads back to the same view, so it can be shared.
 - **Long patterns.** A jump list goes straight to any function or class, tapping a motif shows the line it was drawn from, and the reading guide can be hidden so the picture takes the whole width.
+- **Saving.** Save image first asks for a donation, with a link to https://ko-fi.com/misterclarity, and then offers the picture. The page cannot tell whether anyone donated, so saving works either way. The picture is drawn again for saving with larger cells than on screen, up to 40 pixels each, so it stays sharp when zoomed into. A long pattern is saved as several images.
 - **Write.** Build a program by adding motifs and typing names and values. The page writes the Python or JavaScript and draws the pattern as you go.
 
 Everything runs in the browser. Nothing is sent anywhere.

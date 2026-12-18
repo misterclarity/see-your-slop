@@ -93,6 +93,16 @@ A value is written into one eighth of a square and mirrored eight ways, so every
 - **Sections.** A long pattern is drawn as stacked images of about 8,000 pixels each. They are shown as they are made, with a count, so the top of a long file appears at once.
 - **Reading guide.** It can be hidden, and the picture then takes the whole width of the page. The choice is kept in the browser.
 
+### Saving a picture
+
+The picture on screen is about 1,200 pixels wide whatever the page width, which is 10 to 30 pixels a cell and as few as 6 for a long file. That is too coarse to zoom into, so Save image draws the pattern again (`saveParts` in `pattern.js`).
+
+- **Cell size.** 40 pixels where the whole pattern then fits in one image, less for a longer pattern, and never under 16. At 16 a motif of nine cells is 144 pixels across.
+- **One image's limits.** 36 million pixels and 30,000 on its longest side. The PNG file itself stays small, a few hundred kilobytes, because the picture is flat colour; the limits are for the device that has to open it.
+- **Long patterns.** A pattern that would need cells under 16 pixels is saved as several images at 16, in even shares. Each cut is made in an empty row between two panels where there is one near, and otherwise between two rows of motifs, so no motif is cut through. Each image ends with its own closing grid line.
+- **The donation request.** Save image opens a box that asks for a donation and links to the maker's Ko-fi page, and below that offers the picture. The site has no server, so it cannot know whether a donation was made; the save buttons are there from the start and work either way. The box says how large the picture is. In a browser without `CompressionStream` the picture goes through a canvas, and the limits are lower.
+- **Inside Claude** the picture is handed to the host to save, and the Ko-fi link is a plain link that the viewer opens outside the page.
+
 ### Repeated code
 
 The share of motifs that sit in a run of four statements which occurs more than once. A run stays inside one block: block headers, frame edges and the end of a function end it; comments do not. The measure is the same in every style.

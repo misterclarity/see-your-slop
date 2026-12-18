@@ -17,6 +17,7 @@ import json
 import os
 import pathlib
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -166,13 +167,36 @@ with sync_playwright() as pw:
     check(page.is_visible("#legend") and page.get_attribute("#guide-toggle", "aria-expanded") == "true", "guide: shown again")
 
     # ---- outside Claude: the picture downloads, and the hint about sending Claude a link is not shown
+    check(page.evaluate("() => getComputedStyle(document.getElementById('guide-toggle')).backgroundColor") == "rgb(233, 196, 56)", "guide: its button is coloured")
     check(page.is_visible("#save"), "save: the button shows outside Claude")
-    with page.expect_download(timeout=15000) as got:
-        page.click("#save")
+    # Save image first asks for a donation; the picture it then saves is drawn larger than the one on screen.
+    on_screen = page.evaluate("() => { const i = document.querySelector('#pattern img'); return { width: i.naturalWidth, cells: +getComputedStyle(i).getPropertyValue('--cells') }; }")
+    page.click("#save")
+    page.wait_for_selector("#save-box[open]", timeout=5000)
+    box = page.evaluate("""() => { const d = document.getElementById('save-box'), a = d.querySelector('a'), r = d.getBoundingClientRect();
+      return { href: a.href, target: a.target, rel: a.rel, modal: d.matches(':modal'),
+        order: [...d.querySelectorAll('a, button')].map((e) => e.textContent.trim()),
+        what: document.getElementById('save-what').textContent, words: d.innerText,
+        inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight } }""")
+    check(box["href"] == "https://ko-fi.com/misterclarity" and box["target"] == "_blank" and "noopener" in box["rel"], "save: the request links to the Ko-fi page", box)
+    check(box["order"] == ["Donate on Ko-fi", "Save the image", "Close"] and "donation" in box["words"], "save: the donation request comes before the save button", box["order"])
+    check(box["modal"] and box["inside"], "save: the box is a dialog that fits the screen", box)
+    with page.expect_download(timeout=20000) as got:
+        page.click("#save-parts button")
     saved = got.value
     check(saved.suggested_filename == "code-pattern.png", "save: the picture downloads", saved.suggested_filename)
     with open(saved.path(), "rb") as f:
-        check(f.read(8) == b"\x89PNG\r\n\x1a\n", "save: the download is a PNG file")
+        png = f.read(24)
+    check(png[:8] == b"\x89PNG\r\n\x1a\n", "save: the download is a PNG file")
+    wide_px, tall_px = struct.unpack(">II", png[16:24])
+    check(wide_px == on_screen["cells"] * 40 + 3 and wide_px > on_screen["width"], "save: the saved picture has 40 pixels a cell, more than on screen", [wide_px, on_screen])
+    check(f"{wide_px:,} by {tall_px:,} pixels" in box["what"], "save: the box says how large the picture is", box["what"])
+    page.wait_for_function("() => !document.getElementById('save-box').open", timeout=5000)
+    check(not page.is_visible("#save-box"), "save: the box closes once the picture is saved")
+    page.click("#save")
+    page.wait_for_selector("#save-box[open]", timeout=5000)
+    page.click("#save-close")
+    check(not page.is_visible("#save-box"), "save: Close shuts the box without saving")
     check(page.is_visible("#linked button") and not page.is_visible("#linked-hint"), "links: files show without the Claude hint")
 
     # ---- writing: the example
@@ -416,6 +440,45 @@ with sync_playwright() as pw:
     check(not wide.evaluate("() => !document.getElementById('drawing').hidden"), "wide: no drawing notice is left behind")
     for name in ("icon.png", "social.png"):
         check(wide.request.get(URL.replace("index.html", name)).status == 200, f"wide: {name} is served")
+
+    # ---- a long pattern is saved as several images, each sharp enough to zoom into
+    wide.click("#linked button")
+    wide.wait_for_function("() => /5\\d\\d\\s*statements/.test(document.getElementById('stats').textContent)", timeout=30000)
+    # A long pattern is drawn in several sections; wait until all of them are up, or Save would still offer the picture before it.
+    wide.wait_for_function("() => document.querySelectorAll('#pattern img').length > 1 && document.getElementById('drawing').hidden", timeout=60000)
+    wide.click("#save")
+    wide.wait_for_selector("#save-box[open]", timeout=5000)
+    parts = wide.evaluate("() => [...document.querySelectorAll('#save-parts button')].map((b) => [b.textContent, b.getAttribute('aria-label')])")
+    what = wide.inner_text("#save-what")
+    check(len(parts) > 1 and parts[1] == ["Part 2", f"Save part 2 of {len(parts)}"] and f"{len(parts)} PNG images" in what, "long: the box offers the picture in parts", [parts, what])
+    with wide.expect_download(timeout=30000) as got:
+        wide.click("#save-parts button >> nth=1")
+    part = got.value
+    check(part.suggested_filename == f"code-pattern-part-2-of-{len(parts)}.png", "long: a part downloads under its own name", part.suggested_filename)
+    with open(part.path(), "rb") as f:
+        png = f.read(24)
+    wide_px, tall_px = struct.unpack(">II", png[16:24])
+    check(wide_px == 80 * 16 + 1 and wide_px * tall_px <= 36.4e6 and tall_px <= 30016, "long: a part has 16 pixels a cell and is not too large to open", [wide_px, tall_px])
+    wide.wait_for_function("() => document.querySelectorAll('#save-parts button')[1].textContent === 'Part 2: saved'", timeout=5000)
+    check(wide.is_visible("#save-box"), "long: the box stays open for the other parts")
+    wide.mouse.click(8, 8)
+    check(not wide.is_visible("#save-box"), "long: a click beside the box closes it")
+
+    # ---- inside Claude the picture goes to the host's own saving, and the Ko-fi link is a plain one
+    hosted = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+    hosted.add_init_script("""window.claude = { use: async (name) => name === 'downloads'
+      ? { save: async (o) => { window.savedVia = { filename: o.filename, type: o.data.type, size: o.data.size }; } } : null };""")
+    hosted.on("pageerror", lambda e: errors.append("uncaught: " + str(e)[:300]))
+    hosted.goto(URL + "#read")
+    hosted.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0 && !document.getElementById('save').hidden", timeout=30000)
+    hosted.click("#save")
+    hosted.wait_for_selector("#save-box[open]", timeout=5000)
+    check(hosted.evaluate("() => { const a = document.getElementById('kofi'); return a.href === 'https://ko-fi.com/misterclarity' && !a.hasAttribute('target'); }"), "inside Claude: the Ko-fi link is a plain link")
+    hosted.click("#save-parts button")
+    hosted.wait_for_function("() => window.savedVia && !document.getElementById('save-box').open", timeout=20000)
+    via = hosted.evaluate("() => window.savedVia")
+    check(via["filename"] == "code-pattern.png" and via["type"] == "image/png" and via["size"] > 20000, "inside Claude: the picture is handed to the host to save", via)
+    hosted.context.close()
 
     # ---- the served copy: every own script is asked for with the build's id
     served = pathlib.Path(tempfile.mkdtemp(prefix="served-"))
