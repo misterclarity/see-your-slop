@@ -40,7 +40,7 @@ h2{font-size:1.25rem}
 .mode .seg label{font-size:1rem;padding:12px 14px}
 </style>
 <header class="masthead">
-  <h1>See Your <span>Slop</span></h1>
+  <h1 id="page-top" tabindex="-1">See Your <span>Slop</span></h1>
   <p>Read Python, JavaScript or TypeScript as a cross-stitch chart, or write a program by placing motifs. Each statement is a motif, each nested block a frame, each name a set of colours.</p>
   <canvas id="strip" width="1105" height="133" role="img" aria-label="A row of the ten motifs used in the patterns"></canvas>
   <div class="row mode" role="radiogroup" aria-labelledby="l-mode">
@@ -301,6 +301,12 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 </div>
 
 </main>
+
+<style>
+/* stays in the corner once the page has been scrolled a good way down */
+#to-top{position:fixed;right:16px;bottom:16px;z-index:10;box-shadow:4px 4px 0 var(--ink)}
+</style>
+<button type="button" id="to-top" hidden>↑ Back to top</button>
 
 <script type="module">
 import { buildPattern, boxAt, colourway, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, glyphGrid, letterGrid, squareGrid, ALPHABET } from "./pattern.js";
@@ -750,6 +756,19 @@ async function ghShow(link, { open = null, jump = true } = {}) {
 ghForm.addEventListener("submit", (e) => { e.preventDefault(); ghShow(ghLink.value); });
 $("gh-more").addEventListener("click", () => { gh.shown += PAGE; ghRender(); });
 $("gh-borrowed").addEventListener("click", () => { gh.borrowed = !gh.borrowed; ghRender(); });
+
+// ---- back to top ----------------------------------------------------------
+// A long pattern makes a long page, so a button to return appears after a
+// screen and a half of scrolling.
+const toTop = $("to-top");
+let scrollTick = 0;
+const showToTop = () => { scrollTick = 0; toTop.hidden = scrollY < innerHeight * 1.5; };
+addEventListener("scroll", () => { if (!scrollTick) scrollTick = requestAnimationFrame(showToTop); }, { passive: true });
+toTop.addEventListener("click", () => {
+  scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  $("page-top").focus({ preventScroll: true });      // so the keyboard carries on from the top as well
+});
+showToTop();
 
 // ---- what is kept ---------------------------------------------------------
 // The program being written is kept in this browser as a draft. Across a
