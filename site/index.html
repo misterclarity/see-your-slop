@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>See Your Slop</title>
+<meta name="claude:search" content="A converter that turns Python or JavaScript source code into a cross-stitch style pattern on chart paper, and a motif editor that works the other way. Paste code and each statement becomes a motif, nested blocks become frames and names become colours; or build a program by adding motifs and typing names and values, and the page writes the Python or JavaScript. A code visualiser and block-style visual programming editor, also describable as code as embroidery chart.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Karla:wght@400;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{ /* layout: one column of square-cornered sheets on chart paper; code above, pattern below; legend beside the pattern from 1000px */
+  --paper:#f8f6f1; --sheet:#fffdf8; --ink:#262426; --muted:#6d6762; --line:#e4e0d8; --rule:#a39e97;
+  --red:#c6322b; --green:#287c4e; --yellow:#e9c438; --orange:#e07428;
+  --display:"Pixelify Sans","Courier New",monospace; --body:"Karla","Helvetica Neue",Arial,sans-serif; --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--paper:#1c1a1b;--sheet:#252224;--ink:#f0ebe3;--muted:#a8a199;--line:#2c292a;--rule:#585254;--red:#e2574d;--green:#4fa874;--yellow:#edca4c;--orange:#ee8a43}}
+:root[data-theme="dark"]{color-scheme:dark;--paper:#1c1a1b;--sheet:#252224;--ink:#f0ebe3;--muted:#a8a199;--line:#2c292a;--rule:#585254;--red:#e2574d;--green:#4fa874;--yellow:#edca4c;--orange:#ee8a43}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0}
+body{background-color:var(--paper);background-image:linear-gradient(var(--rule) 1px,transparent 1px),linear-gradient(90deg,var(--rule) 1px,transparent 1px),linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:120px 120px,120px 120px,12px 12px,12px 12px;color:var(--ink);font:400 1rem/1.5 var(--body)}
+main{max-width:1180px;margin:0 auto;padding:24px 16px 48px;display:grid;gap:24px}
+h1,h2{font-family:var(--display);font-weight:700;margin:0;text-wrap:balance;letter-spacing:.01em}
+h2{font-size:1.25rem}
+.sheet{background:var(--sheet);border:2px solid var(--ink);padding:16px}
+:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+
+<style>
+.masthead{display:grid;gap:12px}
+.masthead h1{font-size:clamp(2.2rem,9vw,4rem);line-height:1;background:var(--paper);justify-self:start;padding:2px 8px 6px 0}
+.masthead h1 span{color:var(--red)}
+.masthead p{margin:0;max-width:58ch;background:var(--paper);justify-self:start;padding:2px 8px 2px 0}
+#strip{display:block;width:100%;height:auto;border:2px solid var(--ink);background:#f8f6f1}
+.mode{background:var(--paper);justify-self:start;padding:4px 8px 4px 0}
+.mode .seg label{font-size:1rem;padding:12px 14px}
+</style>
+<header class="masthead">
+  <h1>See Your <span>Slop</span></h1>
+  <p>Read Python or JavaScript as a cross-stitch chart, or write a program by placing motifs. Each statement is a motif, each nested block a frame, each name a set of colours.</p>
+  <canvas id="strip" width="1105" height="133" role="img" aria-label="A row of the ten motifs used in the patterns"></canvas>
+  <div class="row mode" role="radiogroup" aria-labelledby="l-mode">
+    <span class="label" id="l-mode">Start from</span>
+    <div class="seg">
+      <input type="radio" name="mode" id="mode-read" value="read" checked><label for="mode-read">Code to read</label>
+      <input type="radio" name="mode" id="mode-write" value="write"><label for="mode-write">Motifs to write with</label>
+    </div>
+  </div>
+</header>
+
+<style>
+.input{display:grid;gap:14px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.row > .label{font:500 .8rem/1 var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);flex:0 0 100%}
+.row > .hint{flex:0 0 100%}
+button:disabled{opacity:.55;cursor:progress}
+button,.seg label{font:500 .9rem/1 var(--mono);color:var(--ink);background:var(--sheet);border:2px solid var(--ink);padding:10px 12px;cursor:pointer;border-radius:0}
+@media (hover:hover){button:hover,.seg label:hover{background:var(--yellow);color:#262426}.step.sel > .step-head:hover .kind{color:#262426}}
+button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
+.seg{display:flex;flex-wrap:wrap;position:relative;padding:2px 0 0 2px}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label{margin:-2px 0 0 -2px}
+.seg input:checked + label{background:var(--red);color:#fffdf8}
+.seg input:focus-visible + label{outline:3px solid var(--green);outline-offset:2px;position:relative}
+.options{display:flex;flex-wrap:wrap;gap:16px 28px}
+#code{display:block;width:100%;min-height:15rem;resize:vertical;font:400 .82rem/1.5 var(--mono);color:var(--ink);background:var(--paper);border:2px solid var(--ink);border-radius:0;padding:12px;tab-size:2;white-space:pre;overflow:auto}
+.hint{margin:0;color:var(--muted);font-size:.9rem}
+</style>
+<section class="sheet input" id="read" aria-labelledby="h-code">
+  <h2 id="h-code">Your code</h2>
+  <div class="row">
+    <span class="label">Samples to try</span>
+    <button type="button" data-sample="tidy-python" aria-pressed="true">Tidy Python</button>
+    <button type="button" data-sample="tidy-javascript" aria-pressed="false">Same program, JavaScript</button>
+    <button type="button" data-sample="sloppy-python" aria-pressed="false">Sloppy Python</button>
+  </div>
+  <div class="row" id="linked" hidden>
+    <span class="label">From your links</span>
+    <span class="hint" id="linked-hint">To add a file, send Claude its link in the chat.</span>
+  </div>
+  <label for="code" class="hint">Paste or type below. The pattern redraws as you type.</label>
+  <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-describedby="privacy"></textarea>
+  <div class="options">
+    <div class="row" role="radiogroup" aria-labelledby="l-lang">
+      <span class="label" id="l-lang">Language</span>
+      <div class="seg">
+        <input type="radio" name="lang" id="lang-auto" value="auto" checked><label for="lang-auto">Auto</label>
+        <input type="radio" name="lang" id="lang-python" value="python"><label for="lang-python">Python</label>
+        <input type="radio" name="lang" id="lang-javascript" value="javascript"><label for="lang-javascript">JavaScript</label>
+      </div>
+    </div>
+  </div>
+  <p class="hint" id="privacy">Your code is read in this browser and is not sent anywhere. The picture is one-way: it keeps structure and drops the text of names, strings and numbers.</p>
+</section>
+
+<style>
+/* the motif editor: an outline of steps; a nested list is the inside of a function, a branch or a loop */
+#editor,#written{max-width:720px}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.steps.inner{margin:6px 0 0 8px;padding-left:8px;border-left:4px solid var(--ink)}
+.steps.in-loop{border-left-color:var(--red)}
+.steps.in-fn{border-left-style:double;border-left-width:6px}
+.step-head{display:grid;grid-template-columns:46px minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;text-align:left;padding:5px 10px 5px 5px;background:var(--paper)}
+.motif{image-rendering:pixelated;background:#f8f6f1;border:1px solid var(--rule);width:44px;height:44px}
+.kind{display:block;font:500 .72rem/1.3 var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.sum{display:block;font:400 .9rem/1.35 var(--mono);overflow-wrap:anywhere}
+.flag{font:500 .72rem/1 var(--mono);background:var(--orange);color:#262426;padding:4px 6px}
+.step.sel > .step-head{background:var(--ink);color:var(--sheet)}
+.step.sel > .step-head .kind{color:var(--sheet)}
+.step-form{display:grid;gap:12px;border:2px solid var(--ink);border-top:0;padding:12px;background:var(--sheet)}
+.field{display:grid;gap:4px}
+.field label{font:500 .8rem/1.2 var(--mono);color:var(--muted)}
+.field input{font:400 1rem/1.4 var(--mono);color:var(--ink);background:var(--paper);border:2px solid var(--ink);border-radius:0;padding:10px;width:100%;min-width:0}
+.field input::placeholder{color:var(--muted);opacity:.75}
+.err{margin:0;font-size:.88rem;border-left:6px solid var(--orange);padding-left:8px}
+.arm{margin:6px 0 0 8px;font:500 .72rem/1 var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.add{width:100%;text-align:left;border-style:dashed;color:var(--muted)}
+.palette{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:6px;border:2px dashed var(--ink);padding:8px;background:var(--sheet)}
+.palette button{display:grid;justify-items:center;gap:6px;padding:8px 4px}
+.palette .quiet{align-content:center;border-style:dashed}
+#written{margin:0;font:400 .82rem/1.55 var(--mono);color:var(--ink);background:var(--paper);border:2px solid var(--ink);padding:12px;overflow:auto;max-height:24rem;white-space:pre;tab-size:2}
+#written .on{background:var(--yellow);color:#262426}
+</style>
+<section class="sheet input" id="write" aria-labelledby="h-write" hidden>
+  <h2 id="h-write">Your program</h2>
+  <p class="hint">Tap a step to change it, or tap an “Add a step” line to choose a motif for that place. The page writes the code and draws the pattern as you go.</p>
+  <div class="row">
+    <span class="label">Start again from</span>
+    <button type="button" id="ed-example">The example</button>
+    <button type="button" id="ed-empty">An empty page</button>
+    <button type="button" id="undo" disabled>Undo</button>
+  </div>
+  <div id="editor"></div>
+  <div class="row" role="radiogroup" aria-labelledby="l-out">
+    <span class="label" id="l-out">The code it writes</span>
+    <div class="seg">
+      <input type="radio" name="out" id="out-python" value="python" checked><label for="out-python">Python</label>
+      <input type="radio" name="out" id="out-javascript" value="javascript"><label for="out-javascript">JavaScript</label>
+    </div>
+    <button type="button" id="copy">Copy</button>
+  </div>
+  <pre id="written" tabindex="0" aria-labelledby="l-out"></pre>
+  <p class="hint" id="write-note" role="status"></p>
+  <p class="hint">Values are typed the usual way: <code>price * count</code>, <code>"thread"</code>, <code>item["count"] &lt; 5 and ok</code>. Four built-ins are written correctly for each language: print, len, str and append. Any other library call is written exactly as typed. Your program is kept in this browser, not sent anywhere.</p>
+</section>
+
+<style>
+.result{display:grid;gap:24px;align-items:start}
+@media (min-width:1000px){.result{grid-template-columns:minmax(0,1fr) 320px}}
+.output{display:grid;gap:14px;min-width:0}
+.head{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
+#stats{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
+#stats li{border:2px solid var(--ink);padding:6px 10px;font:500 .8rem/1.2 var(--mono);background:var(--paper)}
+#stats b{font:500 1.1rem/1 var(--mono);font-variant-numeric:tabular-nums;margin-right:6px}
+#note{margin:0;font-size:.92rem;color:var(--muted)}
+#note.warn{color:var(--ink);border-left:6px solid var(--orange);padding-left:10px}
+.frame{border:2px solid var(--ink);background:#f8f6f1;min-height:160px;overflow-x:auto;position:relative}
+#pattern img{display:block;width:100%;height:auto;cursor:pointer}
+.mark{position:absolute;border:3px solid #1d4ed8;box-shadow:0 0 0 2px #fffdf8;pointer-events:none}
+#tapped{margin:0;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;border-left:6px solid #1d4ed8;padding-left:10px}
+#tapped code{font:400 .85rem/1.4 var(--mono);overflow-wrap:anywhere}
+</style>
+<div class="result">
+  <section class="sheet output" aria-labelledby="h-pattern">
+    <div class="head">
+      <h2 id="h-pattern">Its pattern</h2>
+      <button type="button" id="save" hidden>Save image</button>
+    </div>
+    <div class="options">
+      <div class="row" role="radiogroup" aria-labelledby="l-style">
+        <span class="label" id="l-style">Style</span>
+        <div class="seg">
+          <input type="radio" name="style" id="style-plain" value="plain" checked><label for="style-plain">Plain</label>
+          <input type="radio" name="style" id="style-detail" value="detail"><label for="style-detail">Code detail</label>
+          <input type="radio" name="style" id="style-chart" value="chart"><label for="style-chart">Chart look</label>
+        </div>
+      </div>
+      <div class="row" role="radiogroup" aria-labelledby="l-width">
+        <span class="label" id="l-width">Page width in cells</span>
+        <div class="seg">
+          <input type="radio" name="width" id="width-40" value="40"><label for="width-40">40</label>
+          <input type="radio" name="width" id="width-60" value="60"><label for="width-60">60</label>
+          <input type="radio" name="width" id="width-80" value="80" checked><label for="width-80">80</label>
+          <input type="radio" name="width" id="width-120" value="120"><label for="width-120">120</label>
+        </div>
+      </div>
+    </div>
+    <ul id="stats" aria-label="Counts for this code"></ul>
+    <p id="note" role="status">Loading the parsers.</p>
+    <p id="tapped" role="status" hidden><code id="tapped-text"></code><button type="button" id="tapped-edit" hidden>Edit this step</button></p>
+    <div class="frame" id="pattern"></div>
+    <p class="hint">Read each panel left to right, then down. Tap a motif to see the line it was drawn from. A long pattern is drawn in sections; on a phone, press and hold a section to keep it.</p>
+  </section>
+
+<style>
+.legend{display:grid;gap:14px}
+.legend ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px}
+.legend li{display:grid;grid-template-columns:46px 1fr;gap:8px;align-items:center;font-size:.9rem;line-height:1.25}
+.legend canvas{justify-self:center;image-rendering:pixelated;background:#f8f6f1;border:1px solid var(--rule)}
+.legend li.big{grid-column:1/-1;grid-template-columns:82px 1fr}
+.legend small{display:block;color:var(--muted);font-size:.8rem}
+.legend h3{font:500 .8rem/1 var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:4px 0 0}
+.keyline{display:inline-block;width:44px;height:26px;border:4px solid var(--k);background:#f8f6f1}
+.keyline.double{border-color:#282628;box-shadow:inset 0 0 0 4px var(--k)}
+.keyline.dotted{border:0;border-top:4px dotted #282628;border-bottom:4px dotted #282628}
+.legend p{margin:0;font-size:.9rem}
+.legend li.sq{grid-template-columns:54px 1fr}
+.legend ul.alphabet{grid-template-columns:repeat(auto-fill,minmax(34px,1fr));gap:10px 4px}
+.legend .alphabet li{grid-template-columns:1fr;justify-items:center;gap:3px;font:500 .8rem/1 var(--mono)}
+</style>
+  <aside class="sheet legend" aria-labelledby="h-legend">
+    <h2 id="h-legend">How to read it</h2>
+    <h3>Motifs</h3>
+    <ul>
+      <li><canvas data-glyph="fn"></canvas><span>Star<small>a function starts</small></span></li>
+      <li><canvas data-glyph="assign" data-payload="lit"></canvas><span>Square<small>assignment</small></span></li>
+      <li><canvas data-glyph="call"></canvas><span>Ring<small>call</small></span></li>
+      <li><canvas data-glyph="branch"></canvas><span>Diamond<small>if, switch, match</small></span></li>
+      <li><canvas data-glyph="loop"></canvas><span>Spiral<small>for, while</small></span></li>
+      <li><canvas data-glyph="guard"></canvas><span>T-mark<small>try, with</small></span></li>
+      <li><canvas data-glyph="ret"></canvas><span>Tooth<small>return, yield</small></span></li>
+      <li><canvas data-glyph="raise"></canvas><span>X<small>raise, throw</small></span></li>
+      <li><canvas data-glyph="expr"></canvas><span>Cross<small>other expression</small></span></li>
+      <li><canvas data-glyph="jump"></canvas><span>Dot<small>pass, break, continue</small></span></li>
+      <li><canvas data-glyph="comment"></canvas><span>Checker<small>comment</small></span></li>
+      <li><canvas data-glyph="doc"></canvas><span>Hatch<small>docstring</small></span></li>
+      <li><canvas data-glyph="import"></canvas><span>Sprig<small>import, at the top</small></span></li>
+    </ul>
+    <h3>Inside a square</h3>
+    <ul>
+      <li><canvas data-glyph="assign" data-payload="lit"></canvas><span>Dot<small>a plain value</small></span></li>
+      <li><canvas data-glyph="assign" data-payload="call"></canvas><span>Small ring<small>result of a call</small></span></li>
+      <li><canvas data-glyph="assign" data-payload="expr"></canvas><span>Plus<small>a calculation</small></span></li>
+    </ul>
+    <h3>Frames</h3>
+    <ul>
+      <li><span class="keyline" style="--k:#282628"></span><span>Black<small>one arm of a branch</small></span></li>
+      <li><span class="keyline" style="--k:#c6322b"></span><span>Red<small>loop body</small></span></li>
+      <li><span class="keyline" style="--k:#287c4e"></span><span>Green<small>try or with body</small></span></li>
+      <li><span class="keyline" style="--k:#e07428"></span><span>Orange<small>function inside a function</small></span></li>
+      <li><span class="keyline double" style="--k:#c6322b"></span><span>Double<small>a class</small></span></li>
+      <li><span class="keyline dotted"></span><span>Dotted rails<small>code outside any function</small></span></li>
+    </ul>
+    <p>Colours come from names. The same function, variable or module gets the same colours wherever it appears, in either language. Frames inside frames show nesting. A run of identical motifs is repeated code.</p>
+    <h3>Code detail adds</h3>
+    <ul>
+      <li class="big"><canvas data-glyph="assign" data-payload="expr" data-scale="2"></canvas><span>Double size<small>a long, dense statement</small></span></li>
+      <li><canvas data-glyph="reassign" data-payload="lit"></canvas><span>Hollow square<small>a name written again</small></span></li>
+      <li><canvas data-glyph="call" data-payload="args3"></canvas><span>Dots in a ring<small>one per argument, up to five</small></span></li>
+      <li><canvas data-glyph="assign" data-payload="str"></canvas><span>Bar<small>a text value</small></span></li>
+      <li><canvas data-glyph="assign" data-payload="coll"></canvas><span>Four corners<small>list, dict, tuple or set</small></span></li>
+      <li><canvas data-glyph="branch2"></canvas><span>Plus in a diamond<small>condition with and, or</small></span></li>
+      <li><canvas data-glyph="ret0"></canvas><span>Hollow tooth<small>return with no value</small></span></li>
+      <li><canvas data-glyph="call" data-dark></canvas><span>Black ground<small>repeated code</small></span></li>
+      <li><canvas data-glyph="import"></canvas><span>Sprig on a panel<small>decorator</small></span></li>
+      <li><canvas data-glyph="async"></canvas><span>Forked sprig<small>async function</small></span></li>
+    </ul>
+    <p>Panel rails grow teeth with the number of blocks in a function: dotted up to 2, small teeth up to 7, large teeth beyond.</p>
+    <h3>Chart look changes</h3>
+    <p>The page is mirrored left to right, so read the left half. It is drawn at least 80 cells wide. A function of one to three plain statements folds into a medallion, its motifs repeated around four stars. A class becomes a filled field.</p>
+    <ul>
+      <li class="sq"><canvas data-square="2026"></canvas><span>Number square<small>a number given to a name, drawn exactly</small></span></li>
+      <li class="sq"><canvas data-square="-12"></canvas><span>Black ground<small>a negative number</small></span></li>
+      <li class="sq"><canvas data-square="0.25"></canvas><span>Open corners<small>a decimal</small></span></li>
+      <li class="sq"><canvas data-square="hello there" data-kind="text"></canvas><span>Dotted square<small>text; the bars grow with its length</small></span></li>
+    </ul>
+    <p>A number is written from the centre outward, so a bigger number reaches further out, and zero is an empty square. Whole numbers below about 30 billion are exact. Larger ones, and all text, get a scrambled filling that cannot be read back.</p>
+    <h3>Names on the rails</h3>
+    <p>Function and class names are spelled along the rails, one small motif a letter. Any other character is drawn as the underscore. A name too long for its rail ends in two dots.</p>
+    <ul class="alphabet" id="alphabet"></ul>
+  </aside>
+</div>
+
+</main>
+
+<script type="module">
+import { toIR, buildPattern, boxAt, colourway, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, errorShare, guessLanguage, glyphGrid, letterGrid, squareGrid, ALPHABET } from "./pattern.js";
+import { SAMPLES } from "./samples.js";
+import { writeProgram, exampleProgram, summary } from "./emit.js";
+import { createEditor, KINDS } from "./editor.js";
+
+const $ = (id) => document.getElementById(id);
+const code = $("code"), box = $("pattern"), note = $("note"), statsEl = $("stats"), saveBtn = $("save");
+const LANG_NAME = { python: "Python", javascript: "JavaScript" };
+const picked = (name) => document.querySelector(`input[name="${name}"]:checked`).value;
+const pick = (name, value) => { const r = document.querySelector(`input[name="${name}"][value="${value}"]`); if (r) r.checked = true; };
+
+// ---- small drawing helpers ------------------------------------------------
+function paint(canvas, grid, cell, options) {
+  const px = renderPixels(grid, cell, options);
+  canvas.width = px.width; canvas.height = px.height;
+  canvas.getContext("2d").putImageData(new ImageData(px.data, px.width, px.height), 0, 0);
+}
+// Legend swatches and the masthead strip use the same glyphs as the patterns.
+for (const c of document.querySelectorAll("canvas[data-glyph]")) {
+  const d = c.dataset, scale = +(d.scale || 1);
+  paint(c, glyphGrid(d.glyph, [2, 3, 4], d.payload, { scale, dark: "dark" in d }), 4, { grid: false });
+}
+for (const c of document.querySelectorAll("canvas[data-square]")) paint(c, squareGrid(c.dataset.square, c.dataset.kind), 4, { grid: false });
+for (const ch of ALPHABET) {             // the 63 letter motifs, each with its character under it
+  const li = document.createElement("li"), c = document.createElement("canvas"), label = document.createElement("span");
+  c.setAttribute("aria-hidden", "true");
+  paint(c, letterGrid(ch), 4, { grid: false });
+  label.textContent = ch;
+  li.append(c, label);
+  $("alphabet").append(li);
+}
+{
+  const order = ["fn", "assign", "call", "branch", "loop", "guard", "ret", "raise", "expr"];
+  const ways = [[2, 3, 4], [5, 3, 2], [4, 2, 3], [3, 2, 4], [2, 3, 5], [3, 5, 2], [5, 2, 4], [2, 4, 3], [4, 3, 2]];
+  const w = 92, h = 11, cells = new Uint8Array(w * h);
+  order.forEach((g, i) => {
+    const one = glyphGrid(g, ways[i], g === "assign" ? "expr" : undefined);
+    for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) {
+      cells[(r + 1) * w + 2 + i * 10 + c] = one.cells[(r + 1) * one.w + c + 1];
+    }
+  });
+  paint($("strip"), { w, h, cells }, 12);
+}
+
+// ---- parsers (loaded from the CDN, pinned) --------------------------------
+let parsers = null;
+const parsersReady = Promise.all([
+  import("https://cdn.jsdelivr.net/npm/@lezer/python@1.1.18/+esm"),
+  import("https://cdn.jsdelivr.net/npm/@lezer/javascript@1.5.1/+esm"),
+]).then(([py, js]) => { parsers = { python: py.parser, javascript: js.parser.configure({ dialect: "jsx" }) }; })
+  .catch(() => { note.className = "warn"; note.textContent = "The parsers could not be loaded, so no pattern can be drawn. Check the connection and reload."; });
+
+// ---- two ways in ----------------------------------------------------------
+// read: the code in the text box. write: a program built in the motif editor,
+// which is written out as code; the pattern is always drawn from its Python.
+let mode = "read";
+let written = null;       // write mode: { python, javascript }, each as writeProgram returns it
+let current = null, drawing = 0, urls = [], timer = 0;
+let tapped = null;        // { at }: the statement that is marked on the pattern
+
+const editor = createEditor($("editor"), {
+  paint: (canvas, look) => paint(canvas, glyphGrid(look.glyph, look.cw || undefined, look.payload), 4, { grid: false }),
+  onChange: programChanged,
+  onSelect: stepSelected,
+});
+
+function source() {
+  if (mode === "write") return { text: written ? written.python.code : "", lang: "python", choice: "python" };
+  const text = code.value, choice = picked("lang");
+  return { text, choice, lang: choice === "auto" ? guessLanguage(text) : choice };
+}
+const lineStarts = (text) => { const out = [0]; for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) out.push(i + 1); return out; };
+function lineOf(starts, at) { let lo = 0, hi = starts.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= at) lo = mid; else hi = mid - 1; } return lo; }
+
+// ---- convert --------------------------------------------------------------
+function setStats(items) {
+  statsEl.replaceChildren(...items.map(([n, label]) => {
+    const li = document.createElement("li"), b = document.createElement("b");
+    b.textContent = n; li.append(b, label); return li;
+  }));
+}
+
+// The page writes its own PNG files, so a pattern can be any length.
+async function pngOf(ix) {
+  if ("CompressionStream" in self) return encodePNG(ix);
+  const c = document.createElement("canvas"), stride = ix.width + 1;      // older browsers: go through a canvas
+  c.width = ix.width; c.height = ix.height;
+  const im = new ImageData(ix.width, ix.height);
+  for (let y = 0, i = 0; y < ix.height; y++) for (let x = 0; x < ix.width; x++, i += 4) {
+    const p = IMAGE_PALETTE[ix.raw[y * stride + 1 + x]];
+    im.data[i] = p[0]; im.data[i + 1] = p[1]; im.data[i + 2] = p[2]; im.data[i + 3] = 255;
+  }
+  c.getContext("2d").putImageData(im, 0, 0);
+  return new Promise((done) => c.toBlob(done, "image/png"));
+}
+
+// One image per section of rows, stacked without gaps.
+async function draw(pattern, text) {
+  const mine = ++drawing;
+  // Drawn larger than shown, so lines stay even when the browser scales the picture down.
+  const cell = Math.max(6, Math.min(24, Math.round(1200 / pattern.w), Math.floor(Math.sqrt(24e6 / (pattern.w * pattern.h)))));
+  const rows = Math.max(20, Math.floor(8000 / cell)), made = [], next = [];
+  for (let from = 0; from < pattern.h; from += rows) {
+    const to = Math.min(pattern.h, from + rows);
+    const blob = await pngOf(renderIndexed(pattern, cell, { from, to }));
+    const el = new Image(), src = URL.createObjectURL(blob);
+    next.push(src);
+    el.src = src; el.alt = from ? "" : mode === "write" ? "Pattern drawn from your program" : "Pattern drawn from the code above";
+    el.style.maxWidth = pattern.w * 12 + "px";
+    el.dataset.from = from; el.dataset.rows = to - from;
+    await el.decode().catch(() => {});                                               // sized before it is shown, so marks land in the right place
+    if (mine !== drawing) { next.forEach((u) => URL.revokeObjectURL(u)); return; }   // newer text arrived meanwhile
+    made.push(el);
+  }
+  box.replaceChildren(...made);
+  urls.forEach((u) => URL.revokeObjectURL(u)); urls = next;
+  current = { pattern, cell, text, starts: lineStarts(text) };
+  saveBtn.disabled = false;
+  if (mode === "write") markStep(editor.selected); else placeMarks();
+}
+
+function convert() {
+  if (!parsers) return;
+  const { text, lang, choice } = source();
+  if (!text.trim()) {
+    drawing++; setStats([]); box.replaceChildren(); current = null; saveBtn.disabled = true; clearTapped();
+    note.className = ""; note.textContent = mode === "write" ? "Add a step above to see its pattern." : "Paste some code above to see its pattern.";
+    if (mode === "write") editor.setLooks(new Map());
+    return;
+  }
+  if (mode === "read" && current && current.text !== text) clearTapped();    // the marked line may have moved
+  const tree = parsers[lang].parse(text), ir = toIR(tree, text, lang);
+  const style = picked("style"), width = +picked("width");
+  const pattern = buildPattern(ir, { width, style });
+  const s = pattern.stats;
+  draw(pattern, text);
+  if (mode === "write") editor.setLooks(looksFrom(ir, lineStarts(text), written.python.ids));
+
+  setStats([
+    [s.statements, s.statements === 1 ? "statement" : "statements"],
+    [s.functions, s.functions === 1 ? "function" : "functions"],
+    [s.maxDepth, s.maxDepth === 1 ? "level of nesting" : "levels of nesting"],
+    [Math.round(s.repeatShare * 100) + "%", "of motifs in repeated runs"],
+  ]);
+  const bad = errorShare(tree, text), other = lang === "python" ? "JavaScript" : "Python";
+  const parts = [mode === "write" ? `Drawn from your program. ${pattern.w} by ${pattern.h} cells.` : `Read as ${LANG_NAME[lang]}${choice === "auto" ? " (guessed)" : ""}. ${pattern.w} by ${pattern.h} cells.`];
+  if (style === "chart" && width < 80) parts.push("Chart look is mirrored, so it is drawn 80 cells wide.");
+  note.className = bad > 0.15 ? "warn" : "";
+  if (bad > 0.15) parts.push(mode === "write" ? "Some of what was typed could not be read as code, so parts of the picture may be missing." : `Much of this did not parse as ${LANG_NAME[lang]}. Try setting the language to ${other}.`);
+  note.textContent = parts.join(" ");
+}
+const schedule = () => { clearTimeout(timer); timer = setTimeout(convert, 200); };
+
+// ---- from a motif back to its line ----------------------------------------
+function placeMarks() {
+  for (const old of box.querySelectorAll(".mark")) old.remove();
+  if (!tapped || !current) return;
+  const p = current.pattern, all = p.boxes.filter((b) => b.at === tapped.at);
+  const boxes = all.some((b) => !b.band) ? all.filter((b) => !b.band) : all;
+  for (const b of boxes) {
+    const img = [...box.querySelectorAll("img")].find((i) => b.y >= +i.dataset.from && b.y < +i.dataset.from + +i.dataset.rows);
+    if (!img || !img.clientWidth) continue;
+    const scale = img.clientWidth / p.w, m = document.createElement("div");
+    m.className = "mark";
+    m.style.left = img.offsetLeft + b.x * scale - 3 + "px";
+    m.style.top = img.offsetTop + (b.y - +img.dataset.from) * scale - 3 + "px";
+    m.style.width = b.w * scale + 6 + "px";
+    m.style.height = b.h * scale + 6 + "px";
+    box.append(m);
+  }
+}
+function clearTapped() {
+  tapped = null;
+  $("tapped").hidden = true;
+  placeMarks();
+}
+function showTapped(words, canEdit) {
+  $("tapped-text").textContent = words.length > 140 ? words.slice(0, 139) + "…" : words;
+  $("tapped-edit").hidden = !canEdit;
+  $("tapped").hidden = false;
+}
+// write mode: mark the open step on the pattern and in the written code
+function markStep(id) {
+  for (const ln of $("written").querySelectorAll(".ln")) ln.classList.toggle("on", !!id && ln.dataset.id === id);
+  const step = id && editor.find(id), line = step && written ? written.python.ids.indexOf(id) : -1;
+  if (line < 0 || !current) { clearTapped(); return; }
+  const text = written.python.lines[line];
+  tapped = { at: current.starts[line] + (text.length - text.trimStart().length) };
+  showTapped(`${KINDS[step.t].label}: ${summary(step)}`, true);
+  placeMarks();
+}
+function stepSelected(id) { if (mode === "write") markStep(id); }
+
+box.addEventListener("click", (e) => {
+  const img = e.target.closest("img");
+  if (!img || !current) return;
+  const r = img.getBoundingClientRect(), p = current.pattern;
+  const x = Math.floor((e.clientX - r.left) / r.width * p.w);
+  const y = +img.dataset.from + Math.floor((e.clientY - r.top) / r.height * +img.dataset.rows);
+  const hit = boxAt(p.boxes, x, y);
+  if (!hit) { if (mode === "write") editor.select(null); else clearTapped(); return; }
+  const line = lineOf(current.starts, hit.at);
+  if (mode === "write") {
+    const id = written.python.ids[line];
+    if (!id) return;
+    editor.select(id);                       // opens the step; the page stays where it is
+    return;
+  }
+  tapped = { at: hit.at };
+  showTapped(`Line ${line + 1}: ${current.text.slice(current.starts[line], current.starts[line + 1] ?? current.text.length).trim()}`, false);
+  placeMarks();
+});
+$("tapped-edit").addEventListener("click", () => { if (editor.selected) editor.select(editor.selected, { scroll: true, focus: editor.selected }); });
+addEventListener("resize", placeMarks);
+
+// ---- write mode -----------------------------------------------------------
+const GLYPH_OF = { fn: "fn", assign: "assign", call: "call", branch: "branch", loop: "loop", ret: "ret", comment: "comment" };
+// How the pattern draws each step, so the outline shows the same motif in the same colours.
+function looksFrom(ir, starts, ids) {
+  const map = new Map();
+  (function walk(nodes) {
+    for (const n of nodes || []) {
+      const id = n.at === undefined ? null : ids[lineOf(starts, n.at)];
+      if (id && GLYPH_OF[n.t] && !map.has(id)) map.set(id, { glyph: GLYPH_OF[n.t], cw: colourway(n.name), payload: n.t === "assign" ? n.rhs || "expr" : undefined });
+      walk(n.body);
+      for (const arm of n.arms || []) walk(arm);
+    }
+  })(ir);
+  return map;
+}
+function showWritten() {
+  if (!written) return;
+  const w = written[picked("out")], pre = $("written"), open = editor.selected;
+  pre.replaceChildren(...w.lines.flatMap((text, i) => {
+    const ln = document.createElement("span");
+    ln.className = "ln" + (open && w.ids[i] === open ? " on" : "");
+    if (w.ids[i]) ln.dataset.id = w.ids[i];
+    ln.textContent = text;
+    return [ln, "\n"];
+  }));
+  const empty = new Set(w.problems.filter((p) => p.kind === "empty").map((p) => p.id + p.field)).size;
+  const unread = new Set(w.problems.filter((p) => p.kind === "unread").map((p) => p.id + p.field)).size;
+  const parts = [];
+  if (!w.lines.length) parts.push("Nothing written yet.");
+  if (empty) parts.push(`${empty} ${empty === 1 ? "field is" : "fields are"} still empty and ${empty === 1 ? "is" : "are"} written as a stand-in, such as todo.`);
+  if (unread) parts.push(`${unread} ${unread === 1 ? "field" : "fields"} could not be read. Open the steps marked “needs a look”.`);
+  $("write-note").textContent = parts.join(" ");
+}
+function programChanged() {
+  const p = editor.program;
+  written = { python: writeProgram(p, "python"), javascript: writeProgram(p, "javascript") };
+  editor.setProblems(written.python.problems);
+  showWritten();
+  $("undo").disabled = !editor.canUndo;
+  saveDraft();
+  if (mode === "write") schedule();
+}
+$("ed-example").addEventListener("click", () => editor.load(exampleProgram()));
+$("ed-empty").addEventListener("click", () => editor.load({ v: 1, body: [] }));
+$("undo").addEventListener("click", () => editor.undo());
+$("copy").addEventListener("click", async () => {
+  const text = written ? written[picked("out")].code : "", say = (words) => { $("write-note").textContent = words; };
+  if (!text) { say("There is no code to copy yet."); return; }
+  try { await navigator.clipboard.writeText(text); say(`Copied ${LANG_NAME[picked("out")]} to the clipboard.`); }
+  catch {
+    const range = document.createRange(); range.selectNodeContents($("written"));
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
+    say("Copying was not allowed here. The code is selected, so you can copy it yourself.");
+  }
+});
+
+function setMode(next) {
+  mode = next === "write" ? "write" : "read";
+  pick("mode", mode);
+  $("read").hidden = mode !== "read";
+  $("write").hidden = mode !== "write";
+  clearTapped();
+  saveDraft();
+  convert();
+}
+const modeInHash = () => (location.hash === "#write" ? "write" : location.hash === "#read" ? "read" : null);
+addEventListener("hashchange", () => { const m = modeInHash(); if (m && m !== mode) setMode(m); });
+
+// ---- read mode ------------------------------------------------------------
+const sampleButtons = [...document.querySelectorAll("button[data-sample]")];
+const loaded = new Map();   // button -> text of a file listed in sources.json
+function markSample() {
+  for (const b of sampleButtons) b.setAttribute("aria-pressed", String(SAMPLES[b.dataset.sample].code === code.value));
+  for (const [b, text] of loaded) b.setAttribute("aria-pressed", String(text === code.value));
+}
+const show = (text) => { code.value = text; code.dispatchEvent(new Event("input", { bubbles: true })); };
+
+// Files Claude fetched from links you sent. They are stored with the page, listed in sources.json.
+fetch("./sources.json").then((r) => (r.ok ? r.json() : [])).then((list) => {
+  const row = $("linked"), hint = $("linked-hint");
+  for (const item of Array.isArray(list) ? list : []) {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = item.label; b.title = `${item.repo} · ${item.file}`;
+    b.setAttribute("aria-pressed", "false");
+    b.addEventListener("click", async () => {
+      if (!loaded.has(b)) {
+        b.disabled = true;
+        try {
+          const r = await fetch("./" + item.path);
+          if (!r.ok) throw new Error(r.status);
+          loaded.set(b, (await r.text()).replace(/\r\n?/g, "\n"));
+        } catch {
+          note.className = "warn"; note.textContent = `${item.label} could not be opened. Ask Claude to load the link again.`;
+          return;
+        } finally { b.disabled = false; }
+      }
+      show(loaded.get(b));
+    });
+    row.insertBefore(b, hint);
+  }
+  row.hidden = !row.querySelector("button");
+}).catch(() => {});
+for (const b of sampleButtons) b.addEventListener("click", () => show(SAMPLES[b.dataset.sample].code));
+code.addEventListener("input", () => { markSample(); schedule(); });
+for (const r of document.querySelectorAll('input[name="lang"],input[name="width"],input[name="style"]')) r.addEventListener("change", convert);
+for (const r of document.querySelectorAll('input[name="out"]')) r.addEventListener("change", () => { showWritten(); saveDraft(); });
+for (const r of document.querySelectorAll('input[name="mode"]')) r.addEventListener("change", () => {
+  const m = picked("mode");
+  try { location.hash = m; } catch { /* the view still changes below */ }
+  setMode(m);
+});
+
+// ---- what is kept ---------------------------------------------------------
+// The program being written is kept in this browser as a draft. Across a
+// reload for a new version of the page, the host keeps everything below.
+const DRAFT = "see-your-slop:draft:v1";
+let started = false;
+function saveDraft() {
+  if (!started) return;
+  try { localStorage.setItem(DRAFT, JSON.stringify({ v: 1, mode, out: picked("out"), program: editor.program })); } catch { /* no storage here: nothing is lost but the draft */ }
+}
+function loadDraft() {
+  try { const d = JSON.parse(localStorage.getItem(DRAFT) || "null"); return d && d.v === 1 ? d : null; } catch { return null; }
+}
+window.claude?.hot?.snapshot?.(() => ({ v: 2, mode, lang: picked("lang"), width: picked("width"), style: picked("style"), out: picked("out"), code: code.value, program: editor.program }));
+
+function start(saved) {
+  if (started) return;
+  saved = saved && typeof saved === "object" ? saved : {};
+  const draft = loadDraft(), earlier = Array.isArray(saved._);
+  if (earlier) {                         // kept by the page's previous version: [field id, value before, value now]
+    for (const [id, , value] of saved._) {
+      const e = $(String(id));
+      if (!e) continue;
+      if (e.type === "radio") { if (value === true) e.checked = true; } else if (typeof value === "string") e.value = value;
+    }
+  } else if (saved.v === 2) {
+    for (const name of ["lang", "width", "style", "out"]) if (typeof saved[name] === "string") pick(name, saved[name]);
+    if (typeof saved.code === "string") code.value = saved.code;
+  } else {
+    if (matchMedia("(max-width: 640px)").matches) pick("width", "40");   // a width that suits a phone
+    if (draft && draft.out) pick("out", draft.out);
+  }
+  if (!code.value) code.value = SAMPLES["tidy-python"].code;
+  editor.load(saved.program || (draft && draft.program) || exampleProgram(), { keep: false });
+  started = true;
+  markSample();
+  setMode(modeInHash() || saved.mode || (draft && draft.mode) || "read");
+  parsersReady.then(convert);
+}
+if (window.claude?.hot?.ready) { window.claude.hot.ready(start); setTimeout(() => start({}), 1500); }
+else start(window.claude?.hot?.data ?? {});
+
+// ---- saving (only where the host offers it) -------------------------------
+window.claude?.use?.("downloads").then((downloads) => {
+  if (!downloads) return;
+  saveBtn.hidden = false;
+  saveBtn.addEventListener("click", async () => {
+    if (!current) return;
+    try { await downloads.save({ filename: "code-pattern.png", data: await pngOf(renderIndexed(current.pattern, current.cell)) }); }
+    catch (e) {
+      if (e && e.code === "declined") return;
+      note.className = "warn"; note.textContent = "The image could not be saved from here. Press and hold the picture to keep it instead.";
+    }
+  });
+});
+</script>
+</body>
+</html>

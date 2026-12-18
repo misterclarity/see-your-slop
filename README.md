@@ -1,0 +1,76 @@
+# See Your Slop
+
+Reads Python and JavaScript as cross-stitch style patterns, and writes programs from motifs.
+
+- **Read.** Paste code. Each statement becomes a motif, each nested block a frame, each name a set of colours. Three drawing styles: Plain, Code detail and Chart look.
+- **Write.** Build a program by adding motifs and typing names and values. The page writes the Python or JavaScript and draws the pattern as you go.
+
+Everything runs in the browser. Nothing is sent anywhere.
+
+## Run it
+
+```
+npm run serve
+```
+
+Then open http://localhost:8765. The page has no build step. It loads its two parsers and its fonts from the network.
+
+## Check it
+
+```
+npm install
+npm test
+```
+
+`npm test` runs two scripts and needs `python3` on the path:
+
+- `test/emit.test.mjs` checks how typed values are written in each language, then writes two programs as Python and as JavaScript, runs both and compares what they print.
+- `test/pattern.test.mjs` draws every sample in every style and compares each picture with its stored fingerprint in `test/golden.json`. It also checks that each motif can be traced back to its line, the PNG writer, and the letter and number seeds.
+
+After changing how something is drawn on purpose, accept the new pictures:
+
+```
+node test/pattern.test.mjs --update
+```
+
+There is also a walk-through of the page in a phone-sized browser. It needs Python with playwright, and Chrome or Chromium:
+
+```
+python3 test/browser/editor_walkthrough.py
+```
+
+To draw code as PNG files in `out/`:
+
+```
+npm run render                               # every sample, every style
+node tools/render.mjs path/to/file.py 80     # any file, at a width in cells
+```
+
+## What is where
+
+| Path | What it holds |
+| --- | --- |
+| `site/index.html` | The page: markup, styles and the script that wires the parts together |
+| `site/pattern.js` | Code to pattern: syntax tree to shared tree, layout, motifs, colours, PNG writer |
+| `site/expr.js` | Reads a typed value and writes it as Python or JavaScript |
+| `site/emit.js` | Writes an editor program as code |
+| `site/editor.js` | The motif editor's outline and forms |
+| `site/samples.js` | The sample programs offered in Read mode |
+| `site/sources.json`, `site/sources/` | Files loaded from links, kept as snapshots |
+| `test/` | Tests, fixtures and stored fingerprints |
+| `tools/render.mjs` | Draws code to PNG files |
+| `docs/design.md` | How code is drawn and how the editor writes code |
+
+## Where it stands
+
+The picture is one-way. It keeps the structure of the code, the names of functions and classes (Chart look) and numbers given to a name. It does not keep expressions, so a pattern cannot be turned back into its code.
+
+Writing code is planned in three steps:
+
+1. A motif editor. Built: steps are placed as motifs, values are typed.
+2. Motifs for expressions, so values are drawn instead of typed.
+3. Reading a picture back into code.
+
+## Publishing
+
+The page is published as a Claude artifact from the files in `site/`. Keep this repository and the published page in step: change files here, run the tests, then publish `site/` as it is.

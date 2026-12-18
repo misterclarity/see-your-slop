@@ -1,0 +1,133 @@
+# How it works
+
+This is the reference for how code becomes a pattern and how the editor writes code. The code is the authority; this explains its rules in one place.
+
+## Source material
+
+The look comes from a book of counted cross-stitch charts in an Eastern European folk style: square grid, a bold line every ten cells, white ground, and five colours on every page (white, black, red, yellow, green) with orange as the commonest extra. Designs there are spot motifs, bands, framed panels and all-over fields, nearly always mirror-symmetric in two directions. The charts carry no meaning or reading order of their own, so the encoding below is a design, not a decoding.
+
+## From code to picture
+
+```
+source text → parser → syntax tree → shared tree → grid of colour indices → PNG
+```
+
+- **Parsers.** Lezer, pinned: `@lezer/python` 1.1.18 and `@lezer/javascript` 1.5.1 (with the `jsx` dialect). The page loads them from jsDelivr; the tests use the same versions from npm.
+- **Shared tree** (`toIR` in `pattern.js`). Python and JavaScript are reduced to one list of statements. Each has a kind `t`, a `name` used for colour, a `weight` (how much syntax it holds) and `at`, its position in the text.
+- **Grid** (`buildPattern`). Cells hold colour indices. It also returns `boxes`, the cell rectangle of every statement with its `at`, which is how a tap on a motif finds its line.
+- **PNG** (`renderIndexed`, `encodePNG`). The page writes 8-bit palette PNG files itself, so a pattern can be any height. Long patterns are drawn as stacked sections.
+
+### Colours
+
+Six colour indices: 0 paper, 1 black, 2 red, 3 yellow, 4 green, 5 orange. The image palette adds a thin and a bold grid line.
+
+A name picks a colourway: an ordered triple of three different inks from red, yellow, green and orange. The name is lower-cased, stripped to letters and digits, and hashed (FNV-1a), so `load_items` and `loadItems` get the same colours in either language. There are 30 entries: the 24 triples, with the six red-led ones listed twice so red stays the commonest main colour.
+
+### Motifs
+
+One motif per statement, 9 × 9 cells unless noted.
+
+| Statement | Kind `t` | Motif |
+| --- | --- | --- |
+| function starts | `fn` | star |
+| assignment | `assign` | square, with a 3 × 3 centre |
+| call | `call` | ring |
+| if, switch, match | `branch` | diamond |
+| for, while | `loop` | square spiral |
+| try, with | `guard` | T-mark |
+| return, yield | `ret` | tooth |
+| raise, throw | `raise` | X |
+| other expression | `expr` | cross |
+| pass, break, continue | `jump` | dot (3 wide) |
+| comment | `comment` | checker (5 wide) |
+| docstring | `doc` | hatch (5 wide) |
+| import | `import` | sprig, in a fringe at the top of the page |
+
+The centre of a square says what was assigned: a dot for a plain value, a small ring for the result of a call (in the callee's colour), a plus for a calculation.
+
+### Layout
+
+- A file is a stack of bands, read top to bottom.
+- A top-level function is a closed panel: rails above and below, spines at the sides. Its statements run left to right and wrap into rows.
+- Nesting is drawn as frames around the statements inside a block. Frame colour says what kind of block: black for one arm of a branch, red for a loop body, green for a try or with body, orange for a function inside a function. A frame sits two cells outside the tallest thing in it.
+- A class is a panel with a double frame around its methods.
+- Code outside any function is a band with dotted black rails.
+- Rows never start or end on a stub: a frame is not broken right after it opens or just before it closes, and a block header stays with its frame.
+
+### Styles
+
+**Plain.** Structure only, as above.
+
+**Code detail.** More of the code is drawn.
+
+- A statement holding 20 or more syntax nodes is drawn at double size.
+- The centre of a square shows the kind of value: dot for a number, bar for text, four corners for a list, dict, tuple or set.
+- A name written again, or changed with `+=` and the like, is a hollow square.
+- The centre of a ring holds one dot per argument, up to five.
+- A condition with `and` or `or` is a diamond with a plus. A bare return is a hollow tooth.
+- Panel rails grow teeth with the number of block arms in the function: dotted up to 2, small teeth up to 7, large teeth beyond.
+- Decorators are sprigs on the panel; an async function has a forked sprig.
+- Repeated code is drawn on a black ground.
+
+**Chart look.** Composed like the source charts.
+
+- The page is mirrored left to right and is at least 80 cells wide.
+- A function of one to three plain statements and no blocks folds into a four-fold medallion.
+- A class is a field filled with its colour. An ink equal to the ground is drawn white.
+- Function and class names are spelled along the rails (see Seeds).
+- A number or a piece of text given to a name is drawn as a square (see Seeds).
+
+### Seeds: letters and numbers as motifs
+
+A value is written into one eighth of a square and mirrored eight ways, so every value is its own small four-fold motif.
+
+- **Letter.** 5 × 5, six free cells, one ink: 63 shapes, none blank. `a`–`z` are 1–26, `A`–`Z` 27–52, `0`–`9` 53–62, and anything else is 63, drawn as the underscore. Letters sit six cells apart. A name too long for its rail is cut and ends in two dots.
+- **Number.** 9 × 9, fifteen free cells, each empty or one of the four inks: base 5, lowest digit at the centre, so a bigger number reaches further out and zero is empty. Exact for whole numbers below 5^15 (30,517,578,125). It sits in an 11 × 11 square outlined in the name's colour. A negative number has a black ground. A decimal has open corners and keeps its digits only.
+- **Text**, and numbers too large to draw: a hashed filling that cannot be read back. Text has a dotted outline and a bar above and below, one cell for every four characters, up to eleven.
+
+### Repeated code
+
+The share of motifs that sit in a run of four statements which occurs more than once. A run stays inside one block: block headers, frame edges and the end of a function end it; comments do not. The measure is the same in every style.
+
+## The motif editor
+
+A program is a tree of steps (`emit.js`):
+
+| Step | Fields | Motif |
+| --- | --- | --- |
+| Function | name, inputs, body | star |
+| Set | name, how (`=`, `+=`, `-=`, `*=`), value | square |
+| Call | what to call, values to pass | ring |
+| If | condition, then, optional otherwise | diamond |
+| Loop | for each, while or repeat; body | spiral |
+| Return | optional value | tooth |
+| Note | text | checker |
+
+Structure is built by placing steps. Names and values are typed.
+
+### Typed values
+
+`expr.js` reads a small expression language and writes it back as either language. It accepts both spellings of the things that differ: `and` or `&&`, `or` or `||`, `not` or `!`, `==` or `===`, `True` or `true`, `None` or `null`. It covers numbers, text, names, lists, dictionaries with quoted keys, brackets, the arithmetic and comparison operators, calls, indexing and attributes. Brackets are added where the two languages bind differently, and a comparison inside a comparison is always bracketed.
+
+Four built-ins are translated: `print` and `console.log`, `len(x)` and `x.length`, `str` and `String`, `.append` and `.push`. Any other library call is written as typed.
+
+### Writing the code
+
+- A field left empty is written as a stand-in (`todo`, `None`, `null`) so the code still runs. A field that cannot be read is written as typed. Both are reported and flagged in the outline.
+- An otherwise arm that holds only an If is written as `elif` or `else if`.
+- In JavaScript a name is declared with `let` where it is first set. If that is inside a block, it is declared at the top of its function instead, which matches Python, where a name set anywhere in a function belongs to the whole function.
+- Repeat is `for _ in range(n)` and `for (let _ = 0; _ < n; _++)`.
+
+### Drawing the program
+
+The pattern is always drawn from the Python that the program writes, through the same path as Read mode. So writing a program and then reading its Python give the same picture, and the outline can show each step's motif in the colours the pattern uses. Each written line remembers its step, and each motif remembers its line, which is how tapping a motif opens its step.
+
+### What the page keeps
+
+The program is kept as a draft in the browser's local storage. Across a reload for a new version of the page, the host keeps the code box, the choices and the program.
+
+## Not yet
+
+- Expressions are typed, not drawn. This is the next step.
+- A pattern cannot be read back into code.
+- The editor has no classes, try, break, continue or imports.

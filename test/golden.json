@@ -1,0 +1,338 @@
+{
+ "tidy-python · plain · 40": {
+  "size": "40x283",
+  "statements": 32,
+  "functions": 4,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "953407ec78453588"
+ },
+ "tidy-python · plain · 80": {
+  "size": "80x163",
+  "statements": 32,
+  "functions": 4,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "0a50af8d0b741b8d"
+ },
+ "tidy-python · detail · 40": {
+  "size": "40x285",
+  "statements": 32,
+  "functions": 4,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "0bc936ee30888b05"
+ },
+ "tidy-python · detail · 80": {
+  "size": "80x165",
+  "statements": 32,
+  "functions": 4,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "526f35b96a0fa028"
+ },
+ "tidy-python · chart · 40": {
+  "size": "80x323",
+  "statements": 32,
+  "functions": 4,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "98231ea3abbe0d5d"
+ },
+ "tidy-python · chart · 80": {
+  "size": "80x323",
+  "statements": 32,
+  "functions": 4,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "98231ea3abbe0d5d"
+ },
+ "tidy-javascript · plain · 40": {
+  "size": "40x283",
+  "statements": 33,
+  "functions": 4,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "53c66cf7014607fe"
+ },
+ "tidy-javascript · plain · 80": {
+  "size": "80x179",
+  "statements": 33,
+  "functions": 4,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "82a1b29532f55818"
+ },
+ "tidy-javascript · detail · 40": {
+  "size": "40x285",
+  "statements": 33,
+  "functions": 4,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "225e1cddc344b134"
+ },
+ "tidy-javascript · detail · 80": {
+  "size": "80x181",
+  "statements": 33,
+  "functions": 4,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "3b6fe60bc3d38d93"
+ },
+ "tidy-javascript · chart · 40": {
+  "size": "80x323",
+  "statements": 33,
+  "functions": 4,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "bf101146befc033e"
+ },
+ "tidy-javascript · chart · 80": {
+  "size": "80x323",
+  "statements": 33,
+  "functions": 4,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "bf101146befc033e"
+ },
+ "sloppy-python · plain · 40": {
+  "size": "40x423",
+  "statements": 49,
+  "functions": 1,
+  "depth": 5,
+  "repeated": 0.444,
+  "cells": "1fa95f65859b766f"
+ },
+ "sloppy-python · plain · 80": {
+  "size": "80x195",
+  "statements": 49,
+  "functions": 1,
+  "depth": 5,
+  "repeated": 0.444,
+  "cells": "cce4c5160bfd658b"
+ },
+ "sloppy-python · detail · 40": {
+  "size": "40x459",
+  "statements": 49,
+  "functions": 1,
+  "depth": 5,
+  "repeated": 0.444,
+  "cells": "47bbb4e3b627bd69"
+ },
+ "sloppy-python · detail · 80": {
+  "size": "80x213",
+  "statements": 49,
+  "functions": 1,
+  "depth": 5,
+  "repeated": 0.444,
+  "cells": "9c76a64168bd38dd"
+ },
+ "sloppy-python · chart · 40": {
+  "size": "80x425",
+  "statements": 49,
+  "functions": 1,
+  "depth": 5,
+  "repeated": 0.444,
+  "cells": "60229593d4e601b1"
+ },
+ "sloppy-python · chart · 80": {
+  "size": "80x425",
+  "statements": 49,
+  "functions": 1,
+  "depth": 5,
+  "repeated": 0.444,
+  "cells": "60229593d4e601b1"
+ },
+ "class-javascript · plain · 40": {
+  "size": "40x305",
+  "statements": 28,
+  "functions": 4,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "1a4277d2e863cc5e"
+ },
+ "class-javascript · plain · 80": {
+  "size": "80x173",
+  "statements": 28,
+  "functions": 4,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "9ba00e8fcf9659a2"
+ },
+ "class-javascript · detail · 40": {
+  "size": "40x309",
+  "statements": 28,
+  "functions": 4,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "ae7180e9890bda18"
+ },
+ "class-javascript · detail · 80": {
+  "size": "80x177",
+  "statements": 28,
+  "functions": 4,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "7e86ce2ed8ef1bdb"
+ },
+ "class-javascript · chart · 40": {
+  "size": "80x379",
+  "statements": 28,
+  "functions": 4,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "4fc2d55fd9cac820"
+ },
+ "class-javascript · chart · 80": {
+  "size": "80x379",
+  "statements": 28,
+  "functions": 4,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "4fc2d55fd9cac820"
+ },
+ "class-python · plain · 40": {
+  "size": "40x223",
+  "statements": 19,
+  "functions": 3,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "07be1508acaf3740"
+ },
+ "class-python · plain · 80": {
+  "size": "80x135",
+  "statements": 19,
+  "functions": 3,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "9ef5d98987202c9e"
+ },
+ "class-python · detail · 40": {
+  "size": "40x229",
+  "statements": 19,
+  "functions": 3,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "c1d1102d3a0070ca"
+ },
+ "class-python · detail · 80": {
+  "size": "80x141",
+  "statements": 19,
+  "functions": 3,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "921469a4d560fa05"
+ },
+ "class-python · chart · 40": {
+  "size": "80x299",
+  "statements": 19,
+  "functions": 3,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "e55052f10c35b0aa"
+ },
+ "class-python · chart · 80": {
+  "size": "80x299",
+  "statements": 19,
+  "functions": 3,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "e55052f10c35b0aa"
+ },
+ "archetypal_brain.py · plain · 40": {
+  "size": "40x5293",
+  "statements": 534,
+  "functions": 60,
+  "depth": 4,
+  "repeated": 0.019,
+  "cells": "1f813e56d121bbd1"
+ },
+ "archetypal_brain.py · plain · 80": {
+  "size": "80x2803",
+  "statements": 534,
+  "functions": 60,
+  "depth": 4,
+  "repeated": 0.019,
+  "cells": "b85386fdbe6db0f6"
+ },
+ "archetypal_brain.py · detail · 40": {
+  "size": "40x6595",
+  "statements": 534,
+  "functions": 60,
+  "depth": 4,
+  "repeated": 0.019,
+  "cells": "af5149204f5e43d2"
+ },
+ "archetypal_brain.py · detail · 80": {
+  "size": "80x3445",
+  "statements": 534,
+  "functions": 60,
+  "depth": 4,
+  "repeated": 0.019,
+  "cells": "3a88d16ce92325b4"
+ },
+ "archetypal_brain.py · chart · 40": {
+  "size": "80x6693",
+  "statements": 534,
+  "functions": 60,
+  "depth": 4,
+  "repeated": 0.019,
+  "cells": "e6844912bada2577"
+ },
+ "archetypal_brain.py · chart · 80": {
+  "size": "80x6693",
+  "statements": 534,
+  "functions": 60,
+  "depth": 4,
+  "repeated": 0.019,
+  "cells": "e6844912bada2577"
+ },
+ "editor-example · plain · 40": {
+  "size": "40x178",
+  "statements": 19,
+  "functions": 2,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "112f5738fa243443"
+ },
+ "editor-example · plain · 80": {
+  "size": "80x106",
+  "statements": 19,
+  "functions": 2,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "cb3cb1e6b45c3b90"
+ },
+ "editor-example · detail · 40": {
+  "size": "40x178",
+  "statements": 19,
+  "functions": 2,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "f69c83dda7a95937"
+ },
+ "editor-example · detail · 80": {
+  "size": "80x106",
+  "statements": 19,
+  "functions": 2,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "c0b54ee8a7ed601e"
+ },
+ "editor-example · chart · 40": {
+  "size": "80x194",
+  "statements": 19,
+  "functions": 2,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "79403008874e35e2"
+ },
+ "editor-example · chart · 80": {
+  "size": "80x194",
+  "statements": 19,
+  "functions": 2,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "79403008874e35e2"
+ }
+}
