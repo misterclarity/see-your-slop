@@ -1135,9 +1135,10 @@ export const IMAGE_PALETTE = [...PALETTE, [222, 219, 212], [150, 146, 140]];
  * Rows [from, to) of the grid as PNG scanlines of palette indices. Each line
  * starts with the PNG filter byte 0. Draws the same picture as renderPixels.
  */
-export function renderIndexed({ w, h, cells }, cell = 10, { from = 0, to = h } = {}) {
-  const t = Math.max(1, Math.round(cell / 12)), tb = Math.max(t, Math.round(cell / 6));
-  const W = w * cell + t, H = (to - from) * cell + (to >= h ? t : 0), ten = cell * 10, stride = W + 1;
+export function renderIndexed({ w, h, cells }, cell = 10, { from = 0, to = h, close = false } = {}) {
+  const t = lineWidth(cell), tb = Math.max(t, Math.round(cell / 6));
+  // The closing grid line belongs to the last rows; `close` adds it to rows that are saved as a picture of their own.
+  const W = w * cell + t, H = (to - from) * cell + (to >= h || close ? t : 0), ten = cell * 10, stride = W + 1;
   const THIN = cell >= 6 ? 6 : 0, BOLD = 7;
   const raw = new Uint8Array(stride * H);
   const boldLine = new Uint8Array(stride).fill(BOLD); boldLine[0] = 0;
@@ -1159,6 +1160,53 @@ export function renderIndexed({ w, h, cells }, cell = 10, { from = 0, to = h } =
     raw.set(src, y * stride);
   }
   return { width: W, height: H, raw };
+}
+
+// ---- saving ----------------------------------------------------------------
+// A saved picture is drawn with larger cells than the one on screen, so that it stays sharp when zoomed
+// into. A long pattern would then be too large for one image, so it is saved as several.
+const lineWidth = (cell) => Math.max(1, Math.round(cell / 12));
+export const SAVE_CELL = 40;        // pixels a cell where the pattern is short enough
+export const SHARP_CELL = 16;       // never fewer: a motif of nine cells is then 144 pixels across
+export const SAVE_PIXELS = 36e6;    // most pixels in one image, which phones and tablets open without trouble
+export const SAVE_SIDE = 30000;     // longest side of one image; some viewers stop at 32,767
+
+/**
+ * How to save a pattern as PNG images: { cell, width, parts: [{ from, to, height }] }, sizes in pixels and
+ * from/to in rows. One image where its cells can be SHARP_CELL pixels or more; otherwise several at
+ * SHARP_CELL, cut in an empty row between two panels where there is one, else between two rows of motifs.
+ */
+export function saveParts({ w, h, cells, boxes = [] }, { pixels = SAVE_PIXELS, side = SAVE_SIDE } = {}) {
+  const size = (cell, from, to) => ({ from, to, height: (to - from) * cell + lineWidth(cell) });
+  const whole = Math.min(SAVE_CELL, Math.floor(Math.sqrt(pixels / (w * h))), Math.floor(side / h));
+  if (whole >= SHARP_CELL) return { cell: whole, width: w * whole + lineWidth(whole), parts: [size(whole, 0, h)] };
+
+  const cell = SHARP_CELL, most = Math.max(20, Math.min(Math.floor(pixels / (w * cell * cell)), Math.floor(side / cell)));
+  // A cut at row r puts row r first in the next image. It harms nothing next to an empty row,
+  // and little where no motif lies across it (a frame's side lines carry on in the next image).
+  const empty = new Uint8Array(h + 1), across = new Uint8Array(h + 1);
+  for (let r = 0; r < h; r++) { let x = 0; while (x < w && !cells[r * w + x]) x++; empty[r] = x === w ? 1 : 0; }
+  for (const b of boxes) if (!b.band) for (let r = b.y + 1; r < Math.min(h, b.y + b.h); r++) across[r] = 1;
+  const nearest = (ok, low, high, aim) => {
+    for (let d = 0; aim - d >= low || aim + d <= high; d++) {
+      if (aim - d >= low && aim - d <= high && ok(aim - d)) return aim - d;
+      if (d && aim + d <= high && aim + d >= low && ok(aim + d)) return aim + d;
+    }
+    return 0;
+  };
+  const parts = [];
+  for (let from = 0; from < h;) {
+    const left = h - from, aim = from + Math.ceil(left / Math.ceil(left / most));    // even shares of what is left
+    let to = h;
+    if (aim < h) {
+      const high = Math.min(h - 1, from + most);
+      to = nearest((r) => empty[r] || empty[r - 1], from + Math.ceil((aim - from) / 2), high, aim)
+        || nearest((r) => !across[r], from + 1, high, aim) || aim;
+    }
+    parts.push(size(cell, from, to));
+    from = to;
+  }
+  return { cell, width: w * cell + lineWidth(cell), parts };
 }
 
 const CRC_TABLE = (() => {

@@ -231,6 +231,22 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 .result.no-guide{grid-template-columns:minmax(0,1fr)}
 .result.no-guide #pattern img{max-width:none}        /* with the guide hidden, the picture takes the whole width */
 .head .row{gap:8px}
+#guide-toggle{background:#e9c438;color:#262426}      /* the yellow of the patterns, in both themes */
+/* Save image opens this box: a request for a donation first, then the picture. */
+#save-box{border:2px solid var(--ink);border-radius:0;background:var(--sheet);color:var(--ink);padding:0;width:min(520px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto}
+#save-box:not([open]){display:none}
+#save-box.plain{position:fixed;left:12px;right:12px;bottom:12px;margin:0 auto;z-index:60}   /* where a browser has no modal dialogs */
+#save-box::backdrop{background:rgba(38,36,38,.6)}
+#save-box .inner{display:grid;gap:14px;padding:18px}
+#save-box p{margin:0}
+#save-box h2{outline:none}
+#save-box hr{border:0;border-top:1px solid var(--rule);margin:2px 0;width:100%}
+#save-box .row{gap:8px}
+#save-box .end{justify-self:end}
+.kofi{justify-self:start;font:500 1rem/1 var(--mono);background:#c6322b;color:#fff;border:2px solid var(--ink);padding:13px 16px;text-decoration:none}
+.kofi:hover{background:#a82a24}
+#save-status:empty{display:none}
+#save-status{border-left:6px solid var(--orange);padding-left:10px}
 .mark{position:absolute;border:3px solid #1d4ed8;box-shadow:0 0 0 2px #fffdf8;pointer-events:none}
 </style>
 <div class="result">
@@ -364,6 +380,19 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 #tapped-close{padding:8px 12px}
 #tapped-edit{grid-column:1 / -1;justify-self:start}
 </style>
+<dialog id="save-box" aria-labelledby="h-save">
+  <div class="inner">
+    <h2 id="h-save" tabindex="-1">Before you save</h2>
+    <p>See Your Slop is free to use. If you like what it draws, please consider a donation to its maker.</p>
+    <a class="kofi" id="kofi" href="https://ko-fi.com/misterclarity" target="_blank" rel="noopener">Donate on Ko-fi</a>
+    <hr>
+    <p id="save-what"></p>
+    <div class="row" id="save-parts"></div>
+    <p id="save-status" role="status"></p>
+    <button type="button" class="end" id="save-close">Close</button>
+  </div>
+</dialog>
+
 <div id="dock">
   <div id="dock-row">
     <select id="jump" aria-label="Jump to a function or class" hidden></select>
@@ -387,7 +416,7 @@ document.addEventListener("DOMContentLoaded", function () {
 });
 </script>
 <script type="module">
-import { buildPattern, boxAt, outline, colourway, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, glyphGrid, letterGrid, squareGrid, ALPHABET } from "./pattern.js";
+import { buildPattern, boxAt, outline, saveParts, colourway, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, glyphGrid, letterGrid, squareGrid, ALPHABET } from "./pattern.js";
 import { thumbnail } from "./thumb.js";
 import { makeParsers, readCode, LANGUAGE_NAMES } from "./read.js";
 import { parseLink, listRepo, fetchFile, languageOf, LARGE } from "./github.js";
@@ -1000,31 +1029,64 @@ if (window.claude?.hot?.ready) { window.claude.hot.ready(start); setTimeout(() =
 else start(window.claude?.hot?.data ?? {});
 
 // ---- saving ---------------------------------------------------------------
-// Inside Claude a page may not start a download, so the host's own saving is
-// used where it is offered. Anywhere else the browser downloads the picture.
-const wholePicture = () => pngOf(renderIndexed(current.pattern, current.cell));
+// "Save image" opens a box that asks for a donation first and then offers the picture. The picture is drawn
+// again for saving, with larger cells than on screen, so it stays sharp when zoomed into; a long pattern is
+// saved as several images (saveParts in pattern.js). Inside Claude a page may not start a download, so the
+// host's own saving is used where it is offered. Anywhere else the browser downloads the file.
+const saveBox = $("save-box"), saveList = $("save-parts"), saveStatus = $("save-status");
+const count = (n) => n.toLocaleString("en-US");
+let saveFile = null;                                  // (blob, name) -> Promise; set below, once it is known how this place saves
+function shutSave() { if (saveBox.close) saveBox.close(); else saveBox.removeAttribute("open"); }
+function openSave() {
+  if (!current || !saveFile) return;
+  const { pattern } = current;
+  // Without CompressionStream the picture goes through a canvas, which cannot be as large.
+  const plan = saveParts(pattern, "CompressionStream" in self ? {} : { pixels: 12e6, side: 16000 });
+  const n = plan.parts.length, tallest = Math.max(...plan.parts.map((q) => q.height));
+  $("save-what").textContent = n === 1
+    ? `Your picture: one PNG image, ${count(plan.width)} by ${count(tallest)} pixels, drawn larger than on screen so you can zoom into it.`
+    : `Your picture: this pattern is long, so it is saved as ${n} PNG images that stay sharp when you zoom in. Each is ${count(plan.width)} pixels wide and up to ${count(tallest)} tall; they follow one another from top to bottom.`;
+  saveStatus.textContent = "";
+  saveList.replaceChildren(...plan.parts.map(({ from, to }, i) => {
+    const b = document.createElement("button"), label = n === 1 ? "Save the image" : `Part ${i + 1}`;
+    b.type = "button"; b.textContent = label;
+    if (n > 1) b.setAttribute("aria-label", `Save part ${i + 1} of ${n}`);
+    b.addEventListener("click", async () => {
+      b.disabled = true; b.textContent = "Preparing…"; saveStatus.textContent = "";
+      try {
+        const blob = await pngOf(renderIndexed(pattern, plan.cell, { from, to, close: true }));
+        await saveFile(blob, n === 1 ? "code-pattern.png" : `code-pattern-part-${i + 1}-of-${n}.png`);
+        b.textContent = n === 1 ? label : `${label}: saved`;
+        if (n === 1) shutSave();
+      } catch (e) {
+        b.textContent = label;
+        if (!(e && e.code === "declined")) saveStatus.textContent = "The image could not be saved from here. Close this box, then press and hold the picture to keep it instead.";
+      }
+      b.disabled = false;
+    });
+    return b;
+  }));
+  if (saveBox.showModal) saveBox.showModal(); else { saveBox.classList.add("plain"); saveBox.setAttribute("open", ""); }
+  $("h-save").focus();                                // the heading, so that Enter does not follow the first link by accident
+}
+saveBtn.addEventListener("click", openSave);
+$("save-close").addEventListener("click", shutSave);
+saveBox.addEventListener("click", (e) => { if (e.target === saveBox) shutSave(); });      // a tap beside the box closes it
 if (window.claude?.use) {
+  $("kofi").removeAttribute("target");                // inside Claude the viewer opens a plain link outside the page
   window.claude.use("downloads").then((downloads) => {
     if (!downloads) return;
+    saveFile = (blob, name) => downloads.save({ filename: name, data: blob });
     saveBtn.hidden = false;
-    saveBtn.addEventListener("click", async () => {
-      if (!current) return;
-      try { await downloads.save({ filename: "code-pattern.png", data: await wholePicture() }); }
-      catch (e) {
-        if (e && e.code === "declined") return;
-        note.className = "warn"; note.textContent = "The image could not be saved from here. Press and hold the picture to keep it instead.";
-      }
-    });
   });
 } else {
-  saveBtn.hidden = false;
-  saveBtn.addEventListener("click", async () => {
-    if (!current) return;
-    const url = URL.createObjectURL(await wholePicture()), link = document.createElement("a");
-    link.href = url; link.download = "code-pattern.png";
-    document.body.append(link); link.click(); link.remove();
+  saveFile = async (blob, name) => {
+    const url = URL.createObjectURL(blob), link = document.createElement("a");
+    link.href = url; link.download = name; link.hidden = true;
+    saveBox.append(link); link.click(); link.remove();          // inside the box: the rest of the page is inert while it is open
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-  });
+  };
+  saveBtn.hidden = false;
 }
 
 // Everything above ran: tell the check in the script before this one. Keep this the last statement.
