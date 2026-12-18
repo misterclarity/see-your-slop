@@ -143,6 +143,102 @@
   "repeated": 0.444,
   "cells": "60229593d4e601b1"
  },
+ "class-typescript · plain · 40": {
+  "size": "40x302",
+  "statements": 31,
+  "functions": 7,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "9c4966dc6a3aa31c"
+ },
+ "class-typescript · plain · 80": {
+  "size": "80x222",
+  "statements": 31,
+  "functions": 7,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "2ff1759b0f39eb73"
+ },
+ "class-typescript · detail · 40": {
+  "size": "40x306",
+  "statements": 31,
+  "functions": 7,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "5d81965940540a52"
+ },
+ "class-typescript · detail · 80": {
+  "size": "80x226",
+  "statements": 31,
+  "functions": 7,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "d276e1f2de0cd8d0"
+ },
+ "class-typescript · chart · 40": {
+  "size": "80x440",
+  "statements": 31,
+  "functions": 7,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "d3023c3d91ebc349"
+ },
+ "class-typescript · chart · 80": {
+  "size": "80x440",
+  "statements": 31,
+  "functions": 7,
+  "depth": 2,
+  "repeated": 0,
+  "cells": "d3023c3d91ebc349"
+ },
+ "tags-typescript · plain · 40": {
+  "size": "40x71",
+  "statements": 6,
+  "functions": 1,
+  "depth": 1,
+  "repeated": 0,
+  "cells": "0687de9a3fed1fd3"
+ },
+ "tags-typescript · plain · 80": {
+  "size": "80x47",
+  "statements": 6,
+  "functions": 1,
+  "depth": 1,
+  "repeated": 0,
+  "cells": "4b82ba71124bc7fc"
+ },
+ "tags-typescript · detail · 40": {
+  "size": "40x81",
+  "statements": 6,
+  "functions": 1,
+  "depth": 1,
+  "repeated": 0,
+  "cells": "bceaf94d35d641cd"
+ },
+ "tags-typescript · detail · 80": {
+  "size": "80x53",
+  "statements": 6,
+  "functions": 1,
+  "depth": 1,
+  "repeated": 0,
+  "cells": "581702bc4b2ecb41"
+ },
+ "tags-typescript · chart · 40": {
+  "size": "80x71",
+  "statements": 6,
+  "functions": 1,
+  "depth": 1,
+  "repeated": 0,
+  "cells": "b6544a4defb20629"
+ },
+ "tags-typescript · chart · 80": {
+  "size": "80x71",
+  "statements": 6,
+  "functions": 1,
+  "depth": 1,
+  "repeated": 0,
+  "cells": "b6544a4defb20629"
+ },
  "class-javascript · plain · 40": {
   "size": "40x305",
   "statements": 28,

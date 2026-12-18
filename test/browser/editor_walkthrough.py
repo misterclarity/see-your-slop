@@ -1,6 +1,7 @@
 """Walk through the page in a phone-sized browser and check what it shows.
 
-Reads code and taps motifs, then builds and edits a program in the motif editor.
+Reads code and taps motifs, builds and edits a program in the motif editor, and
+follows GitHub links. GitHub is not called: its answers are made up here.
 Needs Python with playwright, and Chrome or Chromium. Run from the repository root:
 
     python3 test/browser/editor_walkthrough.py
@@ -10,10 +11,12 @@ Screenshots go to out/. The page loads its parsers and fonts from the network.
 """
 import functools
 import http.server
+import json
 import os
 import pathlib
 import sys
 import threading
+import time
 
 from playwright.sync_api import sync_playwright
 
@@ -209,6 +212,88 @@ with sync_playwright() as pw:
     check(state()["code"] == 'x = -12\nif x < 0:\n    print("below zero")\n', "empty: a program built from nothing is written", state()["code"])
     page.evaluate("() => document.getElementById('h-write').scrollIntoView()")
     page.screenshot(path=str(OUT / "editor-built.png"))
+
+    # ---- a GitHub link, with GitHub's answers made up from this repository's own files
+    files = ["site/emit.js", "site/expr.js", "site/pattern.js", "tools/render.mjs", "test/browser/editor_walkthrough.py"]
+    typescript = "interface Item { name: string; count: number }\nexport function low(items: Item[], limit: number = 5): string[] {\n  const names: string[] = [];\n  for (const item of items) { if (item.count < limit) names.push(item.name); }\n  return names;\n}\n"
+    tree = [{"path": f, "type": "blob", "size": (ROOT / f).stat().st_size} for f in files]
+    tree += [{"path": "types/stock.ts", "type": "blob", "size": len(typescript)}, {"path": "README.md", "type": "blob", "size": 10},
+             {"path": "node_modules/x/index.js", "type": "blob", "size": 20}, {"path": "huge/generated.js", "type": "blob", "size": 900000}]
+    cors = {"access-control-allow-origin": "*", "access-control-expose-headers": "X-RateLimit-Remaining, X-RateLimit-Reset"}
+    asked = []
+
+    def api(route):
+        url = route.request.url
+        asked.append(url)
+        if "/repos/demo/code/git/trees/HEAD" in url:
+            route.fulfill(status=200, headers={**cors, "content-type": "application/json"}, body=json.dumps({"sha": "abc", "truncated": False, "tree": tree}))
+        elif "/repos/demo/limited/" in url:
+            route.fulfill(status=403, headers={**cors, "x-ratelimit-remaining": "0", "x-ratelimit-reset": str(int(time.time()) + 600)}, body="{}")
+        else:
+            route.fulfill(status=404, headers=cors, body="{}")
+
+    def raw(route):
+        path = route.request.url.split("raw.githubusercontent.com/demo/code/", 1)[-1].split("/", 1)[-1]
+        if path == "types/stock.ts":
+            route.fulfill(status=200, headers={**cors, "content-type": "text/plain; charset=utf-8"}, body=typescript)
+        elif path in files:
+            route.fulfill(status=200, headers={**cors, "content-type": "text/plain; charset=utf-8"}, body=(ROOT / path).read_text())
+        else:
+            route.fulfill(status=404, headers=cors, body="404: Not Found")
+
+    context.route("https://api.github.com/**", api)
+    context.route("https://raw.githubusercontent.com/**", raw)
+    page = context.new_page()
+    page.on("console", lambda m: m.type == "error" and "favicon" not in (m.location.get("url") or "") and "status of 40" not in m.text and errors.append(m.text[:300]))
+    page.on("pageerror", lambda e: errors.append("uncaught: " + str(e)[:300]))
+    page.goto(URL + "#read")              # the draft from above would otherwise open the editor
+    page.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0", timeout=30000)
+    said = lambda: page.inner_text("#gh-status")
+    check(page.is_visible("#gh-form"), "github: the link box shows outside Claude")
+    page.fill("#gh-link", "hello")
+    page.click("#gh-go")
+    check("does not look like a GitHub link" in said(), "github: a wrong link is explained", said())
+    page.fill("#gh-link", "https://github.com/demo/limited")
+    page.click("#gh-go")
+    page.wait_for_function("() => document.getElementById('gh-status').textContent.includes('used up')", timeout=10000)
+    check("about 10 minutes" in said(), "github: the limit says when to come back", said())
+    page.fill("#gh-link", "https://github.com/demo/code")
+    page.click("#gh-go")
+    page.wait_for_function("() => document.querySelectorAll('#gh-files .file').length > 0", timeout=10000)
+    check(said().startswith("demo/code: 7 code files."), "github: the repository's code files are counted", said())
+    names = page.evaluate("() => [...document.querySelectorAll('#gh-files .fname')].map(n => n.textContent)")
+    check(names == ["generated.js", "emit.js", "expr.js", "pattern.js", "editor_walkthrough.py", "render.mjs", "stock.ts"], "github: one card a file, in path order", names)
+    check(page.inner_text("#gh-borrowed") == "Also show 1 installed or built file", "github: installed code is left out and counted", page.inner_text("#gh-borrowed"))
+    page.wait_for_function("() => [...document.querySelectorAll('#gh-files .fmeta')].filter(m => /statement/.test(m.textContent)).length === 6", timeout=30000)
+    metas = page.evaluate("() => [...document.querySelectorAll('#gh-files .fmeta')].map(n => n.textContent)")
+    check(metas[0].startswith("Large file (900 kB)"), "github: a very large file waits until it is asked for", metas[0])
+    drawn = page.evaluate("() => [...document.querySelectorAll('#gh-files canvas')].map(c => c.height > 90 ? 1 : 0).reduce((a, b) => a + b, 0)")
+    check(drawn == 6, "github: the other six files have thumbnails", drawn)
+    check(len([u for u in asked if "/demo/code/" in u]) == 1, "github: one request listed the repository", asked)
+    page.evaluate("() => document.getElementById('gh-form').scrollIntoView()")
+    page.screenshot(path=str(OUT / "github-gallery.png"))
+    page.click("#gh-files .file >> nth=1")
+    settle()
+    check(page.input_value("#code") == (ROOT / "site/emit.js").read_text(), "github: tapping a card puts the file in the code box")
+    check(page.inner_text("#note").startswith("Read as JavaScript."), "github: the file is read as its own language", page.inner_text("#note"))
+    check("link=https%3A%2F%2Fgithub.com%2Fdemo%2Fcode" in page.url and "file=site%2Femit.js" in page.url, "github: the address leads back to this view", page.url)
+    page.click("#gh-files .file >> nth=6")
+    settle()
+    check(page.inner_text("#note").startswith("Read as TypeScript."), "github: TypeScript is read as TypeScript", page.inner_text("#note"))
+    page.click("label[for='style-chart']")
+    for card in range(7):                 # thumbnails are drawn as their cards come into view
+        page.locator("#gh-files .file").nth(card).scroll_into_view_if_needed()
+    page.wait_for_function("() => [...document.querySelectorAll('#gh-files canvas')].filter(c => c.width === 160).length === 6", timeout=30000)
+    check(page.get_attribute("#gh-files .file >> nth=6", "aria-pressed") == "true", "github: the open file stays marked when the style changes")
+    page.click("label[for='style-plain']")
+    page.fill("#gh-link", "https://github.com/demo/code/blob/main/tools/render.mjs")
+    page.click("#gh-go")
+    page.wait_for_function("() => document.getElementById('gh-status').textContent.startsWith('Showing')", timeout=10000)
+    check(page.input_value("#code") == (ROOT / "tools/render.mjs").read_text() and page.locator("#gh-files .file").count() == 0, "github: a link to one file shows that file")
+    page.goto(URL + "?link=https://github.com/demo/code&file=site/expr.js#write")
+    page.wait_for_function("() => document.querySelectorAll('#gh-files .file').length > 0", timeout=30000)
+    settle()
+    check(page.input_value("#code") == (ROOT / "site/expr.js").read_text() and page.evaluate("() => document.querySelector('input[name=mode]:checked').value") == "write", "github: a shared address opens the same file; a named view is kept")
 
     check(not errors, "the page logged no errors", errors)
     browser.close()

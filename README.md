@@ -1,8 +1,9 @@
 # See Your Slop
 
-Reads Python and JavaScript as cross-stitch style patterns, and writes programs from motifs.
+Reads Python, JavaScript and TypeScript as cross-stitch style patterns, and writes programs from motifs.
 
-- **Read.** Paste code. Each statement becomes a motif, each nested block a frame, each name a set of colours. Three drawing styles: Plain, Code detail and Chart look.
+- **Read.** Paste code, or a link to a public GitHub repository. Each statement becomes a motif, each nested block a frame, each name a set of colours. Three drawing styles: Plain, Code detail and Chart look.
+- **From GitHub.** A repository link gives a gallery with one small pattern for each code file; tap one to draw it in full. A link to a folder or to a single file works too. The address of the page then leads back to the same view, so it can be shared.
 - **Write.** Build a program by adding motifs and typing names and values. The page writes the Python or JavaScript and draws the pattern as you go.
 
 Everything runs in the browser. Nothing is sent anywhere.
@@ -22,9 +23,10 @@ npm install
 npm test
 ```
 
-`npm test` runs two scripts and needs `python3` on the path:
+`npm test` runs three scripts and needs `python3` on the path:
 
 - `test/emit.test.mjs` checks how typed values are written in each language, then writes two programs as Python and as JavaScript, runs both and compares what they print.
+- `test/github.test.mjs` checks what a pasted link means, which files of a repository are shown, what is said when GitHub refuses, and that the language of a file is found. GitHub is not called.
 - `test/pattern.test.mjs` draws every sample in every style and compares each picture with its stored fingerprint in `test/golden.json`. It also checks that each motif can be traced back to its line, the PNG writer, and the letter and number seeds.
 
 After changing how something is drawn on purpose, accept the new pictures:
@@ -33,7 +35,7 @@ After changing how something is drawn on purpose, accept the new pictures:
 node test/pattern.test.mjs --update
 ```
 
-There is also a walk-through of the page in a phone-sized browser. It needs Python with playwright, and Chrome or Chromium:
+There is also a walk-through of the page in a phone-sized browser, with GitHub's answers made up. It needs Python with playwright, and Chrome or Chromium:
 
 ```
 python3 test/browser/editor_walkthrough.py
@@ -52,6 +54,8 @@ node tools/render.mjs path/to/file.py 80     # any file, at a width in cells
 | --- | --- |
 | `site/index.html` | The page: markup, styles and the script that wires the parts together |
 | `site/pattern.js` | Code to pattern: syntax tree to shared tree, layout, motifs, colours, PNG writer |
+| `site/read.js` | Picks the language a piece of code is read as |
+| `site/github.js` | Understands GitHub links, lists a repository's code files, fetches a file |
 | `site/expr.js` | Reads a typed value and writes it as Python or JavaScript |
 | `site/emit.js` | Writes an editor program as code |
 | `site/editor.js` | The motif editor's outline and forms |
@@ -74,6 +78,6 @@ Writing code is planned in three steps:
 ## Where it runs
 
 - **GitHub Pages:** https://misterclarity.github.io/see-your-slop/. On every push to `main`, `.github/workflows/pages.yml` runs the tests and, if they pass, deploys `site/`. Pages has to be switched on once for the repository: Settings, Pages, Source, GitHub Actions.
-- **Claude:** the same files are also published as a Claude artifact. There the page saves pictures through Claude, because a page inside Claude may not start a download itself.
+- **Claude:** the same files are also published as a Claude artifact. A page inside Claude may not start a download or fetch from other sites, so there it saves pictures through Claude and the GitHub link box is hidden.
 
 The page needs no backend. Keep the two copies in step: change files here, run the tests, push, then publish `site/` to Claude as it is.

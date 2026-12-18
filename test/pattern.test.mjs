@@ -7,16 +7,17 @@ import fs from 'fs';
 import { createHash } from 'crypto';
 import { parser as python } from '@lezer/python';
 import { parser as javascript } from '@lezer/javascript';
-import { toIR, buildPattern, boxAt, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, STYLES,
+import { buildPattern, boxAt, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, STYLES,
   ALPHABET, letterRows, numberRows, parseNumber, SEED_LIMIT } from '../site/pattern.js';
 import { SAMPLES } from '../site/samples.js';
 import { writeProgram, exampleProgram } from '../site/emit.js';
+import { makeParsers, readCode } from '../site/read.js';
 import { FIXTURES } from './fixtures.mjs';
 
 const update = process.argv.includes('--update');
 const GOLDEN = new URL('./golden.json', import.meta.url);
-const parsers = { python, javascript: javascript.configure({ dialect: 'jsx' }) };
-const parse = (lang, code) => toIR(parsers[lang].parse(code), code, lang);
+const parsers = makeParsers(python, javascript);
+const parse = (lang, code) => readCode(parsers, code, lang).ir;
 const lineOf = (code, at) => code.slice(0, at).split('\n').length - 1;
 let fails = 0;
 const check = (ok, what) => { if (!ok) { fails++; console.log('FAIL', what); } };

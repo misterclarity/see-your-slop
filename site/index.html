@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>See Your Slop</title>
-<meta name="claude:search" content="A converter that turns Python or JavaScript source code into a cross-stitch style pattern on chart paper, and a motif editor that works the other way. Paste code and each statement becomes a motif, nested blocks become frames and names become colours; or build a program by adding motifs and typing names and values, and the page writes the Python or JavaScript. A code visualiser and block-style visual programming editor, also describable as code as embroidery chart.">
+<meta name="claude:search" content="A converter that turns Python, JavaScript or TypeScript source code into a cross-stitch style pattern on chart paper, and a motif editor that works the other way. Paste code and each statement becomes a motif, nested blocks become frames and names become colours; or build a program by adding motifs and typing names and values, and the page writes the Python or JavaScript. A code visualiser and block-style visual programming editor, also describable as code as embroidery chart.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Karla:wght@400;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
@@ -41,7 +41,7 @@ h2{font-size:1.25rem}
 </style>
 <header class="masthead">
   <h1>See Your <span>Slop</span></h1>
-  <p>Read Python or JavaScript as a cross-stitch chart, or write a program by placing motifs. Each statement is a motif, each nested block a frame, each name a set of colours.</p>
+  <p>Read Python, JavaScript or TypeScript as a cross-stitch chart, or write a program by placing motifs. Each statement is a motif, each nested block a frame, each name a set of colours.</p>
   <canvas id="strip" width="1105" height="133" role="img" aria-label="A row of the ten motifs used in the patterns"></canvas>
   <div class="row mode" role="radiogroup" aria-labelledby="l-mode">
     <span class="label" id="l-mode">Start from</span>
@@ -69,9 +69,33 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 .options{display:flex;flex-wrap:wrap;gap:16px 28px}
 #code{display:block;width:100%;min-height:15rem;resize:vertical;font:400 .82rem/1.5 var(--mono);color:var(--ink);background:var(--paper);border:2px solid var(--ink);border-radius:0;padding:12px;tab-size:2;white-space:pre;overflow:auto}
 .hint{margin:0;color:var(--muted);font-size:.9rem}
+#gh-link{flex:1 1 14rem;min-width:0;font:400 1rem/1.4 var(--mono);color:var(--ink);background:var(--paper);border:2px solid var(--ink);border-radius:0;padding:10px}
+#gh-panel{display:grid;gap:12px}
+#gh-status.warn{color:var(--ink);border-left:6px solid var(--orange);padding-left:10px}
+.files{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:10px;align-items:start}
+.file{display:grid;gap:5px;width:100%;text-align:left;padding:6px;background:var(--paper)}
+.thumb{display:block;width:100%;height:auto;image-rendering:pixelated;background:#f8f6f1;border:1px solid var(--rule)}
+.fname{font:500 .85rem/1.25 var(--mono);overflow-wrap:anywhere}
+.fdir,.fmeta{font:400 .75rem/1.3 var(--mono);color:var(--muted);overflow-wrap:anywhere}
+.file[aria-pressed="true"] .fdir,.file[aria-pressed="true"] .fmeta{color:var(--sheet)}
+@media (hover:hover){.file:hover .fdir,.file:hover .fmeta{color:#262426}}
 </style>
 <section class="sheet input" id="read" aria-labelledby="h-code">
   <h2 id="h-code">Your code</h2>
+  <form class="row" id="gh-form" hidden>
+    <label class="label" for="gh-link">From GitHub</label>
+    <input type="text" id="gh-link" inputmode="url" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="https://github.com/owner/repository" aria-describedby="gh-hint">
+    <button type="submit" id="gh-go">Show</button>
+    <p class="hint" id="gh-hint">Paste a link to a public repository, a folder in it, or a single file. Its Python, JavaScript and TypeScript files are drawn.</p>
+  </form>
+  <div id="gh-panel" hidden>
+    <p class="hint" id="gh-status" role="status"></p>
+    <ol class="files" id="gh-files"></ol>
+    <div class="row">
+      <button type="button" id="gh-more" hidden></button>
+      <button type="button" id="gh-borrowed" hidden></button>
+    </div>
+  </div>
   <div class="row">
     <span class="label">Samples to try</span>
     <button type="button" data-sample="tidy-python" aria-pressed="true">Tidy Python</button>
@@ -79,7 +103,7 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
     <button type="button" data-sample="sloppy-python" aria-pressed="false">Sloppy Python</button>
   </div>
   <div class="row" id="linked" hidden>
-    <span class="label">From your links</span>
+    <span class="label" id="linked-label">From your links</span>
     <span class="hint" id="linked-hint">To add a file, send Claude its link in the chat.</span>
   </div>
   <label for="code" class="hint">Paste or type below. The pattern redraws as you type.</label>
@@ -91,10 +115,11 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
         <input type="radio" name="lang" id="lang-auto" value="auto" checked><label for="lang-auto">Auto</label>
         <input type="radio" name="lang" id="lang-python" value="python"><label for="lang-python">Python</label>
         <input type="radio" name="lang" id="lang-javascript" value="javascript"><label for="lang-javascript">JavaScript</label>
+        <input type="radio" name="lang" id="lang-typescript" value="typescript"><label for="lang-typescript">TypeScript</label>
       </div>
     </div>
   </div>
-  <p class="hint" id="privacy">Your code is read in this browser and is not sent anywhere. The picture is one-way: it keeps structure and drops the text of names, strings and numbers.</p>
+  <p class="hint" id="privacy">Your code is read in this browser and is not sent anywhere. A GitHub link is fetched by your browser, straight from GitHub. The picture is one-way: it keeps structure and drops most of the text.</p>
 </section>
 
 <style>
@@ -278,14 +303,15 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 </main>
 
 <script type="module">
-import { toIR, buildPattern, boxAt, colourway, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, errorShare, guessLanguage, glyphGrid, letterGrid, squareGrid, ALPHABET } from "./pattern.js";
+import { buildPattern, boxAt, colourway, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, glyphGrid, letterGrid, squareGrid, ALPHABET } from "./pattern.js";
+import { makeParsers, readCode, LANGUAGE_NAMES } from "./read.js";
+import { parseLink, listRepo, fetchFile, languageOf, LARGE } from "./github.js";
 import { SAMPLES } from "./samples.js";
 import { writeProgram, exampleProgram, summary } from "./emit.js";
 import { createEditor, KINDS } from "./editor.js";
 
 const $ = (id) => document.getElementById(id);
 const code = $("code"), box = $("pattern"), note = $("note"), statsEl = $("stats"), saveBtn = $("save");
-const LANG_NAME = { python: "Python", javascript: "JavaScript" };
 const picked = (name) => document.querySelector(`input[name="${name}"]:checked`).value;
 const pick = (name, value) => { const r = document.querySelector(`input[name="${name}"][value="${value}"]`); if (r) r.checked = true; };
 
@@ -327,7 +353,7 @@ let parsers = null;
 const parsersReady = Promise.all([
   import("https://cdn.jsdelivr.net/npm/@lezer/python@1.1.18/+esm"),
   import("https://cdn.jsdelivr.net/npm/@lezer/javascript@1.5.1/+esm"),
-]).then(([py, js]) => { parsers = { python: py.parser, javascript: js.parser.configure({ dialect: "jsx" }) }; })
+]).then(([py, js]) => { parsers = makeParsers(py.parser, js.parser); })
   .catch(() => { note.className = "warn"; note.textContent = "The parsers could not be loaded, so no pattern can be drawn. Check the connection and reload."; });
 
 // ---- two ways in ----------------------------------------------------------
@@ -345,9 +371,8 @@ const editor = createEditor($("editor"), {
 });
 
 function source() {
-  if (mode === "write") return { text: written ? written.python.code : "", lang: "python", choice: "python" };
-  const text = code.value, choice = picked("lang");
-  return { text, choice, lang: choice === "auto" ? guessLanguage(text) : choice };
+  if (mode === "write") return { text: written ? written.python.code : "", choice: "python" };
+  return { text: code.value, choice: picked("lang") };
 }
 const lineStarts = (text) => { const out = [0]; for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) out.push(i + 1); return out; };
 function lineOf(starts, at) { let lo = 0, hi = starts.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= at) lo = mid; else hi = mid - 1; } return lo; }
@@ -401,7 +426,7 @@ async function draw(pattern, text) {
 
 function convert() {
   if (!parsers) return;
-  const { text, lang, choice } = source();
+  const { text, choice } = source();
   if (!text.trim()) {
     drawing++; setStats([]); box.replaceChildren(); current = null; saveBtn.disabled = true; clearTapped();
     note.className = ""; note.textContent = mode === "write" ? "Add a step above to see its pattern." : "Paste some code above to see its pattern.";
@@ -409,7 +434,7 @@ function convert() {
     return;
   }
   if (mode === "read" && current && current.text !== text) clearTapped();    // the marked line may have moved
-  const tree = parsers[lang].parse(text), ir = toIR(tree, text, lang);
+  const { lang, ir, bad } = readCode(parsers, text, choice);
   const style = picked("style"), width = +picked("width");
   const pattern = buildPattern(ir, { width, style });
   const s = pattern.stats;
@@ -422,11 +447,10 @@ function convert() {
     [s.maxDepth, s.maxDepth === 1 ? "level of nesting" : "levels of nesting"],
     [Math.round(s.repeatShare * 100) + "%", "of motifs in repeated runs"],
   ]);
-  const bad = errorShare(tree, text), other = lang === "python" ? "JavaScript" : "Python";
-  const parts = [mode === "write" ? `Drawn from your program. ${pattern.w} by ${pattern.h} cells.` : `Read as ${LANG_NAME[lang]}${choice === "auto" ? " (guessed)" : ""}. ${pattern.w} by ${pattern.h} cells.`];
+  const parts = [mode === "write" ? `Drawn from your program. ${pattern.w} by ${pattern.h} cells.` : `Read as ${LANGUAGE_NAMES[lang]}${choice === "auto" ? " (guessed)" : ""}. ${pattern.w} by ${pattern.h} cells.`];
   if (style === "chart" && width < 80) parts.push("Chart look is mirrored, so it is drawn 80 cells wide.");
   note.className = bad > 0.15 ? "warn" : "";
-  if (bad > 0.15) parts.push(mode === "write" ? "Some of what was typed could not be read as code, so parts of the picture may be missing." : `Much of this did not parse as ${LANG_NAME[lang]}. Try setting the language to ${other}.`);
+  if (bad > 0.15) parts.push(mode === "write" ? "Some of what was typed could not be read as code, so parts of the picture may be missing." : `Much of this did not parse as ${LANGUAGE_NAMES[lang]}. Try setting the language by hand.`);
   note.textContent = parts.join(" ");
 }
 const schedule = () => { clearTimeout(timer); timer = setTimeout(convert, 200); };
@@ -541,7 +565,7 @@ $("undo").addEventListener("click", () => editor.undo());
 $("copy").addEventListener("click", async () => {
   const text = written ? written[picked("out")].code : "", say = (words) => { $("write-note").textContent = words; };
   if (!text) { say("There is no code to copy yet."); return; }
-  try { await navigator.clipboard.writeText(text); say(`Copied ${LANG_NAME[picked("out")]} to the clipboard.`); }
+  try { await navigator.clipboard.writeText(text); say(`Copied ${LANGUAGE_NAMES[picked("out")]} to the clipboard.`); }
   catch {
     const range = document.createRange(); range.selectNodeContents($("written"));
     const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
@@ -574,6 +598,7 @@ const show = (text) => { code.value = text; code.dispatchEvent(new Event("input"
 fetch("./sources.json").then((r) => (r.ok ? r.json() : [])).then((list) => {
   const row = $("linked"), hint = $("linked-hint");
   hint.hidden = !window.claude;            // sending Claude a link only means something inside Claude
+  if (!window.claude) $("linked-label").textContent = "A longer example";
   for (const item of Array.isArray(list) ? list : []) {
     const b = document.createElement("button");
     b.type = "button"; b.textContent = item.label; b.title = `${item.repo} · ${item.file}`;
@@ -599,12 +624,132 @@ fetch("./sources.json").then((r) => (r.ok ? r.json() : [])).then((list) => {
 for (const b of sampleButtons) b.addEventListener("click", () => show(SAMPLES[b.dataset.sample].code));
 code.addEventListener("input", () => { markSample(); schedule(); });
 for (const r of document.querySelectorAll('input[name="lang"],input[name="width"],input[name="style"]')) r.addEventListener("change", convert);
+for (const r of document.querySelectorAll('input[name="style"]')) r.addEventListener("change", () => { if (gh.listing) ghRender(); });
 for (const r of document.querySelectorAll('input[name="out"]')) r.addEventListener("change", () => { showWritten(); saveDraft(); });
 for (const r of document.querySelectorAll('input[name="mode"]')) r.addEventListener("change", () => {
   const m = picked("mode");
   try { location.hash = m; } catch { /* the view still changes below */ }
   setMode(m);
 });
+
+// ---- from GitHub ----------------------------------------------------------
+// Outside Claude the page may fetch from other sites, so a pasted link can be
+// read directly: one request lists a repository, and each file is fetched
+// when its card comes into view. Inside Claude this part stays hidden.
+const gh = { where: null, listing: null, shown: 0, borrowed: false, texts: new Map(), open: null, ask: 0, run: 0 };   // ask: which link; run: which drawing of the gallery
+const PAGE = 48, THUMB_HEIGHT = 240;
+const ghForm = $("gh-form"), ghLink = $("gh-link"), ghPanel = $("gh-panel"), ghFiles = $("gh-files");
+function ghSay(words, warn = false) { const p = $("gh-status"); p.textContent = words; p.className = warn ? "hint warn" : "hint"; ghPanel.hidden = false; }
+const linkOf = (w) => `https://github.com/${w.owner}/${w.repo}` + (w.kind === "file" ? `/blob/${w.ref || "HEAD"}/${w.path}` : w.ref ? `/tree/${w.ref}${w.path ? "/" + w.path : ""}` : "");
+function ghRemember() {                    // the address then leads back to the same view, so it can be shared
+  if (!gh.where) return;
+  const q = new URLSearchParams({ link: linkOf(gh.where) });
+  if (gh.open && gh.where.kind !== "file") q.set("file", gh.open);
+  try { history.replaceState(null, "", "?" + q + location.hash); } catch { /* the view is unchanged; only the address is not updated */ }
+}
+function ghText(file) {
+  if (!gh.texts.has(file.path)) {
+    const text = fetchFile(gh.where, file.path);
+    gh.texts.set(file.path, text);
+    text.catch(() => gh.texts.delete(file.path));
+  }
+  return gh.texts.get(file.path);
+}
+// a few files at a time, as their cards come into view
+const waiting = []; let busy = 0;
+function pump() { while (busy < 4 && waiting.length) { busy++; waiting.shift()().finally(() => { busy--; pump(); }); } }
+const inView = "IntersectionObserver" in self ? new IntersectionObserver((entries) => {
+  for (const e of entries) if (e.isIntersecting) { inView.unobserve(e.target); waiting.push(() => ghThumb(e.target)); }
+  pump();
+}, { rootMargin: "400px" }) : null;
+
+async function ghThumb(card) {
+  const run = gh.run, file = card.file, meta = card.querySelector(".fmeta");
+  if (file.size > LARGE) { meta.textContent = `Large file (${Math.round(file.size / 1000)} kB). Tap to draw it.`; return; }
+  try {
+    const text = await ghText(file);
+    await parsersReady;
+    if (run !== gh.run || !parsers) return;
+    const style = picked("style"), p = buildPattern(readCode(parsers, text, file.lang).ir, { width: 40, style });
+    const cell = p.w > 40 ? 2 : 3, rows = Math.min(p.h, Math.floor(THUMB_HEIGHT / cell));
+    paint(card.querySelector("canvas"), { w: p.w, h: rows, cells: p.cells.subarray(0, p.w * rows) }, cell, { grid: false });
+    meta.textContent = `${p.stats.statements} ${p.stats.statements === 1 ? "statement" : "statements"}`;
+  } catch (e) { if (run === gh.run) meta.textContent = "Could not be loaded."; }
+}
+function ghCard(file) {
+  const li = document.createElement("li"), card = document.createElement("button"), canvas = document.createElement("canvas");
+  const cut = file.path.lastIndexOf("/"), part = (cls, words) => { const s = document.createElement("span"); s.className = cls; s.textContent = words; return s; };
+  card.type = "button"; card.className = "file"; card.file = file;
+  card.setAttribute("aria-pressed", String(gh.open === file.path));
+  canvas.className = "thumb"; canvas.width = 120; canvas.height = 90; canvas.setAttribute("aria-hidden", "true");
+  card.append(canvas, part("fname", file.path.slice(cut + 1)), part("fdir", cut < 0 ? "" : file.path.slice(0, cut + 1)), part("fmeta", "\u00a0"));
+  card.addEventListener("click", () => ghOpen(file));
+  li.append(card);
+  if (inView) inView.observe(card); else { waiting.push(() => ghThumb(card)); pump(); }
+  return li;
+}
+function ghRender() {
+  const l = gh.listing, all = gh.borrowed ? [...l.files, ...l.borrowed] : l.files, name = `${l.owner}/${l.repo}${l.path ? "/" + l.path : ""}`;
+  gh.run++; waiting.length = 0; if (inView) inView.disconnect();
+  gh.shown = Math.min(Math.max(gh.shown, PAGE), all.length);
+  ghFiles.replaceChildren(...all.slice(0, gh.shown).map(ghCard));
+  const parts = [all.length ? `${name}: ${all.length} code ${all.length === 1 ? "file" : "files"}. Tap one to draw it in full.` : `${name} has no Python, JavaScript or TypeScript files${l.borrowed.length ? " of its own" : ""}.`];
+  if (l.partial) parts.push("The repository is very large, so GitHub listed only part of it.");
+  ghSay(parts.join(" "), !all.length);
+  const more = $("gh-more"), borrowed = $("gh-borrowed"), left = all.length - gh.shown;
+  more.hidden = left <= 0; more.textContent = `Show ${Math.min(PAGE, left)} more`;
+  borrowed.hidden = !l.borrowed.length;
+  borrowed.textContent = gh.borrowed ? "Hide installed and built code" : `Also show ${l.borrowed.length} installed or built ${l.borrowed.length === 1 ? "file" : "files"}`;
+}
+async function ghOpen(file, { jump = true } = {}) {
+  const ask = gh.ask;
+  try {
+    const text = await ghText(file);
+    if (ask !== gh.ask) return;
+    gh.open = file.path;
+    for (const card of ghFiles.querySelectorAll(".file")) card.setAttribute("aria-pressed", String(card.file.path === file.path));
+    pick("lang", file.lang);
+    show(text);
+    ghRemember();
+    if (jump) $("h-pattern").scrollIntoView({ block: "start" });
+  } catch (e) { ghSay(e.shown ? e.message : `${file.path} could not be loaded.`, true); }
+}
+// Show what a link points at. open: a file to draw once the list is there.
+async function ghShow(link, { open = null, jump = true } = {}) {
+  const where = parseLink(link);
+  if (!where.ok) { ghSay(where.message, true); return; }
+  const ask = ++gh.ask;
+  gh.run++;
+  gh.where = where; gh.listing = null; gh.shown = 0; gh.borrowed = false; gh.open = null; gh.texts = new Map();
+  ghFiles.replaceChildren(); $("gh-more").hidden = true; $("gh-borrowed").hidden = true;
+  $("gh-go").disabled = true;
+  try {
+    if (where.kind === "file") {
+      ghSay(`Fetching ${where.path} from ${where.owner}/${where.repo}.`);
+      const text = await fetchFile(where, where.path);
+      if (ask !== gh.ask) return;
+      pick("lang", languageOf(where.path) || "auto");
+      show(text);
+      ghSay(`Showing ${where.path} from ${where.owner}/${where.repo}.`);
+      ghRemember();
+      if (jump) $("h-pattern").scrollIntoView({ block: "start" });
+    } else {
+      ghSay(`Asking GitHub for the files of ${where.owner}/${where.repo}.`);
+      const listing = await listRepo(where);
+      if (ask !== gh.ask) return;
+      gh.listing = listing;
+      ghRender();
+      ghRemember();
+      const first = open && [...listing.files, ...listing.borrowed].find((f) => f.path === open);
+      if (first) { if (listing.borrowed.includes(first)) { gh.borrowed = true; ghRender(); } await ghOpen(first, { jump }); }
+    }
+  } catch (e) {
+    if (ask === gh.ask) ghSay(e.shown ? e.message : "Something went wrong while reading from GitHub. Try again.", true);
+  } finally { if (ask === gh.ask) $("gh-go").disabled = false; }
+}
+ghForm.addEventListener("submit", (e) => { e.preventDefault(); ghShow(ghLink.value); });
+$("gh-more").addEventListener("click", () => { gh.shown += PAGE; ghRender(); });
+$("gh-borrowed").addEventListener("click", () => { gh.borrowed = !gh.borrowed; ghRender(); });
 
 // ---- what is kept ---------------------------------------------------------
 // The program being written is kept in this browser as a draft. Across a
@@ -641,8 +786,11 @@ function start(saved) {
   editor.load(saved.program || (draft && draft.program) || exampleProgram(), { keep: false });
   started = true;
   markSample();
-  setMode(modeInHash() || saved.mode || (draft && draft.mode) || "read");
+  const shared = window.claude ? null : new URLSearchParams(location.search).get("link");
+  ghForm.hidden = !!window.claude;
+  setMode(modeInHash() || (shared ? "read" : saved.mode || (draft && draft.mode) || "read"));
   parsersReady.then(convert);
+  if (shared) { ghLink.value = shared; ghShow(shared, { open: new URLSearchParams(location.search).get("file"), jump: false }); }
 }
 if (window.claude?.hot?.ready) { window.claude.hot.ready(start); setTimeout(() => start({}), 1500); }
 else start(window.claude?.hot?.data ?? {});

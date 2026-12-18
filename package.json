@@ -1,10 +1,10 @@
 {
   "name": "see-your-slop",
   "version": "0.1.0",
-  "description": "Reads Python and JavaScript as cross-stitch style patterns, and writes programs from motifs.",
+  "description": "Reads Python, JavaScript and TypeScript as cross-stitch style patterns, and writes programs from motifs.",
   "type": "module",
   "scripts": {
-    "test": "node test/emit.test.mjs && node test/pattern.test.mjs",
+    "test": "node test/emit.test.mjs && node test/github.test.mjs && node test/pattern.test.mjs",
     "render": "node tools/render.mjs",
     "serve": "python3 -m http.server 8765 --directory site"
   },
