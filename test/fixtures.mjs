@@ -1,5 +1,57 @@
-// Extra code to draw in tests: classes, methods, try and switch, which the page's samples do not cover.
+// Extra code to draw in tests: classes, methods, try and switch, and TypeScript, which the page's samples do not cover.
 export const FIXTURES = {
+  "class-typescript": { lang: "typescript", code: `import { readFile } from "node:fs/promises";
+import type { Item, Stock } from "./types";
+
+export interface Report { total: number; low: string[] }
+type Maybe<T> = T | undefined;
+enum Level { Low = 1, High }
+
+export abstract class Store<T extends Item> implements Iterable<T> {
+  private items: T[] = [];
+  readonly limit = 5;
+  constructor(private readonly path: string, public name?: string) {}
+  async load(): Promise<void> {
+    const text = await readFile(this.path, "utf8");
+    const data = JSON.parse(text) as { items: T[] };
+    this.items = data.items ?? [];
+  }
+  total(): number {
+    let total = 0;
+    for (const item of this.items) total += item.price * item.count;
+    return total;
+  }
+  low<K extends keyof T>(key: K): Maybe<T[K]>[] {
+    const names: Maybe<T[K]>[] = [];
+    for (const item of this.items) {
+      if ((item.count as number) < this.limit) names.push(item[key]);
+    }
+    return names;
+  }
+  [Symbol.iterator]() { return this.items[Symbol.iterator](); }
+}
+
+export function report<T extends Item>(store: Store<T>, level: Level = Level.Low): Report {
+  const low = store.low("name") as string[];
+  if (!low.length && level === Level.High) { console.log("fine"); }
+  return { total: store.total(), low } satisfies Report;
+}
+const App = <T,>(props: { items: T[] }) => props.items.length;
+declare const VERSION: string;
+` },
+  "tags-typescript": { lang: "typescript", code: `import React, { useState } from "react";
+type Props = { title: string; items: string[] };
+export function List({ title, items }: Props): JSX.Element {
+  const [open, setOpen] = useState<boolean>(false);
+  if (!items.length) return <p>Nothing</p>;
+  return (
+    <section>
+      <h2 onClick={() => setOpen(!open)}>{title}</h2>
+      {open && items.map((x) => <li key={x}>{x}</li>)}
+    </section>
+  );
+}
+` },
   "class-javascript": { lang: "javascript", code: `import express from "express";
 // A small server
 class Store {

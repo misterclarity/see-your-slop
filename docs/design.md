@@ -12,7 +12,8 @@ The look comes from a book of counted cross-stitch charts in an Eastern European
 source text → parser → syntax tree → shared tree → grid of colour indices → PNG
 ```
 
-- **Parsers.** Lezer, pinned: `@lezer/python` 1.1.18 and `@lezer/javascript` 1.5.1 (with the `jsx` dialect). The page loads them from jsDelivr; the tests use the same versions from npm.
+- **Parsers.** Lezer, pinned: `@lezer/python` 1.1.18 and `@lezer/javascript` 1.5.1. The page loads them from jsDelivr; the tests use the same versions from npm.
+- **Language** (`readCode` in `read.js`). JavaScript is read with the `jsx` dialect. TypeScript is read with the `ts` dialect, or with `jsx ts` when that fails on less of the text, which is how TSX is told apart. Left on Auto, the text is guessed to be Python or JavaScript, and TypeScript is tried when JavaScript does not read cleanly. TypeScript's own statements (interfaces, type aliases, enums) are drawn as the cross for "other expression".
 - **Shared tree** (`toIR` in `pattern.js`). Python and JavaScript are reduced to one list of statements. Each has a kind `t`, a `name` used for colour, a `weight` (how much syntax it holds) and `at`, its position in the text.
 - **Grid** (`buildPattern`). Cells hold colour indices. It also returns `boxes`, the cell rectangle of every statement with its `at`, which is how a tap on a motif finds its line.
 - **PNG** (`renderIndexed`, `encodePNG`). The page writes 8-bit palette PNG files itself, so a pattern can be any height. Long patterns are drawn as stacked sections.
@@ -89,6 +90,18 @@ A value is written into one eighth of a square and mirrored eight ways, so every
 
 The share of motifs that sit in a run of four statements which occurs more than once. A run stays inside one block: block headers, frame edges and the end of a function end it; comments do not. The measure is the same in every style.
 
+## From GitHub
+
+`github.js` reads public code in the browser, with no server and no sign-in.
+
+- **Links.** A repository, a folder in it (`/tree/…`), a file (`/blob/…`), a raw link, or the short form `owner/repository`.
+- **Listing.** One request to GitHub's API (`git/trees/HEAD?recursive=1`) lists every file. Without signing in, GitHub allows 60 such requests an hour from one network address; when they are used up the page says when to come back.
+- **Files.** Each file's text comes from `raw.githubusercontent.com`, which does not count against that limit. A file is fetched when its card scrolls into view, four at a time. A file over 400 kB is fetched only when tapped.
+- **What is shown.** Files ending in `.py`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts` and `.tsx`, in path order, 48 at a time. Installed or built code (`node_modules`, `vendor`, `dist`, `build`, virtual environments, `.min.js`, `.d.ts`) is left out and can be switched on.
+- **Thumbnails.** The top of each file's pattern at 40 cells wide, in the chosen style.
+- **Sharing.** The page's address takes `?link=` with the GitHub link and `&file=` with the open file, and opens the same view when loaded.
+- **Inside Claude** a page may not fetch from other sites, so the link box is hidden there.
+
 ## The motif editor
 
 A program is a tree of steps (`emit.js`):
@@ -129,5 +142,6 @@ The program is kept as a draft in the browser's local storage. Across a reload f
 ## Not yet
 
 - Expressions are typed, not drawn. This is the next step.
+- Private repositories cannot be read: there is no sign-in.
 - A pattern cannot be read back into code.
 - The editor has no classes, try, break, continue or imports.
