@@ -52,7 +52,7 @@ STATE = """() => ({
 with sync_playwright() as pw:
     chrome = os.environ.get("CHROME") or next((p for p in ("/usr/bin/google-chrome", "/usr/bin/chromium") if os.path.exists(p)), None)
     browser = pw.chromium.launch(executable_path=chrome, args=["--no-sandbox"])
-    context = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, device_scale_factor=2)
+    context = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, device_scale_factor=2, accept_downloads=True)
     page = context.new_page()
     errors = []
     page.on("console", lambda m: m.type == "error" and "favicon" not in (m.location.get("url") or "") and errors.append(m.text[:300]))
@@ -88,6 +88,16 @@ with sync_playwright() as pw:
     page.fill("#code", "def f(x):\n    return x\n")
     settle()
     check(state()["tapped"] is None and state()["marks"] == 0, "read: the mark goes when the code changes")
+
+    # ---- outside Claude: the picture downloads, and the hint about sending Claude a link is not shown
+    check(page.is_visible("#save"), "save: the button shows outside Claude")
+    with page.expect_download(timeout=15000) as got:
+        page.click("#save")
+    saved = got.value
+    check(saved.suggested_filename == "code-pattern.png", "save: the picture downloads", saved.suggested_filename)
+    with open(saved.path(), "rb") as f:
+        check(f.read(8) == b"\x89PNG\r\n\x1a\n", "save: the download is a PNG file")
+    check(page.is_visible("#linked button") and not page.is_visible("#linked-hint"), "links: files show without the Claude hint")
 
     # ---- writing: the example
     page.click("label[for='mode-write']")
