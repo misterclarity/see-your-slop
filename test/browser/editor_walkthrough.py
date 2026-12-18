@@ -59,6 +59,27 @@ STATE = """() => ({
   open: document.querySelector('#editor li.step.sel')?.dataset.id || null,
   overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth })"""
 
+def look_inside(page):
+    """Wait for the Look inside box and its picture, and say what it shows."""
+    page.wait_for_selector("#inside-box[open]", timeout=5000)
+    page.wait_for_function("() => { const i = [...document.querySelectorAll('#inside-picture img')]; return i.length > 0 && i.every((x) => x.complete && x.naturalWidth > 0); }", timeout=15000)
+    return page.evaluate("""() => { const d = document.getElementById('inside-box'), r = d.getBoundingClientRect(), i = document.querySelector('#inside-picture img');
+      return { code: document.getElementById('inside-code').textContent, what: document.getElementById('inside-what').textContent, hint: document.getElementById('inside-tile').textContent,
+        modal: d.matches(':modal'), fits: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, wide: i.naturalWidth } }""")
+
+
+def tap_first_tile(page, cells):
+    """Tap the first tile of the picture: it sits lower when its row holds a number square."""
+    hint = page.inner_text("#inside-tile")
+    pic = page.locator("#inside-picture img").first.bounding_box()
+    cell = pic["width"] / cells
+    for row in (4.5, 10.5):
+        page.mouse.click(pic["x"] + cell * 4.5, pic["y"] + cell * row)
+        if page.inner_text("#inside-tile") != hint:
+            break
+    return page.inner_text("#inside-tile")
+
+
 with sync_playwright() as pw:
     chrome = os.environ.get("CHROME") or next((p for p in ("/usr/bin/google-chrome", "/usr/bin/chromium") if os.path.exists(p)), None)
     browser = pw.chromium.launch(executable_path=chrome, args=["--no-sandbox"])
@@ -119,6 +140,20 @@ with sync_playwright() as pw:
             break
         page.mouse.click(box["x"] + cell * 12.5, box["y"] + cell * (row + .5))
     check(state()["tapped"] is not None, "read: a motif is tapped again")
+
+    # ---- look inside the tapped motif: its statement, drawn character by character
+    line = state()["tapped"]
+    check(page.is_visible("#tapped-inside") and not page.is_visible("#tapped-edit"), "inside: the bar offers Look inside")
+    page.click("#tapped-inside")
+    inside = look_inside(page)
+    check(inside["code"] and inside["code"].split("\n")[0].strip() in line, "inside: the box shows the statement of the tapped motif", [line, inside["code"]])
+    check("Nothing is left out" in inside["what"] and inside["modal"] and inside["fits"], "inside: the box says nothing is left out, and fits the screen", inside)
+    check(inside["wide"] == 54 * 14 + 1, "inside: on a phone the picture is 54 cells wide", inside["wide"])
+    said = tap_first_tile(page, 54)
+    check(said != inside["hint"] and inside["code"].strip()[0] in said and page.locator("#inside-picture .mark").count() == 1, "inside: tapping a tile says which character it is, and marks it", said)
+    page.keyboard.press("Escape")
+    check(not page.is_visible("#inside-box") and page.locator("#inside-picture img").count() == 0, "inside: Escape closes the box")
+    check(state()["tapped"] == line, "inside: the bar is still there after the box closes")
     page.evaluate("() => scrollTo(0, 0)")
     page.click("#code-box summary")
     page.fill("#code", "def f(x):\n    return x\n")
@@ -277,6 +312,15 @@ with sync_playwright() as pw:
     s = state()
     check(s["open"] is not None and s["marks"] == 1 and s["tapped"], "pattern: tapping a motif opens its step", s)
     check(s["tapped"].startswith("Function: total_value") and s["what"] == "Star: a function starts", "pattern: the bar names the step and its motif", [s["what"], s["tapped"]])
+    # in the editor the bar offers both: look inside the motif, or edit its step
+    check(page.is_visible("#tapped-inside") and page.is_visible("#tapped-edit"), "pattern: the bar offers Look inside and Edit this step")
+    page.click("#tapped-inside")
+    inside = look_inside(page)
+    check(inside["code"] == "def total_value(items):\n    …", "pattern: looking inside shows the code that was written for the step", inside["code"])
+    said = tap_first_tile(page, 54)
+    check(said == "The character d, in the word def", "pattern: its first tile is the d of def", said)
+    page.click("#inside-close")
+    check(not page.is_visible("#inside-box"), "pattern: Close shuts the box")
     page.screenshot(path=str(OUT / "editor-pattern.png"))
     page.click("#tapped-edit")
     page.wait_for_function("() => document.getElementById('tapped').hidden", timeout=5000)
