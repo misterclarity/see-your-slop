@@ -7,12 +7,13 @@ import fs from 'fs';
 import { createHash } from 'crypto';
 import { parser as python } from '@lezer/python';
 import { parser as javascript } from '@lezer/javascript';
-import { buildPattern, boxAt, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, STYLES,
+import { buildPattern, boxAt, outline, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, STYLES,
   ALPHABET, letterRows, numberRows, parseNumber, SEED_LIMIT } from '../site/pattern.js';
 import { SAMPLES } from '../site/samples.js';
 import { writeProgram, exampleProgram } from '../site/emit.js';
 import { makeParsers, readCode } from '../site/read.js';
 import { FIXTURES } from './fixtures.mjs';
+import { thumbnail } from '../site/thumb.js';
 
 const update = process.argv.includes('--update');
 const GOLDEN = new URL('./golden.json', import.meta.url);
@@ -45,6 +46,14 @@ for (const [id, { lang, code }] of Object.entries(cases)) {
     check(p.boxes.every((b) => typeof b.glyph === 'string' && b.glyph), `${key}: a box does not say which motif it is`);
     check(p.boxes.every((b) => b.x >= 0 && b.y >= 0 && b.x + b.w <= p.w && b.y + b.h <= p.h), `${key}: a box lies outside the pattern`);
     check(motifs.every((b) => { const hit = boxAt(p.boxes, b.x + (b.w >> 1), b.y + (b.h >> 1)); return hit && hit.at === b.at; }), `${key}: the middle of a motif does not find it`);
+    // every function and class in the outline has a panel to jump to
+    const bands = new Set(p.boxes.filter((b) => b.band).map((b) => b.at));
+    check(outline(ir).every((e) => bands.has(e.at)), `${key}: something in the outline has no panel`);
+    // the thumbnail fits its card and is not blank
+    const t = thumbnail(p);
+    check(t.w <= 140 && t.h <= 240 && t.w > 0 && t.h > 0 && t.cells.length === t.w * t.h, `${key}: the thumbnail does not fit its card (${t.w}x${t.h})`);
+    check(t.cells.some((c) => c) && t.shown <= t.total && t.shown > 0, `${key}: the thumbnail is blank`);
+    if (p.h <= 80) check(t.scale >= 1 && t.shown === t.total, `${key}: a short pattern should be shown whole, at full size or larger`);
   }
 }
 if (update) { fs.writeFileSync(GOLDEN, JSON.stringify(seen, null, 1) + '\n'); console.log(`pattern: stored ${Object.keys(seen).length} fingerprints`); }
@@ -54,6 +63,16 @@ else {
     const a = JSON.stringify(golden[key]), b = JSON.stringify(seen[key]);
     if (a !== b) { fails++; console.log('FAIL picture changed:', key, '\n   stored', a, '\n   now   ', b); }
   }
+}
+
+// ---- the outline names what can be jumped to
+{
+  const names = (id) => outline(parse(cases[id].lang, cases[id].code)).map((e) => `${e.kind} ${e.name}`);
+  check(JSON.stringify(names('tidy-python')) === JSON.stringify(['fn load_items', 'fn total_value', 'fn low_stock', 'fn report']), 'outline: the functions of the tidy sample, in order');
+  check(JSON.stringify(names('class-python')) === JSON.stringify(['class Store', 'fn Store · __init__', 'fn Store · ready', 'fn Store · load']), 'outline: a class and its methods');
+  // a very long file still gets a whole thumbnail, at a fraction of a cell a pixel
+  const long = buildPattern(parse('python', cases['archetypal_brain.py'].code), { width: 40 }), t = thumbnail(long);
+  check(t.scale < 1 && t.shown === t.total, `thumbnail: a long file is shrunk, not cut (${t.scale}, ${t.shown} of ${t.total})`);
 }
 
 // ---- the editor's example: every step can be found from the pattern

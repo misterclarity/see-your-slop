@@ -3,7 +3,8 @@
 Reads Python, JavaScript and TypeScript as cross-stitch style patterns, and writes programs from motifs.
 
 - **Read.** Paste code, or a link to a public GitHub repository. Each statement becomes a motif, each nested block a frame, each name a set of colours. Three drawing styles: Plain, Code detail and Chart look.
-- **From GitHub.** A repository link gives a gallery with one small pattern for each code file; tap one to draw it in full. A link to a folder or to a single file works too. The address of the page then leads back to the same view, so it can be shared.
+- **From GitHub.** A repository link gives a gallery with the whole of each code file as a small pattern; sort it by size, filter it by name, and tap a file to draw it in full. A link to a folder or to a single file works too. The address of the page then leads back to the same view, so it can be shared.
+- **Long patterns.** A jump list goes straight to any function or class, tapping a motif shows the line it was drawn from, and the reading guide can be hidden so the picture takes the whole width.
 - **Write.** Build a program by adding motifs and typing names and values. The page writes the Python or JavaScript and draws the pattern as you go.
 
 Everything runs in the browser. Nothing is sent anywhere.
@@ -48,6 +49,12 @@ npm run render                               # every sample, every style
 node tools/render.mjs path/to/file.py 80     # any file, at a width in cells
 ```
 
+The site icon and the picture shown when a link to the site is shared are drawn by the same code. After changing how things are drawn, make them again:
+
+```
+node tools/icons.mjs
+```
+
 ## What is where
 
 | Path | What it holds |
@@ -56,6 +63,8 @@ node tools/render.mjs path/to/file.py 80     # any file, at a width in cells
 | `site/pattern.js` | Code to pattern: syntax tree to shared tree, layout, motifs, colours, PNG writer |
 | `site/read.js` | Picks the language a piece of code is read as |
 | `site/github.js` | Understands GitHub links, lists a repository's code files, fetches a file |
+| `site/thumb.js` | Shrinks a whole pattern to fit a gallery card |
+| `site/icon.png`, `site/social.png` | The site icon and the share preview, made by `tools/icons.mjs` |
 | `site/expr.js` | Reads a typed value and writes it as Python or JavaScript |
 | `site/emit.js` | Writes an editor program as code |
 | `site/editor.js` | The motif editor's outline and forms |
@@ -63,6 +72,7 @@ node tools/render.mjs path/to/file.py 80     # any file, at a width in cells
 | `site/sources.json`, `site/sources/` | Files loaded from links, kept as snapshots |
 | `test/` | Tests, fixtures and stored fingerprints |
 | `tools/render.mjs` | Draws code to PNG files |
+| `tools/icons.mjs` | Draws the site icon and the share preview |
 | `docs/design.md` | How code is drawn and how the editor writes code |
 
 ## Where it stands

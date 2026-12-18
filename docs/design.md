@@ -86,6 +86,13 @@ A value is written into one eighth of a square and mirrored eight ways, so every
 - **Number.** 9 × 9, fifteen free cells, each empty or one of the four inks: base 5, lowest digit at the centre, so a bigger number reaches further out and zero is empty. Exact for whole numbers below 5^15 (30,517,578,125). It sits in an 11 × 11 square outlined in the name's colour. A negative number has a black ground. A decimal has open corners and keeps its digits only.
 - **Text**, and numbers too large to draw: a hashed filling that cannot be read back. Text has a dotted outline and a bar above and below, one cell for every four characters, up to eleven.
 
+### Finding your way in a long pattern
+
+- **Tap a motif.** Its line shows in a bar at the bottom of the screen with what the motif stands for. In the editor the bar offers Edit this step.
+- **Jump list.** `outline` in `pattern.js` lists every function and class that has a panel of its own, methods as Class · method. The list sits beside Back to top while the pattern is on screen; choosing a name scrolls to its panel and marks it.
+- **Sections.** A long pattern is drawn as stacked images of about 8,000 pixels each. They are shown as they are made, with a count, so the top of a long file appears at once.
+- **Reading guide.** It can be hidden, and the picture then takes the whole width of the page. The choice is kept in the browser.
+
 ### Repeated code
 
 The share of motifs that sit in a run of four statements which occurs more than once. A run stays inside one block: block headers, frame edges and the end of a function end it; comments do not. The measure is the same in every style.
@@ -98,8 +105,9 @@ The share of motifs that sit in a run of four statements which occurs more than 
 - **Listing.** One request to GitHub's API (`git/trees/HEAD?recursive=1`) lists every file. Without signing in, GitHub allows 60 such requests an hour from one network address; when they are used up the page says when to come back.
 - **Files.** Each file's text comes from `raw.githubusercontent.com`, which does not count against that limit. A file is fetched when its card scrolls into view, four at a time. A file over 400 kB is fetched only when tapped.
 - **What is shown.** Files ending in `.py`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts` and `.tsx`, in path order, 48 at a time. Installed or built code (`node_modules`, `vendor`, `dist`, `build`, virtual environments, `.min.js`, `.d.ts`) is left out and can be switched on.
-- **Thumbnails.** The top of each file's pattern at 40 cells wide, in the chosen style.
-- **Sharing.** The page's address takes `?link=` with the GitHub link and `&file=` with the open file, and opens the same view when loaded.
+- **Thumbnails** (`thumb.js`). The whole of each file's pattern at 40 cells wide, in the chosen style, fitted into 140 by 240 pixels. The pattern is cut into columns that stand side by side, like the pages of a chart book. A short file is drawn at 3, 2 or 1 pixels a cell. A long one is shrunk, several cells to a pixel, down to one sixth; each pixel takes the commonest ink of its block. Only a file too long even for that is cut off, and its card says how much is shown. A thumbnail is kept once drawn, so sorting and filtering do not fetch or draw again.
+- **Order and filter.** By folder (path order) or largest first (by size in bytes, which GitHub's listing gives without fetching). The filter matches any part of the path.
+- **Sharing.** The page's address takes `?link=` with the GitHub link and `&file=` with the open file, and opens the same view when loaded. "Share this view" opens the phone's share sheet where there is one and otherwise copies the address. The page title names the repository and file. `tools/icons.mjs` draws the site icon and the preview picture that link cards show; the preview's address in the page's `og:image` tag is the GitHub Pages one.
 - **Inside Claude** a page may not fetch from other sites, so the link box is hidden there.
 
 ## The motif editor
