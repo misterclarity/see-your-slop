@@ -2,7 +2,9 @@
 
 Reads code and taps motifs, builds and edits a program in the motif editor, and
 follows GitHub links. GitHub is not called: its answers are made up here.
-Needs Python with playwright, and Chrome or Chromium. Run from the repository root:
+Then loads the copy that is served (tools/stamp.mjs), and that copy with one
+script swapped for an older one or missing.
+Needs Python with playwright, Node, and Chrome or Chromium. Run from the repository root:
 
     python3 test/browser/editor_walkthrough.py
 
@@ -14,7 +16,10 @@ import http.server
 import json
 import os
 import pathlib
+import shutil
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -411,6 +416,57 @@ with sync_playwright() as pw:
     check(not wide.evaluate("() => !document.getElementById('drawing').hidden"), "wide: no drawing notice is left behind")
     for name in ("icon.png", "social.png"):
         check(wide.request.get(URL.replace("index.html", name)).status == 200, f"wide: {name} is served")
+
+    # ---- the served copy: every own script is asked for with the build's id
+    served = pathlib.Path(tempfile.mkdtemp(prefix="served-"))
+    subprocess.run(["node", str(ROOT / "tools" / "stamp.mjs"), str(ROOT / "site"), str(served)], check=True, stdout=subprocess.DEVNULL)
+    server2 = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(served)))
+    threading.Thread(target=server2.serve_forever, daemon=True).start()
+    SERVED = f"http://127.0.0.1:{server2.server_address[1]}/"
+    AT_START = "document.addEventListener('DOMContentLoaded', () => { window.atStart = !!window.slopLoaded; }, true)"
+
+    stamped = browser.new_context(viewport={"width": 1180, "height": 820}).new_page()
+    stamped.add_init_script(AT_START)
+    stamped.on("pageerror", lambda e: errors.append("uncaught: " + str(e)[:300]))
+    asked = []
+    stamped.on("request", lambda r: r.url.startswith(SERVED) and asked.append(r.url[len(SERVED):]))
+    stamped.goto(SERVED + "index.html#read")
+    stamped.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0", timeout=30000)
+    build = stamped.evaluate("() => document.documentElement.dataset.build")
+    scripts = [a for a in asked if a.split("?")[0].endswith(".js")]
+    check(bool(build) and len(scripts) >= 7 and all(a.endswith(".js?v=" + build) for a in scripts), "served: every own script is asked for with the build's id", [build, scripts])
+    check(stamped.evaluate("() => window.atStart === true"), "served: the script has started by the time the page checks for it")
+    check(not stamped.is_visible("#load-failed"), "served: no load message when all is well")
+    check(stamped.evaluate("() => [...document.querySelectorAll('#legend canvas')].every(c => c.hasAttribute('width'))"), "served: every motif in the guide is drawn")
+
+    # ---- a script left over from an older version, or one that does not arrive: a plain message
+    OLDER = "export const buildPattern = 1;"       # lacks most of what the page asks it for
+    for what, handle in (("an older script", lambda route: route.fulfill(status=200, content_type="text/javascript", body=OLDER)),
+                         ("a missing script", lambda route: route.abort())):
+        broken = browser.new_context(viewport={"width": 1180, "height": 820}).new_page()
+        broken.route("**/pattern.js*", handle)
+        broken.goto(SERVED + "index.html#read")
+        broken.wait_for_selector("#load-failed", state="visible", timeout=15000)
+        seen = broken.evaluate("""() => ({
+          words: document.getElementById('load-failed').innerText,
+          left: ['#read', '.result', '#legend', '#strip', '.mode', '#dock'].filter((q) => { const e = document.querySelector(q); return e && e.getClientRects().length > 0; }),
+          title: !!document.querySelector('.masthead h1')?.getClientRects().length,
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth })""")
+        check("did not load completely" in seen["words"] and "Reload the page" in seen["words"], f"{what}: the page says it did not load and offers to reload", seen["words"])
+        check(seen["left"] == [] and seen["title"] and seen["overflow"] <= 0, f"{what}: nothing that would not work is left on show", seen)
+        if what == "an older script":
+            broken.screenshot(path=str(OUT / "load-failed.png"))
+            # Before the script runs the guide's motifs have no drawing yet; they must keep their small size.
+            sizes = broken.evaluate("""() => { document.documentElement.classList.remove('load-failed');
+              return [...document.querySelectorAll('#legend canvas')].map((c) => Math.round(c.getBoundingClientRect().width)); }""")
+            check(len(sizes) > 20 and max(sizes) <= 40, "before the script runs the guide keeps its shape", sorted(set(sizes)))
+            broken.unroute("**/pattern.js*")
+            broken.click("#load-failed button")
+            broken.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0", timeout=30000)
+            check(not broken.is_visible("#load-failed"), "an older script: reloading brings the page back")
+        broken.context.close()
+    server2.shutdown()
+    shutil.rmtree(served, ignore_errors=True)
 
     check(not errors, "the page logged no errors", errors)
     browser.close()

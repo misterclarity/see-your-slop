@@ -1,4 +1,4 @@
-# Tests the project, then serves site/ on GitHub Pages.
+# Tests the project, then serves a stamped copy of site/ on GitHub Pages.
 # Needs Pages switched on once for the repository: Settings > Pages > Source > GitHub Actions.
 name: Test and deploy to Pages
 
@@ -32,10 +32,14 @@ jobs:
           npm test
       - name: Setup Pages
         uses: actions/configure-pages@v5
+      # Adds the build's id to the address of each of the page's own scripts, so that a browser
+      # never pairs the new page with a script it kept from before. See tools/stamp.mjs.
+      - name: Stamp the page
+        run: node tools/stamp.mjs site _site
       - name: Upload the page
         uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: _site
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5

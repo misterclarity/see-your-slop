@@ -29,6 +29,7 @@ npm test
 - `test/emit.test.mjs` checks how typed values are written in each language, then writes two programs as Python and as JavaScript, runs both and compares what they print.
 - `test/github.test.mjs` checks what a pasted link means, which files of a repository are shown, what is said when GitHub refuses, and that the language of a file is found. GitHub is not called.
 - `test/pattern.test.mjs` draws every sample in every style and compares each picture with its stored fingerprint in `test/golden.json`. It also checks that each motif can be traced back to its line, the PNG writer, and the letter and number seeds.
+- `test/stamp.test.mjs` checks the copy that is served: every address of one of the page's own scripts carries the build's id, and the stamped scripts still load each other.
 
 After changing how something is drawn on purpose, accept the new pictures:
 
@@ -73,6 +74,7 @@ node tools/icons.mjs
 | `test/` | Tests, fixtures and stored fingerprints |
 | `tools/render.mjs` | Draws code to PNG files |
 | `tools/icons.mjs` | Draws the site icon and the share preview |
+| `tools/stamp.mjs` | Makes the copy that GitHub Pages serves, with the build's id in each script address |
 | `docs/design.md` | How code is drawn and how the editor writes code |
 
 ## Where it stands
@@ -87,7 +89,11 @@ Writing code is planned in three steps:
 
 ## Where it runs
 
-- **GitHub Pages:** https://misterclarity.github.io/see-your-slop/. On every push to `main`, `.github/workflows/pages.yml` runs the tests and, if they pass, deploys `site/`. Pages has to be switched on once for the repository: Settings, Pages, Source, GitHub Actions.
+- **GitHub Pages:** https://misterclarity.github.io/see-your-slop/. On every push to `main`, `.github/workflows/pages.yml` runs the tests and, if they pass, deploys a stamped copy of `site/` (see below). Pages has to be switched on once for the repository: Settings, Pages, Source, GitHub Actions.
 - **Claude:** the same files are also published as a Claude artifact. A page inside Claude may not start a download or fetch from other sites, so there it saves pictures through Claude and the GitHub link box is hidden.
 
 The page needs no backend. Keep the two copies in step: change files here, run the tests, push, then publish `site/` to Claude as it is.
+
+**Why the served copy is stamped.** GitHub Pages lets a browser keep a file for ten minutes. Right after an update, a browser could pair the new page with a script it had kept from before; the two did not fit and the page's script did not start. So `tools/stamp.mjs` writes a copy of `site/` in which every address of one of the page's own scripts ends in `?v=` and the build's id, and that copy is what is deployed. A new page then always asks for its own scripts. `site/` itself stays unstamped and works as it is. To look at the served copy locally: `npm run stamp`, then serve `_site/`.
+
+If the page's script still does not start, the page says so and offers to reload, and shows nothing that would not work.
