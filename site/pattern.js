@@ -729,8 +729,8 @@ function flatten(nodes, frames, atoms, ctx, depth) {
       }
     }
     if (ctx.style === "chart" && n.t === "assign" && n.rhs === "lit") {
-      if (n.lit === "num") extra.rows = numberSquare(n.numText);
-      else if (n.lit === "str") extra.rows = textSquare(n.strHash, n.strLen);
+      if (n.lit === "num") { extra.rows = numberSquare(n.numText); extra.square = "number"; }
+      else if (n.lit === "str") { extra.rows = textSquare(n.strHash, n.strLen); extra.square = "text"; }
     }
     if (detail) {
       if (n.t === "call") extra.payload = "args" + Math.min(5, n.args || 0);
@@ -852,7 +852,7 @@ function drawBand(grid, x0, y0, avail, sec, { toAxis = false, ground = 0, labels
       } else if (a.kind === "glyph") {
         if (a.rep) for (let c = 0; c < a.w; c++) for (let r = -reach(a); r <= reach(a); r++) grid.set(x + c, axis + r, 1);
         stamp(grid, rowsOf(a), x, axis - a.half, a.cw, { payloadInk: a.payloadInk || a.cw[2], scale: a.scale || 1, dark: !!a.rep, ground });
-        if (boxes && a.at !== undefined) boxes.push({ at: a.at, x, y: axis - reach(a), w: a.w - 1, h: 2 * reach(a) + 1 });
+        if (boxes && a.at !== undefined) boxes.push({ at: a.at, glyph: a.square || a.glyph, x, y: axis - reach(a), w: a.w - 1, h: 2 * reach(a) + 1 });
       } else if (a.kind === "params") {
         const n = a.n, ys = n === 1 ? [0] : n === 2 ? [-2, 2] : n === 3 ? [-3, 0, 3] : n === 4 ? [-3, -1, 1, 3] : [-4, -2, 0, 2, 4];
         for (const dy of ys) grid.set(x, axis + dy, paint(a.cw[1]));
@@ -870,7 +870,7 @@ function drawBand(grid, x0, y0, avail, sec, { toAxis = false, ground = 0, labels
   }
   if (sec.fn) for (let r = top; r <= bottom; r++) { grid.set(left, r, 1); if (!toAxis) grid.set(left + bandW - 1, r, 1); }
   if (named && labels) for (const y of [top + 2, bottom - 6]) labels.push({ text: sec.name, y, span: 2 * bandW - 4, ink: sec.cw[0], ground });
-  if (boxes && sec.at !== undefined) boxes.push({ at: sec.at, x: left, y: top, w: bandW, h: bottom - top + 1, band: true });
+  if (boxes && sec.at !== undefined) boxes.push({ at: sec.at, glyph: "panel", x: left, y: top, w: bandW, h: bottom - top + 1, band: true });
   return bottom + 1;
 }
 const lettersThatFit = (name, cells) => Math.min([...name].length, Math.max(1, Math.floor((cells + 1) / 6)));
@@ -885,7 +885,7 @@ function drawMedallion(grid, axisX, y0, sec, { ground = 0, labels = null, span =
   const put = (a, x, y, flipV) => {
     const rows = rowsOf({ glyph: a.glyph, payload: a.payload });      // always the 9x9 form, so it fits its slot
     stamp(grid, rows, x + ((9 - rows[0].length) >> 1), y, a.cw, { payloadInk: a.payloadInk || a.cw[2], ground, flipV });
-    if (boxes && a.at !== undefined) boxes.push({ at: a.at, x, y, w: 9, h: 9 });
+    if (boxes && a.at !== undefined) boxes.push({ at: a.at, glyph: a.glyph, x, y, w: 9, h: 9 });
   };
   const star = { glyph: "fn", cw, at: sec.at };
   for (const [flipV, yEdge, yMid] of [[false, r0, r0 + 10], [true, r0 + 31, r0 + 21]]) {
@@ -905,7 +905,7 @@ function drawMedallion(grid, axisX, y0, sec, { ground = 0, labels = null, span =
   }
   grid.ensure(bottom + 7);
   if (labels && sec.name) for (const y of [y0, bottom + 2]) labels.push({ text: sec.name, y, span, ink: cw[0], ground });
-  if (boxes && sec.at !== undefined) boxes.push({ at: sec.at, x: left, y: y0, w: axisX - left, h: bottom + 7 - y0, band: true });
+  if (boxes && sec.at !== undefined) boxes.push({ at: sec.at, glyph: "medallion", x: left, y: y0, w: axisX - left, h: bottom + 7 - y0, band: true });
   return bottom + 7;
 }
 
@@ -1005,8 +1005,9 @@ function drawSections(grid, secs, x0, y, avail, o) {
  * IR -> pattern grid.
  * options: width in cells; style, one of STYLES.
  * Returns { w, h, cells (Uint8Array, row-major colour indices), stats, boxes }.
- * boxes: where each statement was drawn, as { at, x, y, w, h } in cells, with
- * "at" the statement's position in the text. band: true marks a whole function.
+ * boxes: where each statement was drawn, as { at, glyph, x, y, w, h } in cells,
+ * with "at" the statement's position in the text and "glyph" the motif drawn
+ * there. band: true marks a whole function (glyph "panel" or "medallion").
  */
 export function buildPattern(ir, { width = 80, style = "plain" } = {}) {
   const chart = style === "chart", detail = style === "detail";

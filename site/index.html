@@ -69,6 +69,11 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 .options{display:flex;flex-wrap:wrap;gap:16px 28px}
 #code{display:block;width:100%;min-height:15rem;resize:vertical;font:400 .82rem/1.5 var(--mono);color:var(--ink);background:var(--paper);border:2px solid var(--ink);border-radius:0;padding:12px;tab-size:2;white-space:pre;overflow:auto}
 .hint{margin:0;color:var(--muted);font-size:.9rem}
+@media (max-width:640px){#code{font-size:max(1rem,16px)}}      /* under 16px, iPhones zoom the page when the box is tapped */
+.codebox summary{cursor:pointer;font:500 .9rem/1.3 var(--mono);padding:10px 12px;border:2px solid var(--ink);background:var(--paper)}
+.codebox summary .hint{font-family:var(--body)}
+.codebox[open] summary{margin-bottom:14px}
+.codebox-body{display:grid;gap:14px}
 #gh-link{flex:1 1 14rem;min-width:0;font:400 1rem/1.4 var(--mono);color:var(--ink);background:var(--paper);border:2px solid var(--ink);border-radius:0;padding:10px}
 #gh-panel{display:grid;gap:12px}
 #gh-status.warn{color:var(--ink);border-left:6px solid var(--orange);padding-left:10px}
@@ -86,7 +91,7 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
     <label class="label" for="gh-link">From GitHub</label>
     <input type="text" id="gh-link" inputmode="url" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="https://github.com/owner/repository" aria-describedby="gh-hint">
     <button type="submit" id="gh-go">Show</button>
-    <p class="hint" id="gh-hint">Paste a link to a public repository, a folder in it, or a single file. Its Python, JavaScript and TypeScript files are drawn.</p>
+    <p class="hint" id="gh-hint">Paste a link to a public repository, a folder in it, or a single file.</p>
   </form>
   <div id="gh-panel" hidden>
     <p class="hint" id="gh-status" role="status"></p>
@@ -106,20 +111,25 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
     <span class="label" id="linked-label">From your links</span>
     <span class="hint" id="linked-hint">To add a file, send Claude its link in the chat.</span>
   </div>
-  <label for="code" class="hint">Paste or type below. The pattern redraws as you type.</label>
-  <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-describedby="privacy"></textarea>
-  <div class="options">
-    <div class="row" role="radiogroup" aria-labelledby="l-lang">
-      <span class="label" id="l-lang">Language</span>
-      <div class="seg">
-        <input type="radio" name="lang" id="lang-auto" value="auto" checked><label for="lang-auto">Auto</label>
-        <input type="radio" name="lang" id="lang-python" value="python"><label for="lang-python">Python</label>
-        <input type="radio" name="lang" id="lang-javascript" value="javascript"><label for="lang-javascript">JavaScript</label>
-        <input type="radio" name="lang" id="lang-typescript" value="typescript"><label for="lang-typescript">TypeScript</label>
+  <details class="codebox" id="code-box">
+    <summary><span id="code-count">The code</span><span class="hint"> · open to edit or paste</span></summary>
+    <div class="codebox-body">
+      <label for="code" class="hint">Paste or type below. The pattern redraws as you type.</label>
+      <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-describedby="privacy"></textarea>
+      <div class="options">
+        <div class="row" role="radiogroup" aria-labelledby="l-lang">
+          <span class="label" id="l-lang">Language</span>
+          <div class="seg">
+            <input type="radio" name="lang" id="lang-auto" value="auto" checked><label for="lang-auto">Auto</label>
+            <input type="radio" name="lang" id="lang-python" value="python"><label for="lang-python">Python</label>
+            <input type="radio" name="lang" id="lang-javascript" value="javascript"><label for="lang-javascript">JavaScript</label>
+            <input type="radio" name="lang" id="lang-typescript" value="typescript"><label for="lang-typescript">TypeScript</label>
+          </div>
+        </div>
       </div>
+      <p class="hint" id="privacy">Your code is read in this browser and is not sent anywhere. A GitHub link is fetched by your browser, straight from GitHub. The picture is one-way: it keeps structure and drops most of the text.</p>
     </div>
-  </div>
-  <p class="hint" id="privacy">Your code is read in this browser and is not sent anywhere. A GitHub link is fetched by your browser, straight from GitHub. The picture is one-way: it keeps structure and drops most of the text.</p>
+  </details>
 </section>
 
 <style>
@@ -181,13 +191,12 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 #stats{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
 #stats li{border:2px solid var(--ink);padding:6px 10px;font:500 .8rem/1.2 var(--mono);background:var(--paper)}
 #stats b{font:500 1.1rem/1 var(--mono);font-variant-numeric:tabular-nums;margin-right:6px}
+@media (max-width:640px){#stats{gap:4px 16px}#stats li{border:0;padding:0;background:none}#stats b{font-size:1rem;margin-right:4px}}
 #note{margin:0;font-size:.92rem;color:var(--muted)}
 #note.warn{color:var(--ink);border-left:6px solid var(--orange);padding-left:10px}
 .frame{border:2px solid var(--ink);background:#f8f6f1;min-height:160px;overflow-x:auto;position:relative}
 #pattern img{display:block;width:100%;height:auto;cursor:pointer}
 .mark{position:absolute;border:3px solid #1d4ed8;box-shadow:0 0 0 2px #fffdf8;pointer-events:none}
-#tapped{margin:0;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;border-left:6px solid #1d4ed8;padding-left:10px}
-#tapped code{font:400 .85rem/1.4 var(--mono);overflow-wrap:anywhere}
 </style>
 <div class="result">
   <section class="sheet output" aria-labelledby="h-pattern">
@@ -216,7 +225,6 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
     </div>
     <ul id="stats" aria-label="Counts for this code"></ul>
     <p id="note" role="status">Loading the parsers.</p>
-    <p id="tapped" role="status" hidden><code id="tapped-text"></code><button type="button" id="tapped-edit" hidden>Edit this step</button></p>
     <div class="frame" id="pattern"></div>
     <p class="hint">Read each panel left to right, then down. Tap a motif to see the line it was drawn from. A long pattern is drawn in sections; on a phone, press and hold a section to keep it.</p>
   </section>
@@ -303,10 +311,25 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 </main>
 
 <style>
-/* stays in the corner once the page has been scrolled a good way down */
-#to-top{position:fixed;right:16px;bottom:16px;z-index:10;box-shadow:4px 4px 0 var(--ink)}
+/* pinned to the bottom of the screen: the way back to the top, and under it what the tapped motif is */
+#dock{position:fixed;left:0;right:0;bottom:0;z-index:10;display:grid;justify-items:end;gap:12px;padding:0 16px 16px;pointer-events:none}
+#dock > *{pointer-events:auto;box-shadow:4px 4px 0 var(--ink)}
+#tapped{justify-self:stretch;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;align-items:start;background:var(--sheet);border:2px solid var(--ink);border-left:8px solid #1d4ed8;padding:10px 10px 10px 12px}
+@media (min-width:760px){#tapped{justify-self:end;width:min(640px,100%)}}
+#tapped-words{display:grid;gap:4px;min-width:0}
+#tapped-what{font:500 .8rem/1.3 var(--mono);color:var(--muted)}
+#tapped-text{font:400 .9rem/1.4 var(--mono);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+#tapped-close{padding:8px 12px}
+#tapped-edit{grid-column:1 / -1;justify-self:start}
 </style>
-<button type="button" id="to-top" hidden>↑ Back to top</button>
+<div id="dock">
+  <button type="button" id="to-top" hidden>↑ Back to top</button>
+  <div id="tapped" hidden>
+    <div id="tapped-words" role="status"><span id="tapped-what"></span><code id="tapped-text"></code></div>
+    <button type="button" id="tapped-close" aria-label="Close">×</button>
+    <button type="button" id="tapped-edit" hidden>Edit this step</button>
+  </div>
+</div>
 
 <script type="module">
 import { buildPattern, boxAt, colourway, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, glyphGrid, letterGrid, squareGrid, ALPHABET } from "./pattern.js";
@@ -456,7 +479,7 @@ function convert() {
   const parts = [mode === "write" ? `Drawn from your program. ${pattern.w} by ${pattern.h} cells.` : `Read as ${LANGUAGE_NAMES[lang]}${choice === "auto" ? " (guessed)" : ""}. ${pattern.w} by ${pattern.h} cells.`];
   if (style === "chart" && width < 80) parts.push("Chart look is mirrored, so it is drawn 80 cells wide.");
   note.className = bad > 0.15 ? "warn" : "";
-  if (bad > 0.15) parts.push(mode === "write" ? "Some of what was typed could not be read as code, so parts of the picture may be missing." : `Much of this did not parse as ${LANGUAGE_NAMES[lang]}. Try setting the language by hand.`);
+  if (bad > 0.15) parts.push(mode === "write" ? "Some of what was typed could not be read as code, so parts of the picture may be missing." : `Much of this did not parse as ${LANGUAGE_NAMES[lang]}. Try setting the language by hand, in the code box.`);
   note.textContent = parts.join(" ");
 }
 const schedule = () => { clearTimeout(timer); timer = setTimeout(convert, 200); };
@@ -481,14 +504,29 @@ function placeMarks() {
 }
 function clearTapped() {
   tapped = null;
-  $("tapped").hidden = true;
+  hideBar();
   placeMarks();
 }
-function showTapped(words, canEdit) {
+// What each motif stands for, in the words of the legend.
+const MEANING = {
+  fn: ["Star", "a function starts"], assign: ["Square", "assignment"], reassign: ["Hollow square", "a name written again"],
+  call: ["Ring", "call"], branch: ["Diamond", "if, switch or match"], branch2: ["Diamond with a plus", "a condition with and, or"],
+  loop: ["Spiral", "for or while"], guard: ["T-mark", "try or with"], ret: ["Tooth", "return or yield"], ret0: ["Hollow tooth", "return with no value"],
+  raise: ["X", "raise or throw"], expr: ["Cross", "other expression"], jump: ["Dot", "pass, break or continue"],
+  comment: ["Checker", "comment"], doc: ["Hatch", "docstring"],
+  number: ["Number square", "a number given to a name"], text: ["Dotted square", "text given to a name"],
+  panel: ["Panel", "one function"], medallion: ["Medallion", "a short function, folded four ways"],
+};
+// The bar at the bottom of the screen: what was tapped, and its line. It is
+// shown for a tap on the pattern, which can be far from the top of the page.
+function showBar(glyph, words, canEdit) {
+  const m = MEANING[glyph];
+  $("tapped-what").textContent = m ? `${m[0]}: ${m[1]}` : "";
   $("tapped-text").textContent = words.length > 140 ? words.slice(0, 139) + "…" : words;
   $("tapped-edit").hidden = !canEdit;
   $("tapped").hidden = false;
 }
+function hideBar() { $("tapped").hidden = true; }
 // write mode: mark the open step on the pattern and in the written code
 function markStep(id) {
   for (const ln of $("written").querySelectorAll(".ln")) ln.classList.toggle("on", !!id && ln.dataset.id === id);
@@ -496,10 +534,9 @@ function markStep(id) {
   if (line < 0 || !current) { clearTapped(); return; }
   const text = written.python.lines[line];
   tapped = { at: current.starts[line] + (text.length - text.trimStart().length) };
-  showTapped(`${KINDS[step.t].label}: ${summary(step)}`, true);
   placeMarks();
 }
-function stepSelected(id) { if (mode === "write") markStep(id); }
+function stepSelected(id) { hideBar(); if (mode === "write") markStep(id); }
 
 box.addEventListener("click", (e) => {
   const img = e.target.closest("img");
@@ -511,16 +548,18 @@ box.addEventListener("click", (e) => {
   if (!hit) { if (mode === "write") editor.select(null); else clearTapped(); return; }
   const line = lineOf(current.starts, hit.at);
   if (mode === "write") {
-    const id = written.python.ids[line];
-    if (!id) return;
+    const id = written.python.ids[line], step = id && editor.find(id);
+    if (!step) return;
     editor.select(id);                       // opens the step; the page stays where it is
+    showBar(hit.glyph, `${KINDS[step.t].label}: ${summary(step)}`, true);
     return;
   }
   tapped = { at: hit.at };
-  showTapped(`Line ${line + 1}: ${current.text.slice(current.starts[line], current.starts[line + 1] ?? current.text.length).trim()}`, false);
+  showBar(hit.glyph, `Line ${line + 1}: ${current.text.slice(current.starts[line], current.starts[line + 1] ?? current.text.length).trim()}`, false);
   placeMarks();
 });
 $("tapped-edit").addEventListener("click", () => { if (editor.selected) editor.select(editor.selected, { scroll: true, focus: editor.selected }); });
+$("tapped-close").addEventListener("click", () => { if (mode === "write") hideBar(); else clearTapped(); });
 addEventListener("resize", placeMarks);
 
 // ---- write mode -----------------------------------------------------------
@@ -557,6 +596,7 @@ function showWritten() {
   $("write-note").textContent = parts.join(" ");
 }
 function programChanged() {
+  hideBar();
   const p = editor.program;
   written = { python: writeProgram(p, "python"), javascript: writeProgram(p, "javascript") };
   editor.setProblems(written.python.problems);
@@ -599,6 +639,10 @@ function markSample() {
   for (const [b, text] of loaded) b.setAttribute("aria-pressed", String(text === code.value));
 }
 const show = (text) => { code.value = text; code.dispatchEvent(new Event("input", { bubbles: true })); };
+function countCode() {
+  const n = code.value ? code.value.replace(/\n$/, "").split("\n").length : 0;
+  $("code-count").textContent = n ? `The code: ${n} ${n === 1 ? "line" : "lines"}` : "The code: empty";
+}
 
 // Files Claude fetched from links you sent. They are stored with the page, listed in sources.json.
 fetch("./sources.json").then((r) => (r.ok ? r.json() : [])).then((list) => {
@@ -628,7 +672,7 @@ fetch("./sources.json").then((r) => (r.ok ? r.json() : [])).then((list) => {
   row.hidden = !row.querySelector("button");
 }).catch(() => {});
 for (const b of sampleButtons) b.addEventListener("click", () => show(SAMPLES[b.dataset.sample].code));
-code.addEventListener("input", () => { markSample(); schedule(); });
+code.addEventListener("input", () => { markSample(); countCode(); schedule(); });
 for (const r of document.querySelectorAll('input[name="lang"],input[name="width"],input[name="style"]')) r.addEventListener("change", convert);
 for (const r of document.querySelectorAll('input[name="style"]')) r.addEventListener("change", () => { if (gh.listing) ghRender(); });
 for (const r of document.querySelectorAll('input[name="out"]')) r.addEventListener("change", () => { showWritten(); saveDraft(); });
@@ -782,7 +826,7 @@ function saveDraft() {
 function loadDraft() {
   try { const d = JSON.parse(localStorage.getItem(DRAFT) || "null"); return d && d.v === 1 ? d : null; } catch { return null; }
 }
-window.claude?.hot?.snapshot?.(() => ({ v: 2, mode, lang: picked("lang"), width: picked("width"), style: picked("style"), out: picked("out"), code: code.value, program: editor.program }));
+window.claude?.hot?.snapshot?.(() => ({ v: 2, mode, lang: picked("lang"), width: picked("width"), style: picked("style"), out: picked("out"), code: code.value, box: $("code-box").open, program: editor.program }));
 
 function start(saved) {
   if (started) return;
@@ -802,6 +846,9 @@ function start(saved) {
     if (draft && draft.out) pick("out", draft.out);
   }
   if (!code.value) code.value = SAMPLES["tidy-python"].code;
+  // The code box starts folded on a phone, so the pattern is nearer the top.
+  $("code-box").open = typeof saved.box === "boolean" ? saved.box : !matchMedia("(max-width: 640px)").matches;
+  countCode();
   editor.load(saved.program || (draft && draft.program) || exampleProgram(), { keep: false });
   started = true;
   markSample();

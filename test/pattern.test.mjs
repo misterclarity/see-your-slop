@@ -42,6 +42,7 @@ for (const [id, { lang, code }] of Object.entries(cases)) {
     const motifs = p.boxes.filter((b) => !b.band);
     check(motifs.length > 0, `${key}: no motifs recorded`);
     check(motifs.every((b) => lines[lineOf(code, b.at)].trim()), `${key}: a motif points at a blank line`);
+    check(p.boxes.every((b) => typeof b.glyph === 'string' && b.glyph), `${key}: a box does not say which motif it is`);
     check(p.boxes.every((b) => b.x >= 0 && b.y >= 0 && b.x + b.w <= p.w && b.y + b.h <= p.h), `${key}: a box lies outside the pattern`);
     check(motifs.every((b) => { const hit = boxAt(p.boxes, b.x + (b.w >> 1), b.y + (b.h >> 1)); return hit && hit.at === b.at; }), `${key}: the middle of a motif does not find it`);
   }

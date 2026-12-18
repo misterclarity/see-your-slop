@@ -15,7 +15,7 @@ source text → parser → syntax tree → shared tree → grid of colour indice
 - **Parsers.** Lezer, pinned: `@lezer/python` 1.1.18 and `@lezer/javascript` 1.5.1. The page loads them from jsDelivr; the tests use the same versions from npm.
 - **Language** (`readCode` in `read.js`). JavaScript is read with the `jsx` dialect. TypeScript is read with the `ts` dialect, or with `jsx ts` when that fails on less of the text, which is how TSX is told apart. Left on Auto, the text is guessed to be Python or JavaScript, and TypeScript is tried when JavaScript does not read cleanly. TypeScript's own statements (interfaces, type aliases, enums) are drawn as the cross for "other expression".
 - **Shared tree** (`toIR` in `pattern.js`). Python and JavaScript are reduced to one list of statements. Each has a kind `t`, a `name` used for colour, a `weight` (how much syntax it holds) and `at`, its position in the text.
-- **Grid** (`buildPattern`). Cells hold colour indices. It also returns `boxes`, the cell rectangle of every statement with its `at`, which is how a tap on a motif finds its line.
+- **Grid** (`buildPattern`). Cells hold colour indices. It also returns `boxes`, the cell rectangle of every statement with its `at` and the motif drawn there, which is how a tap on a motif finds its line and can say what the motif stands for.
 - **PNG** (`renderIndexed`, `encodePNG`). The page writes 8-bit palette PNG files itself, so a pattern can be any height. Long patterns are drawn as stacked sections.
 
 ### Colours
