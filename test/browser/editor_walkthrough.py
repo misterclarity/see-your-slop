@@ -48,6 +48,7 @@ STATE = """() => ({
   note: document.getElementById('note').textContent,
   code: document.getElementById('written').textContent,
   tapped: document.getElementById('tapped').hidden ? null : document.getElementById('tapped-text').textContent,
+  what: document.getElementById('tapped').hidden ? null : document.getElementById('tapped-what').textContent,
   marks: document.querySelectorAll('#pattern .mark').length,
   open: document.querySelector('#editor li.step.sel')?.dataset.id || null,
   overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth })"""
@@ -75,6 +76,14 @@ with sync_playwright() as pw:
     page.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0", timeout=30000)
     settle()
 
+    # ---- on a phone the code box starts folded, and its text is large enough that iPhones do not zoom
+    check(page.evaluate("() => !document.getElementById('code-box').open"), "phone: the code box starts folded")
+    lines = len(page.input_value("#code").rstrip("\n").split("\n"))
+    check(page.inner_text("#code-count") == f"The code: {lines} lines", "phone: the folded box says how much code it holds", page.inner_text("#code-count"))
+    check(float(page.evaluate("() => parseFloat(getComputedStyle(document.getElementById('code')).fontSize)")) >= 16, "phone: the code text is at least 16px")
+    picture = page.evaluate("() => document.getElementById('pattern').getBoundingClientRect().top + scrollY")
+    check(picture < 1450, "phone: the picture starts within about a screen and three quarters", picture)
+
     # ---- reading: tap motifs and see the lines they were drawn from
     page.evaluate("() => document.getElementById('pattern').scrollIntoView()")
     box = page.locator("#pattern img").first.bounding_box()
@@ -88,9 +97,28 @@ with sync_playwright() as pw:
                 seen.add(state()["tapped"])
     check(len(seen) >= 5, "read: tapping motifs shows their lines", sorted(seen))
     check(state()["marks"] >= 1, "read: the tapped motif is marked")
+    bar = page.locator("#tapped").bounding_box()
+    check(bar["y"] > 500 and bar["y"] + bar["height"] <= 844, "read: the line shows in a bar at the bottom of the screen", bar)
+    check(": " in (state()["what"] or ""), "read: the bar says what the motif stands for", state()["what"])
+    page.evaluate("() => scrollTo(0, document.documentElement.scrollHeight)")
+    page.wait_for_function("() => !document.getElementById('to-top').hidden", timeout=5000)
+    up, bar = page.locator("#to-top").bounding_box(), page.locator("#tapped").bounding_box()
+    check(up["y"] + up["height"] <= bar["y"], "read: Back to top sits above the bar, not under it", [up, bar])
+    page.click("#tapped-close")
+    check(state()["tapped"] is None and state()["marks"] == 0, "read: closing the bar removes the mark")
+    page.evaluate("() => document.getElementById('pattern').scrollIntoView()")
+    page.mouse.click(box["x"] + cell * 6.5, box["y"] + cell * 6.5)
+    for row in range(6, 60, 5):
+        if state()["tapped"]:
+            break
+        page.mouse.click(box["x"] + cell * 12.5, box["y"] + cell * (row + .5))
+    check(state()["tapped"] is not None, "read: a motif is tapped again")
+    page.evaluate("() => scrollTo(0, 0)")
+    page.click("#code-box summary")
     page.fill("#code", "def f(x):\n    return x\n")
     settle()
     check(state()["tapped"] is None and state()["marks"] == 0, "read: the mark goes when the code changes")
+    check(page.inner_text("#code-count") == "The code: 2 lines", "read: the line count follows the code", page.inner_text("#code-count"))
 
     # ---- back to top: hidden at the top, shown far down, and it returns to the top
     def top_button(view):
@@ -135,7 +163,7 @@ with sync_playwright() as pw:
     settle()
     s = state()
     check(lines_with("total =") == ["    total = 10"], "edit: the code follows the field", lines_with("total ="))
-    check(s["tapped"] == "Set: total = 10" and s["marks"] == 1, "edit: the open step is marked on the pattern", s)
+    check(s["tapped"] is None and s["marks"] == 1, "edit: the open step is marked on the pattern, with no bar while editing", s)
     page.fill("#f-n4-value", "10 +")
     settle()
     check(state()["flagged"] == 1 and page.inner_text("#e-n4-value") != "", "edit: a value that cannot be read is flagged")
@@ -193,7 +221,13 @@ with sync_playwright() as pw:
     settle()
     s = state()
     check(s["open"] is not None and s["marks"] == 1 and s["tapped"], "pattern: tapping a motif opens its step", s)
+    check(s["tapped"].startswith("Function: total_value") and s["what"] == "Star: a function starts", "pattern: the bar names the step and its motif", [s["what"], s["tapped"]])
     page.screenshot(path=str(OUT / "editor-pattern.png"))
+    page.click("#tapped-edit")
+    page.wait_for_function("() => document.getElementById('tapped').hidden", timeout=5000)
+    form = page.locator("#editor li.step.sel > .step-form").bounding_box()
+    check(form is not None and 0 <= form["y"] < 844, "pattern: Edit this step brings the step's form into view", form)
+    page.evaluate("() => document.getElementById('pattern').scrollIntoView()")
     page.click("label[for='style-chart']")
     settle()
     check(state()["marks"] == 2, "pattern: chart look marks the motif on both sides", state()["marks"])
@@ -310,6 +344,12 @@ with sync_playwright() as pw:
     page.wait_for_function("() => document.querySelectorAll('#gh-files .file').length > 0", timeout=30000)
     settle()
     check(page.input_value("#code") == (ROOT / "site/expr.js").read_text() and page.evaluate("() => document.querySelector('input[name=mode]:checked').value") == "write", "github: a shared address opens the same file; a named view is kept")
+
+    # ---- on a wide screen the code box starts open
+    wide = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+    wide.goto(URL + "#read")
+    wide.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0", timeout=30000)
+    check(wide.evaluate("() => document.getElementById('code-box').open") and wide.is_visible("#code"), "wide: the code box starts open")
 
     check(not errors, "the page logged no errors", errors)
     browser.close()
