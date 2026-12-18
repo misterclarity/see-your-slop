@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>See Your Slop</title>
-<meta name="claude:search" content="A converter that turns Python, JavaScript or TypeScript source code into a cross-stitch style pattern on chart paper, and a motif editor that works the other way. Paste code and each statement becomes a motif, nested blocks become frames and names become colours; or build a program by adding motifs and typing names and values, and the page writes the Python or JavaScript. A code visualiser and block-style visual programming editor, also describable as code as embroidery chart.">
+<meta name="claude:search" content="A converter that turns Python, JavaScript or TypeScript source code into a cross-stitch style pattern on chart paper, and a motif editor that works the other way. Paste code and each statement becomes a motif, nested blocks become frames and names become colours; or build a program by adding motifs and typing names and values, and the page writes the Python or JavaScript. Tapping a motif shows its statement character by character. A code visualiser and block-style visual programming editor, also describable as code as embroidery chart.">
 <meta name="description" content="Paste a GitHub link or some code and see it as a cross-stitch pattern. Each statement is a motif, each nested block a frame, each name a set of colours.">
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
@@ -233,16 +233,24 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 .head .row{gap:8px}
 #guide-toggle{background:#e9c438;color:#262426}      /* the yellow of the patterns, in both themes */
 /* Save image opens this box: a request for a donation first, then the picture. */
-#save-box{border:2px solid var(--ink);border-radius:0;background:var(--sheet);color:var(--ink);padding:0;width:min(520px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto}
-#save-box:not([open]){display:none}
-#save-box.plain{position:fixed;left:12px;right:12px;bottom:12px;margin:0 auto;z-index:60}   /* where a browser has no modal dialogs */
-#save-box::backdrop{background:rgba(38,36,38,.6)}
-#save-box .inner{display:grid;gap:14px;padding:18px}
-#save-box p{margin:0}
-#save-box h2{outline:none}
-#save-box hr{border:0;border-top:1px solid var(--rule);margin:2px 0;width:100%}
-#save-box .row{gap:8px}
-#save-box .end{justify-self:end}
+dialog.box{border:2px solid var(--ink);border-radius:0;background:var(--sheet);color:var(--ink);padding:0;width:min(520px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto}
+dialog.box:not([open]){display:none}
+dialog.box.plain{position:fixed;left:12px;right:12px;bottom:12px;margin:0 auto;z-index:60}   /* where a browser has no modal dialogs */
+dialog.box::backdrop{background:rgba(38,36,38,.6)}
+dialog.box .inner{display:grid;gap:14px;padding:18px}
+dialog.box p{margin:0}
+dialog.box h2{outline:none}
+dialog.box hr{border:0;border-top:1px solid var(--rule);margin:2px 0;width:100%}
+dialog.box .row{gap:8px}
+dialog.box .end{justify-self:end}
+/* Look inside: one statement drawn character by character. */
+#inside-box{width:min(780px,calc(100vw - 24px))}
+#inside-code{margin:0;font:400 .9rem/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper);border:1px solid var(--rule);padding:8px 10px;max-height:9.5em;overflow:auto}
+#inside-picture{position:relative;border:2px solid var(--ink);background:#f8f6f1;line-height:0;cursor:pointer}
+#inside-picture img{display:block;width:100%;height:auto}
+#inside-tile{min-height:2.9em;border-left:8px solid #1d4ed8;padding-left:10px}
+#inside-key summary{cursor:pointer;font:500 .9rem/1.2 var(--mono)}
+#inside-key ul{margin:10px 0 0;padding-left:1.1em;display:grid;gap:6px;font-size:.9rem}
 .kofi{justify-self:start;font:500 1rem/1 var(--mono);background:#c6322b;color:#fff;border:2px solid var(--ink);padding:13px 16px;text-decoration:none}
 .kofi:hover{background:#a82a24}
 #save-status:empty{display:none}
@@ -281,7 +289,7 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
     <p id="note" role="status">Loading the parsers.</p>
     <p class="hint" id="drawing" role="status" hidden></p>
     <div class="frame" id="pattern"></div>
-    <p class="hint">Read each panel left to right, then down. Tap a motif to see the line it was drawn from. A long pattern is drawn in sections; on a phone, press and hold a section to keep it.</p>
+    <p class="hint">Read each panel left to right, then down. Tap a motif to see the line it was drawn from, and to look inside it. A long pattern is drawn in sections; on a phone, press and hold a section to keep it.</p>
   </section>
 
 <style>
@@ -378,9 +386,9 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 #tapped-what{font:500 .8rem/1.3 var(--mono);color:var(--muted)}
 #tapped-text{font:400 .9rem/1.4 var(--mono);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 #tapped-close{padding:8px 12px}
-#tapped-edit{grid-column:1 / -1;justify-self:start}
+#tapped-acts{grid-column:1 / -1;gap:8px}
 </style>
-<dialog id="save-box" aria-labelledby="h-save">
+<dialog id="save-box" class="box" aria-labelledby="h-save">
   <div class="inner">
     <h2 id="h-save" tabindex="-1">Before you save</h2>
     <p>See Your Slop is free to use. If you like what it draws, please consider a donation to its maker.</p>
@@ -393,6 +401,29 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
   </div>
 </dialog>
 
+<dialog id="inside-box" class="box" aria-labelledby="h-inside">
+  <div class="inner">
+    <h2 id="h-inside" tabindex="-1">Inside this motif</h2>
+    <p id="inside-what"></p>
+    <pre id="inside-code"></pre>
+    <div id="inside-picture"></div>
+    <p id="inside-tile" role="status"></p>
+    <details id="inside-key">
+      <summary>How to read it</summary>
+      <ul>
+        <li>Each tile is one character. A letter or a digit has the same tile as in the reading guide. A sign, such as = or (, is a small black picture of itself.</li>
+        <li>A solid coloured line under tiles: a name, in the colours that name has everywhere.</li>
+        <li>A solid black line: a word of the language, such as if or return.</li>
+        <li>A dotted line: text in quotes if it is coloured, a comment if it is black. A space shows as two small feet.</li>
+        <li>A square: a whole number, drawn exactly. Any other number is spelled out over a dashed line.</li>
+        <li>Lines stacked underneath: brackets. There is one line for every bracket a tile sits inside.</li>
+        <li>An orange square with a dot: the statements inside, which have motifs of their own in the pattern.</li>
+      </ul>
+    </details>
+    <button type="button" class="end" id="inside-close">Close</button>
+  </div>
+</dialog>
+
 <div id="dock">
   <div id="dock-row">
     <select id="jump" aria-label="Jump to a function or class" hidden></select>
@@ -401,7 +432,10 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
   <div id="tapped" hidden>
     <div id="tapped-words" role="status"><span id="tapped-what"></span><code id="tapped-text"></code></div>
     <button type="button" id="tapped-close" aria-label="Close">×</button>
-    <button type="button" id="tapped-edit" hidden>Edit this step</button>
+    <div class="row" id="tapped-acts">
+      <button type="button" id="tapped-inside">Look inside</button>
+      <button type="button" id="tapped-edit" hidden>Edit this step</button>
+    </div>
   </div>
 </div>
 
@@ -418,6 +452,7 @@ document.addEventListener("DOMContentLoaded", function () {
 <script type="module">
 import { buildPattern, boxAt, outline, saveParts, colourway, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, glyphGrid, letterGrid, squareGrid, ALPHABET } from "./pattern.js";
 import { thumbnail } from "./thumb.js";
+import { partsAt, drawInside, shortCode, plainNumber } from "./inside.js";
 import { makeParsers, readCode, LANGUAGE_NAMES } from "./read.js";
 import { parseLink, listRepo, fetchFile, languageOf, LARGE } from "./github.js";
 import { SAMPLES } from "./samples.js";
@@ -477,6 +512,7 @@ let mode = "read";
 let written = null;       // write mode: { python, javascript }, each as writeProgram returns it
 let current = null, drawing = 0, urls = [], timer = 0;
 let tapped = null;        // { at }: the statement that is marked on the pattern
+let looked = null;        // { glyph, at }: the motif the bar is about, for Look inside
 
 const editor = createEditor($("editor"), {
   paint: (canvas, look) => paint(canvas, glyphGrid(look.glyph, look.cw || undefined, look.payload), 4, { grid: false }),
@@ -514,7 +550,7 @@ async function pngOf(ix) {
 }
 
 // One image per section of rows, stacked without gaps.
-async function draw(pattern, text, jumps) {
+async function draw(pattern, text, jumps, tree) {
   const mine = ++drawing, progress = $("drawing");
   // Drawn larger than shown, so lines stay even when the browser scales the picture down.
   const cell = Math.max(6, Math.min(30, Math.round(1200 / pattern.w), Math.floor(Math.sqrt(24e6 / (pattern.w * pattern.h)))));
@@ -534,7 +570,7 @@ async function draw(pattern, text, jumps) {
     else {                                             // the first section replaces the old picture; the rest follow as they are made
       box.replaceChildren(el);
       urls.forEach((u) => URL.revokeObjectURL(u)); urls = next;
-      current = { pattern, cell, text, starts: lineStarts(text) };
+      current = { pattern, cell, text, starts: lineStarts(text), tree };
       saveBtn.disabled = false;
       fillJump(jumps);
     }
@@ -554,11 +590,11 @@ function convert() {
     return;
   }
   if (mode === "read" && current && current.text !== text) clearTapped();    // the marked line may have moved
-  const { lang, ir, bad } = readCode(parsers, text, choice);
+  const { lang, tree, ir, bad } = readCode(parsers, text, choice);
   const style = picked("style"), width = +picked("width");
   const pattern = buildPattern(ir, { width, style });
   const s = pattern.stats;
-  draw(pattern, text, outline(ir));
+  draw(pattern, text, outline(ir), tree);
   if (mode === "write") editor.setLooks(looksFrom(ir, lineStarts(text), written.python.ids));
 
   setStats([
@@ -617,7 +653,7 @@ function showBar(glyph, words, canEdit) {
   $("tapped-edit").hidden = !canEdit;
   $("tapped").hidden = false;
 }
-function hideBar() { $("tapped").hidden = true; }
+function hideBar() { $("tapped").hidden = true; looked = null; }
 // write mode: mark the open step on the pattern and in the written code
 function markStep(id) {
   for (const ln of $("written").querySelectorAll(".ln")) ln.classList.toggle("on", !!id && ln.dataset.id === id);
@@ -637,10 +673,12 @@ function choose(hit) {
     if (!step) return false;
     editor.select(id);                       // opens the step; the page stays where it is
     showBar(hit.glyph, `${KINDS[step.t].label}: ${summary(step)}`, true);
+    looked = { glyph: hit.glyph, at: hit.at };
     return true;
   }
   tapped = { at: hit.at };
   showBar(hit.glyph, `Line ${line + 1}: ${current.text.slice(current.starts[line], current.starts[line + 1] ?? current.text.length).trim()}`, false);
+  looked = { glyph: hit.glyph, at: hit.at };
   placeMarks();
   return true;
 }
@@ -654,6 +692,84 @@ box.addEventListener("click", (e) => {
   if (!hit) { if (mode === "write") editor.select(null); else clearTapped(); return; }
   choose(hit);
 });
+
+// ---- looking inside a motif -----------------------------------------------
+// The statement behind the tapped motif, drawn so that nothing is left out: a tile for every character,
+// a square for every whole number (inside.js). Tapping a tile says which character it is.
+const insideBox = $("inside-box"), insidePicture = $("inside-picture");
+let inside = null, insideUrls = [];
+const clip = (t, n = 48) => { t = t.replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
+function sayTile(tile, part) {
+  if (part.kind === "block") return "The statements inside. Each has a motif of its own in the pattern.";
+  if (part.kind === "number" && plainNumber(part.text)) return `The number ${part.text}, drawn as its number square.`;
+  if (part.kind === "sign") {
+    const role = /[([{]$/.test(part.text) ? ", which opens a bracket" : /^[)\]}]/.test(part.text) ? ", which closes a bracket" : "";
+    return part.text.length > 1 ? `The character ${tile.ch}, in the sign ${part.text}${role}.` : `The sign ${part.text}${role}.`;
+  }
+  const what = { " ": "A space", "\n": "A line break", "\t": "A tab" }[tile.ch] || `The character ${tile.ch}`;
+  const kind = { name: "the name", word: "the word", text: "the text", note: "the comment", number: "the number" }[part.kind];
+  return `${what}, in ${kind} ${clip(part.text)}`;
+}
+function shutInside() {
+  if (insideBox.close && insideBox.open) insideBox.close(); else insideBox.removeAttribute("open");
+  insideUrls.forEach((u) => URL.revokeObjectURL(u)); insideUrls = [];
+  insidePicture.replaceChildren(); inside = null;
+}
+async function openInside() {
+  if (!current || !looked || !current.tree) return;
+  const { glyph, at } = looked, { text, tree } = current;
+  const found = partsAt(tree, text, at);
+  if (!found.parts.length) return;
+  const width = matchMedia("(max-width: 640px)").matches ? 54 : 84;
+  const picture = drawInside(found.parts, { width }), mine = inside = { found, picture };
+  const m = MEANING[glyph], blocks = found.parts.filter((p) => p.kind === "block").length;
+  const squares = found.parts.filter((p) => p.kind === "number" && plainNumber(p.text)).length, chars = picture.tiles.length - blocks - squares;
+  $("inside-what").textContent = `${m ? `${m[0]}: ${m[1]}. ` : ""}Line ${lineOf(current.starts, found.from) + 1}. Nothing is left out: ${chars} ${chars === 1 ? "character has a tile" : "characters, each with a tile"} of its own`
+    + (squares ? `, and ${squares === 1 ? "the whole number is" : `the ${squares} whole numbers are`} drawn as ${squares === 1 ? "a square" : "squares"}.` : ".")
+    + (blocks ? " The orange square stands for the statements inside, which have motifs of their own." : "");
+  $("inside-code").textContent = shortCode(text, found);
+  $("inside-tile").textContent = "Tap a tile to see what it stands for.";
+  insidePicture.replaceChildren();
+  if (insideBox.showModal) { if (!insideBox.open) insideBox.showModal(); } else { insideBox.classList.add("plain"); insideBox.setAttribute("open", ""); }
+  $("h-inside").focus();
+  // Drawn as the pattern is: larger than shown, one image for each stretch of rows, stacked without gaps.
+  const cell = 14, rows = Math.max(20, Math.floor(8000 / cell / 10) * 10);
+  for (let from = 0; from < picture.h; from += rows) {
+    const to = Math.min(picture.h, from + rows);
+    const blob = await pngOf(renderIndexed(picture, cell, { from, to }));
+    if (inside !== mine) return;                       // closed, or another motif opened, meanwhile
+    const el = new Image(), src = URL.createObjectURL(blob);
+    insideUrls.push(src);
+    el.src = src; el.alt = from ? "" : "The statement drawn character by character";
+    el.dataset.from = from; el.dataset.rows = to - from;
+    insidePicture.append(el);
+  }
+}
+insidePicture.addEventListener("click", (e) => {
+  const img = e.target.closest("img");
+  if (!img || !inside) return;
+  const r = img.getBoundingClientRect(), p = inside.picture;
+  const x = Math.floor((e.clientX - r.left) / r.width * p.w), y = +img.dataset.from + Math.floor((e.clientY - r.top) / r.height * +img.dataset.rows);
+  // the tile under the tap, or the nearest one within a cell of it
+  const tile = p.tiles.find((t) => x >= t.x && x < t.x + t.w && y >= t.y && y < t.y + t.h)
+    || p.tiles.find((t) => x >= t.x - 1 && x <= t.x + t.w && y >= t.y - 1 && y <= t.y + t.h + 1);
+  for (const old of insidePicture.querySelectorAll(".mark")) old.remove();
+  if (!tile) { $("inside-tile").textContent = "Tap a tile to see what it stands for."; return; }
+  $("inside-tile").textContent = sayTile(tile, inside.found.parts[tile.part]);
+  const home = [...insidePicture.querySelectorAll("img")].find((i) => tile.y >= +i.dataset.from && tile.y < +i.dataset.from + +i.dataset.rows);
+  if (!home) return;
+  const scale = home.clientWidth / p.w, mark = document.createElement("div");
+  mark.className = "mark";
+  mark.style.left = home.offsetLeft + tile.x * scale - 3 + "px";
+  mark.style.top = home.offsetTop + (tile.y - +home.dataset.from) * scale - 3 + "px";
+  mark.style.width = tile.w * scale + 6 + "px";
+  mark.style.height = tile.h * scale + 6 + "px";
+  insidePicture.append(mark);
+});
+$("tapped-inside").addEventListener("click", openInside);
+$("inside-close").addEventListener("click", shutInside);
+insideBox.addEventListener("click", (e) => { if (e.target === insideBox) shutInside(); });
+insideBox.addEventListener("close", () => { if (inside) shutInside(); });       // closed with the Escape key
 
 // ---- the jump list: the functions and classes of a long pattern, one tap away
 // It sits beside Back to top while the pattern is on screen.

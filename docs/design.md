@@ -93,6 +93,52 @@ A value is written into one eighth of a square and mirrored eight ways, so every
 - **Sections.** A long pattern is drawn as stacked images of about 8,000 pixels each. They are shown as they are made, with a count, so the top of a long file appears at once.
 - **Reading guide.** It can be hidden, and the picture then takes the whole width of the page. The choice is kept in the browser.
 
+### Looking inside a motif
+
+A motif stands for a whole statement and hides what the statement says. Look inside draws that one statement so that nothing is left out (`inside.js`). The page finds the statement by where the motif's statement starts in the text, the same position that links a motif to its line.
+
+**Taking the statement apart** (`partsAt`). The syntax tree gives the parts in the order they are written:
+
+| Part | What it is | Examples |
+| --- | --- | --- |
+| name | a name the code gives or uses | `total`, `item`, `load_items` |
+| word | a word of the language | `if`, `return`, `def`, `const`, `True` |
+| number | a number | `3`, `0.25`, `0x1F` |
+| text | text in quotes, with its quotes | `"qty"`, the fixed pieces of an f-string or a template |
+| note | a comment | `# Read the file.` |
+| sign | everything else that is written | `=`, `+`, `(`, `==`, `=>` |
+| block | the statements inside | the body of an `if` or of a function |
+
+Spaces and line breaks between parts carry no meaning and are dropped. Inside text and comments every space, tab and line break is kept. A block is not drawn again, because its statements have motifs of their own; one mark stands for it. An `if` shows all its arms, `elif` and `else` included, since the arms have no motifs of their own. A function keeps its decorators. What the tree does not name, such as the pieces of text between the values of an f-string, is taken from the text itself, so no character can fall between two parts.
+
+**The tiles** (`tilesOf`). Every character has a tile of 5 by 5 cells.
+
+- A letter or a digit has the seed it has on the rails of Chart look. It is drawn in the first colour of its part, and in black in a word of the language.
+- A sign is a small black picture of itself: a plus looks like a plus. Space, tab and line break have pictures too.
+- Any other character, such as an accented letter, is a dotted square of 11 cells around the seed of its number in Unicode.
+- A whole number written plainly, below the limit of the number seed, is one number square. Any other number (`0.25`, `0x1F`, `1_000`) is spelled out, because its square would not say how it was written.
+
+Three signs, `+`, `*` and `#`, have the same shape as a letter's seed, because 63 of the 64 symmetric shapes are letters. They are told apart by colour and line: a coloured tile is a letter or digit; a black tile over a solid black line is a letter of a word; any other black tile is a sign.
+
+**The lines under the tiles** say what kind of part the tiles belong to.
+
+| Line | Part |
+| --- | --- |
+| solid, in the part's second colour | a name; the colours are the ones the name has everywhere |
+| solid black | a word of the language |
+| dotted, coloured | text |
+| dotted, black | a comment |
+| dashed, coloured | a number that is spelled out |
+| none | a sign, a number square, a block mark |
+
+Below that comes one line for every bracket the tile sits inside, so brackets inside brackets stack up: black, red, green, orange, as the frames of the pattern are. The line starts under the opening bracket and ends under the closing one.
+
+**Layout** (`drawInside`). Tiles run left to right, one cell apart inside a part and three between parts, and wrap at the page width: 54 cells on a phone, 84 otherwise. A part that fits on one row is not broken; a longer one, such as a docstring, wraps where the row ends.
+
+**Reading it back.** `test/inside.test.mjs` reads every drawing back from its cells, by the rules above, and compares it with the statement. So the picture holds the statement in full, apart from the blanks between its parts.
+
+**In the page.** The bar that appears when a motif is tapped has a Look inside button. The box shows the statement's code, with blocks shortened to "…", and its picture. Tapping a tile says which character it is and which part it belongs to.
+
 ### Saving a picture
 
 The picture on screen is about 1,200 pixels wide whatever the page width, which is 10 to 30 pixels a cell and as few as 6 for a long file. That is too coarse to zoom into, so Save image draws the pattern again (`saveParts` in `pattern.js`).
@@ -167,7 +213,7 @@ The page is one HTML file and a handful of scripts that import each other. They 
 
 ## Not yet
 
-- Expressions are typed, not drawn. This is the next step.
+- In the editor, expressions are typed, not drawn. Look inside draws them when reading; placing them as tiles is the next step.
 - Private repositories cannot be read: there is no sign-in.
-- A pattern cannot be read back into code.
+- A file's pattern cannot be read back into code. The picture of one statement can be, in the tests; the page does not offer it yet.
 - The editor has no classes, try, break, continue or imports.

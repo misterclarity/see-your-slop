@@ -5,6 +5,7 @@ Reads Python, JavaScript and TypeScript as cross-stitch style patterns, and writ
 - **Read.** Paste code, or a link to a public GitHub repository. Each statement becomes a motif, each nested block a frame, each name a set of colours. Three drawing styles: Plain, Code detail and Chart look.
 - **From GitHub.** A repository link gives a gallery with the whole of each code file as a small pattern; sort it by size, filter it by name, and tap a file to draw it in full. A link to a folder or to a single file works too. The address of the page then leads back to the same view, so it can be shared.
 - **Long patterns.** A jump list goes straight to any function or class, tapping a motif shows the line it was drawn from, and the reading guide can be hidden so the picture takes the whole width.
+- **Look inside.** Tap a motif and choose Look inside to see its statement drawn with nothing left out: a tile for every character, a square for every whole number, and lines that show names, words, text and brackets. Tap a tile to see which character it is.
 - **Saving.** Save image first asks for a donation, with a link to https://ko-fi.com/misterclarity, and then offers the picture. The page cannot tell whether anyone donated, so saving works either way. The picture is drawn again for saving with larger cells than on screen, up to 40 pixels each, so it stays sharp when zoomed into. A long pattern is saved as several images.
 - **Write.** Build a program by adding motifs and typing names and values. The page writes the Python or JavaScript and draws the pattern as you go.
 
@@ -30,6 +31,7 @@ npm test
 - `test/emit.test.mjs` checks how typed values are written in each language, then writes two programs as Python and as JavaScript, runs both and compares what they print.
 - `test/github.test.mjs` checks what a pasted link means, which files of a repository are shown, what is said when GitHub refuses, and that the language of a file is found. GitHub is not called.
 - `test/pattern.test.mjs` draws every sample in every style and compares each picture with its stored fingerprint in `test/golden.json`. It also checks that each motif can be traced back to its line, the PNG writer, and the letter and number seeds.
+- `test/inside.test.mjs` takes apart the statement behind every motif of every sample and of three long files, checks that no character is left out, draws each one and reads the picture back into the same characters.
 - `test/stamp.test.mjs` checks the copy that is served: every address of one of the page's own scripts carries the build's id, and the stamped scripts still load each other.
 
 After changing how something is drawn on purpose, accept the new pictures:
@@ -66,6 +68,7 @@ node tools/icons.mjs
 | `site/read.js` | Picks the language a piece of code is read as |
 | `site/github.js` | Understands GitHub links, lists a repository's code files, fetches a file |
 | `site/thumb.js` | Shrinks a whole pattern to fit a gallery card |
+| `site/inside.js` | Looking inside a motif: takes a statement apart and draws it character by character |
 | `site/icon.png`, `site/social.png` | The site icon and the share preview, made by `tools/icons.mjs` |
 | `site/expr.js` | Reads a typed value and writes it as Python or JavaScript |
 | `site/emit.js` | Writes an editor program as code |
@@ -80,12 +83,12 @@ node tools/icons.mjs
 
 ## Where it stands
 
-The picture is one-way. It keeps the structure of the code, the names of functions and classes (Chart look) and numbers given to a name. It does not keep expressions, so a pattern cannot be turned back into its code.
+The pattern of a whole file is one-way. It keeps the structure of the code, the names of functions and classes (Chart look) and numbers given to a name, and it does not keep expressions. Looking inside a motif is the other kind of picture: it keeps every character of one statement, and the tests read each such picture back into its characters.
 
 Writing code is planned in three steps:
 
 1. A motif editor. Built: steps are placed as motifs, values are typed.
-2. Motifs for expressions, so values are drawn instead of typed.
+2. Motifs for expressions, so values are drawn instead of typed. Begun on the reading side: Look inside draws a statement in full. The editor still takes typed values.
 3. Reading a picture back into code.
 
 ## Where it runs
