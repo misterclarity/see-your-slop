@@ -92,6 +92,20 @@ with sync_playwright() as pw:
     settle()
     check(state()["tapped"] is None and state()["marks"] == 0, "read: the mark goes when the code changes")
 
+    # ---- back to top: hidden at the top, shown far down, and it returns to the top
+    def top_button(view):
+        page.evaluate("() => scrollTo(0, 0)")
+        page.wait_for_function("() => document.getElementById('to-top').hidden", timeout=5000)
+        page.evaluate("() => scrollTo(0, document.documentElement.scrollHeight)")
+        page.wait_for_function("() => !document.getElementById('to-top').hidden", timeout=5000)
+        spot = page.locator("#to-top").bounding_box()
+        check(spot["x"] + spot["width"] <= 390 and spot["y"] + spot["height"] <= 844, f"top ({view}): the button sits inside the screen", spot)
+        page.click("#to-top")
+        page.wait_for_function("() => scrollY === 0 && document.getElementById('to-top').hidden", timeout=8000)
+        check(page.evaluate("() => document.activeElement.id") == "page-top", f"top ({view}): the keyboard is moved to the top too")
+
+    top_button("reading")
+
     # ---- outside Claude: the picture downloads, and the hint about sending Claude a link is not shown
     check(page.is_visible("#save"), "save: the button shows outside Claude")
     with page.expect_download(timeout=15000) as got:
@@ -112,6 +126,8 @@ with sync_playwright() as pw:
     check(s["overflow"] == 0, "write: nothing is wider than the screen", s["overflow"])
     page.evaluate("() => document.getElementById('h-write').scrollIntoView()")
     page.screenshot(path=str(OUT / "editor-outline.png"))
+    top_button("writing")
+    page.evaluate("() => document.getElementById('h-write').scrollIntoView()")
 
     # ---- edit a value, break it, undo
     page.click("#editor li.step[data-id='n4'] > .step-head")
