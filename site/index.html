@@ -573,6 +573,7 @@ const show = (text) => { code.value = text; code.dispatchEvent(new Event("input"
 // Files Claude fetched from links you sent. They are stored with the page, listed in sources.json.
 fetch("./sources.json").then((r) => (r.ok ? r.json() : [])).then((list) => {
   const row = $("linked"), hint = $("linked-hint");
+  hint.hidden = !window.claude;            // sending Claude a link only means something inside Claude
   for (const item of Array.isArray(list) ? list : []) {
     const b = document.createElement("button");
     b.type = "button"; b.textContent = item.label; b.title = `${item.repo} · ${item.file}`;
@@ -585,7 +586,7 @@ fetch("./sources.json").then((r) => (r.ok ? r.json() : [])).then((list) => {
           if (!r.ok) throw new Error(r.status);
           loaded.set(b, (await r.text()).replace(/\r\n?/g, "\n"));
         } catch {
-          note.className = "warn"; note.textContent = `${item.label} could not be opened. Ask Claude to load the link again.`;
+          note.className = "warn"; note.textContent = `${item.label} could not be opened.${window.claude ? " Ask Claude to load the link again." : ""}`;
           return;
         } finally { b.disabled = false; }
       }
@@ -646,19 +647,33 @@ function start(saved) {
 if (window.claude?.hot?.ready) { window.claude.hot.ready(start); setTimeout(() => start({}), 1500); }
 else start(window.claude?.hot?.data ?? {});
 
-// ---- saving (only where the host offers it) -------------------------------
-window.claude?.use?.("downloads").then((downloads) => {
-  if (!downloads) return;
+// ---- saving ---------------------------------------------------------------
+// Inside Claude a page may not start a download, so the host's own saving is
+// used where it is offered. Anywhere else the browser downloads the picture.
+const wholePicture = () => pngOf(renderIndexed(current.pattern, current.cell));
+if (window.claude?.use) {
+  window.claude.use("downloads").then((downloads) => {
+    if (!downloads) return;
+    saveBtn.hidden = false;
+    saveBtn.addEventListener("click", async () => {
+      if (!current) return;
+      try { await downloads.save({ filename: "code-pattern.png", data: await wholePicture() }); }
+      catch (e) {
+        if (e && e.code === "declined") return;
+        note.className = "warn"; note.textContent = "The image could not be saved from here. Press and hold the picture to keep it instead.";
+      }
+    });
+  });
+} else {
   saveBtn.hidden = false;
   saveBtn.addEventListener("click", async () => {
     if (!current) return;
-    try { await downloads.save({ filename: "code-pattern.png", data: await pngOf(renderIndexed(current.pattern, current.cell)) }); }
-    catch (e) {
-      if (e && e.code === "declined") return;
-      note.className = "warn"; note.textContent = "The image could not be saved from here. Press and hold the picture to keep it instead.";
-    }
+    const url = URL.createObjectURL(await wholePicture()), link = document.createElement("a");
+    link.href = url; link.download = "code-pattern.png";
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
   });
-});
+}
 </script>
 </body>
 </html>

@@ -71,6 +71,9 @@ Writing code is planned in three steps:
 2. Motifs for expressions, so values are drawn instead of typed.
 3. Reading a picture back into code.
 
-## Publishing
+## Where it runs
 
-The page is published as a Claude artifact from the files in `site/`. Keep this repository and the published page in step: change files here, run the tests, then publish `site/` as it is.
+- **GitHub Pages:** https://misterclarity.github.io/see-your-slop/. On every push to `main`, `.github/workflows/pages.yml` runs the tests and, if they pass, deploys `site/`. Pages has to be switched on once for the repository: Settings, Pages, Source, GitHub Actions.
+- **Claude:** the same files are also published as a Claude artifact. There the page saves pictures through Claude, because a page inside Claude may not start a download itself.
+
+The page needs no backend. Keep the two copies in step: change files here, run the tests, push, then publish `site/` to Claude as it is.
