@@ -147,6 +147,14 @@ The pattern is always drawn from the Python that the program writes, through the
 
 The program is kept as a draft in the browser's local storage. Across a reload for a new version of the page, the host keeps the code box, the choices and the program.
 
+## Loading
+
+The page is one HTML file and a handful of scripts that import each other. They have to be from the same version: the page names what it wants from each script, and a script from an older version may not have it. Then nothing in the page's script runs.
+
+- **Served copy.** GitHub Pages lets a browser keep a file for ten minutes, so right after an update a browser could hold the new page and an older script. `tools/stamp.mjs` makes the copy that is deployed: in it every address of one of the page's own scripts ends in `?v=` and an id made from the content of all the files. A new page therefore asks for addresses the browser has never kept. The id is also on the page's `html` tag as `data-build`. Scripts from other sites (the parsers) have their version in the address already.
+- **If the script does not start.** A short script that does not depend on anything checks, once the document has been read, whether the page's script reached its last line. If not, the page shows one message with a Reload button and hides everything that would not work. A module script has always run by that moment, so the check does not depend on a timer.
+- **Before the script runs.** The reading guide's motifs are drawn by the script. Until then each is held at its small size; an undrawn canvas would otherwise be 300 by 150 pixels and push the guide over the pattern.
+
 ## Not yet
 
 - Expressions are typed, not drawn. This is the next step.

@@ -48,6 +48,11 @@ h2{font-size:1.25rem}
 #strip{display:block;width:100%;height:auto;border:2px solid var(--ink);background:#f8f6f1}
 .mode{background:var(--paper);justify-self:start;padding:4px 8px 4px 0}
 .mode .seg label{font-size:1rem;padding:12px 14px}
+/* The script did not start: one plain message, and nothing that would not work. */
+#load-failed{display:grid;gap:12px;justify-items:start;border-left:10px solid var(--orange)}
+#load-failed[hidden]{display:none}
+#load-failed p{margin:0;max-width:58ch}
+.load-failed main > :not(.masthead):not(#load-failed), .load-failed #strip, .load-failed .mode, .load-failed #dock{display:none}
 </style>
 <header class="masthead">
   <h1 id="page-top" tabindex="-1">See Your <span>Slop</span></h1>
@@ -61,6 +66,12 @@ h2{font-size:1.25rem}
     </div>
   </div>
 </header>
+
+<section class="sheet" id="load-failed" role="alert" aria-labelledby="h-failed" hidden>
+  <h2 id="h-failed">This page did not load completely</h2>
+  <p>One of its files did not arrive, or is left over from an older version of the page. Reloading usually fixes it. If it does not, try again in a few minutes.</p>
+  <button type="button" onclick="location.reload()">Reload the page</button>
+</section>
 
 <style>
 .input{display:grid;gap:14px}
@@ -262,6 +273,7 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 .legend ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px}
 .legend li{display:grid;grid-template-columns:46px 1fr;gap:8px;align-items:center;font-size:.9rem;line-height:1.25}
 .legend canvas{justify-self:center;image-rendering:pixelated;background:#f8f6f1;border:1px solid var(--rule)}
+.legend canvas:not([width]){width:36px;height:36px}   /* not drawn yet: a canvas with no size given is 300 by 150 */
 .legend li.big{grid-column:1/-1;grid-template-columns:82px 1fr}
 .legend small{display:block;color:var(--muted);font-size:.8rem}
 .legend h3{font:500 .8rem/1 var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:4px 0 0}
@@ -364,6 +376,16 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
   </div>
 </div>
 
+<script>
+// If the script below does not start (one of its files is missing, or is left over from an older version of
+// the page), say so plainly instead of leaving a page that does nothing. A module script has run by the time
+// DOMContentLoaded fires, and the last thing it does is set slopLoaded.
+document.addEventListener("DOMContentLoaded", function () {
+  if (window.slopLoaded) return;
+  document.documentElement.classList.add("load-failed");
+  document.getElementById("load-failed").hidden = false;
+});
+</script>
 <script type="module">
 import { buildPattern, boxAt, outline, colourway, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, glyphGrid, letterGrid, squareGrid, ALPHABET } from "./pattern.js";
 import { thumbnail } from "./thumb.js";
@@ -1004,6 +1026,11 @@ if (window.claude?.use) {
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   });
 }
+
+// Everything above ran: tell the check in the script before this one. Keep this the last statement.
+window.slopLoaded = true;
+document.documentElement.classList.remove("load-failed");
+$("load-failed").hidden = true;
 </script>
 </body>
 </html>
