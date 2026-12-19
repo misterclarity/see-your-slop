@@ -13,9 +13,10 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "nod
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-// An import of one of the page's own scripts: from "./x.js", import "./x.js", import("./x.js").
+// A request for one of the page's own scripts: from "./x.js", import "./x.js", import("./x.js"),
+// and addModule("./x.js") for a script that runs on the audio thread.
 // One that already carries a query is left alone, so stamping twice changes nothing.
-const OWN_SCRIPT = /(\bfrom\s*|\bimport\s*\(?\s*)(["'])(\.{1,2}\/[^"'?#\s]+\.js)\2/g;
+const OWN_SCRIPT = /(\bfrom\s*|\bimport\s*\(?\s*|\baddModule\(\s*)(["'])(\.{1,2}\/[^"'?#\s]+\.js)\2/g;
 
 export function filesIn(dir, under = "") {
   const found = [];
