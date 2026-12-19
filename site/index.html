@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>See Your Slop</title>
-<meta name="claude:search" content="A converter that turns Python, JavaScript or TypeScript source code into a cross-stitch style pattern on chart paper, and a motif editor that works the other way. Paste code and each statement becomes a motif, nested blocks become frames and names become colours; or build a program by adding motifs and typing names and values, and the page writes the Python or JavaScript. Tapping a motif shows its statement character by character. A code visualiser and block-style visual programming editor, also describable as code as embroidery chart.">
+<meta name="claude:search" content="A converter that turns Python, JavaScript or TypeScript source code into a cross-stitch style pattern on chart paper, and a motif editor that works the other way. Paste code and each statement becomes a motif, nested blocks become frames and names become colours; tapping a motif shows its statement character by character. Or build a program from motifs and the page writes the Python or JavaScript. It also draws a sound as tiles for its notes. A code visualiser and block-style visual programming editor, also describable as code as embroidery chart.">
 <meta name="description" content="Paste a GitHub link or some code and see it as a cross-stitch pattern. Each statement is a motif, each nested block a frame, each name a set of colours.">
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
@@ -63,6 +63,7 @@ h2{font-size:1.25rem}
     <div class="seg">
       <input type="radio" name="mode" id="mode-read" value="read" checked><label for="mode-read">Code to read</label>
       <input type="radio" name="mode" id="mode-write" value="write"><label for="mode-write">Motifs to write with</label>
+      <input type="radio" name="mode" id="mode-sound" value="sound"><label for="mode-sound">Sound to draw</label>
     </div>
   </div>
 </header>
@@ -243,6 +244,14 @@ dialog.box h2{outline:none}
 dialog.box hr{border:0;border-top:1px solid var(--rule);margin:2px 0;width:100%}
 dialog.box .row{gap:8px}
 dialog.box .end{justify-self:end}
+/* Sound to draw: the microphone or a sound file, and a strip of the newest tiles while listening. */
+#sound .row{gap:8px;align-items:center}
+#sound-file{font:inherit;max-width:100%}
+#sound-status{margin:10px 0 0;min-height:1.5em}
+#live{border:2px solid var(--ink);background:#f8f6f1;line-height:0;margin-top:10px}
+#live canvas{display:block;width:100%;height:auto}
+#mic-stop{background:#c6322b;color:#fff}
+.legend ul.notes{grid-template-columns:repeat(auto-fill,minmax(40px,1fr))}
 /* Look inside: one statement drawn character by character. */
 #inside-box{width:min(780px,calc(100vw - 24px))}
 #inside-code{margin:0;font:400 .9rem/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper);border:1px solid var(--rule);padding:8px 10px;max-height:9.5em;overflow:auto}
@@ -257,6 +266,20 @@ dialog.box .end{justify-self:end}
 #save-status{border-left:6px solid var(--orange);padding-left:10px}
 .mark{position:absolute;border:3px solid #1d4ed8;box-shadow:0 0 0 2px #fffdf8;pointer-events:none}
 </style>
+<section class="sheet input" id="sound" aria-labelledby="h-sound" hidden>
+  <h2 id="h-sound">Your sound</h2>
+  <p class="hint">Sing, speak, whistle or clap. Each eighth of a second becomes one tile: its shape is the note, its colour how loud it is. The sound is worked out in this page. It is not recorded, sent or kept.</p>
+  <div class="row">
+    <button type="button" id="mic-start">Start listening</button>
+    <button type="button" id="mic-stop" hidden>Stop</button>
+    <label class="label" for="sound-file" id="l-sound-file">Or a sound file</label>
+    <input type="file" id="sound-file" accept="audio/*">
+    <button type="button" id="sound-clear" hidden>Clear</button>
+  </div>
+  <p id="sound-status" role="status"></p>
+  <div id="live" hidden><canvas id="live-canvas" role="img" aria-label="The newest tiles of your sound"></canvas></div>
+</section>
+
 <div class="result">
   <section class="sheet output" aria-labelledby="h-pattern">
     <div class="head">
@@ -267,7 +290,7 @@ dialog.box .end{justify-self:end}
       </div>
     </div>
     <div class="options">
-      <div class="row" role="radiogroup" aria-labelledby="l-style">
+      <div class="row" id="opt-style" role="radiogroup" aria-labelledby="l-style">
         <span class="label" id="l-style">Style</span>
         <div class="seg">
           <input type="radio" name="style" id="style-plain" value="plain" checked><label for="style-plain">Plain</label>
@@ -289,7 +312,7 @@ dialog.box .end{justify-self:end}
     <p id="note" role="status">Loading the parsers.</p>
     <p class="hint" id="drawing" role="status" hidden></p>
     <div class="frame" id="pattern"></div>
-    <p class="hint">Read each panel left to right, then down. Tap a motif to see the line it was drawn from, and to look inside it. A long pattern is drawn in sections; on a phone, press and hold a section to keep it.</p>
+    <p class="hint" id="read-hint">Read each panel left to right, then down. Tap a motif to see the line it was drawn from, and to look inside it. A long pattern is drawn in sections; on a phone, press and hold a section to keep it.</p>
   </section>
 
 <style>
@@ -311,6 +334,31 @@ dialog.box .end{justify-self:end}
 </style>
   <aside class="sheet legend" id="legend" aria-labelledby="h-legend">
     <h2 id="h-legend">How to read it</h2>
+    <div id="legend-sound" hidden>
+      <h3>Tiles</h3>
+      <p>Each tile is an eighth of a second of sound. Read each frame left to right, then down. An empty place is silence.</p>
+      <ul>
+        <li><canvas data-sound="note"></canvas><span>Coloured tile<small>a note; its shape says which</small></span></li>
+        <li><canvas data-sound="held"></canvas><span>Line that runs on<small>the same note, held</small></span></li>
+        <li><canvas data-sound="rumble"></canvas><span>Two bars<small>a low rumble</small></span></li>
+        <li><canvas data-sound="noise"></canvas><span>Star<small>a noise, such as a clap or a breath</small></span></li>
+        <li><canvas data-sound="hiss"></canvas><span>Hash<small>a hiss</small></span></li>
+        <li><canvas data-sound="frame"></canvas><span>Black frame<small>one phrase; a pause of three quarters of a second ends it</small></span></li>
+      </ul>
+      <p>Sound with no note in it is a black sign over a dotted line.</p>
+      <h3>How loud</h3>
+      <ul>
+        <li><canvas data-sound="level0"></canvas><span>Green<small>quiet</small></span></li>
+        <li><canvas data-sound="level1"></canvas><span>Yellow<small>soft</small></span></li>
+        <li><canvas data-sound="level2"></canvas><span>Orange<small>strong</small></span></li>
+        <li><canvas data-sound="level3"></canvas><span>Red<small>loud</small></span></li>
+      </ul>
+      <p>Loudness is judged against the loudest sound so far, so it does not depend on the microphone.</p>
+      <h3>Which note</h3>
+      <p>Notes use the letter tiles of the patterns, lowest first. C2 has the tile of the letter a, and each semitone up takes the next tile, up to D7. A sound with several notes at once shows the strongest.</p>
+      <ul class="alphabet notes" id="notes"></ul>
+    </div>
+    <div id="legend-code">
     <h3>Motifs</h3>
     <ul>
       <li><canvas data-glyph="fn"></canvas><span>Star<small>a function starts</small></span></li>
@@ -369,6 +417,7 @@ dialog.box .end{justify-self:end}
     <h3>Names on the rails</h3>
     <p>Function and class names are spelled along the rails, one small motif a letter. Any other character is drawn as the underscore. A name too long for its rail ends in two dots.</p>
     <ul class="alphabet" id="alphabet"></ul>
+    </div>
   </aside>
 </div>
 
@@ -453,6 +502,7 @@ document.addEventListener("DOMContentLoaded", function () {
 import { buildPattern, boxAt, outline, saveParts, colourway, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, glyphGrid, letterGrid, squareGrid, ALPHABET } from "./pattern.js";
 import { thumbnail } from "./thumb.js";
 import { partsAt, drawInside, shortCode, plainNumber } from "./inside.js";
+import { SoundReader, drawSound, saySlice, noteName, noteLetter, SLICE, LOW_NOTE, HIGH_NOTE, MAX_SLICES } from "./sound.js";
 import { makeParsers, readCode, LANGUAGE_NAMES } from "./read.js";
 import { parseLink, listRepo, fetchFile, languageOf, LARGE } from "./github.js";
 import { SAMPLES } from "./samples.js";
@@ -505,10 +555,12 @@ const parsersReady = Promise.all([
 ]).then(([py, js]) => { parsers = makeParsers(py.parser, js.parser); })
   .catch(() => { note.className = "warn"; note.textContent = "The parsers could not be loaded, so no pattern can be drawn. Check the connection and reload."; });
 
-// ---- two ways in ----------------------------------------------------------
+// ---- three ways in --------------------------------------------------------
 // read: the code in the text box. write: a program built in the motif editor,
 // which is written out as code; the pattern is always drawn from its Python.
+// sound: what the microphone hears or a sound file holds, cut into slices (sound.js).
 let mode = "read";
+let slices = [];          // sound mode: one for every eighth of a second
 let written = null;       // write mode: { python, javascript }, each as writeProgram returns it
 let current = null, drawing = 0, urls = [], timer = 0;
 let tapped = null;        // { at }: the statement that is marked on the pattern
@@ -560,7 +612,7 @@ async function draw(pattern, text, jumps, tree) {
     const to = Math.min(pattern.h, from + rows);
     const blob = await pngOf(renderIndexed(pattern, cell, { from, to }));
     const el = new Image(), src = URL.createObjectURL(blob);
-    el.src = src; el.alt = from ? "" : mode === "write" ? "Pattern drawn from your program" : "Pattern drawn from the code above";
+    el.src = src; el.alt = from ? "" : mode === "sound" ? "Pattern drawn from your sound" : mode === "write" ? "Pattern drawn from your program" : "Pattern drawn from the code above";
     el.style.setProperty("--cells", pattern.w);
     el.dataset.from = from; el.dataset.rows = to - from;
     await el.decode().catch(() => {});                 // sized before it is shown, so marks land in the right place
@@ -581,6 +633,7 @@ async function draw(pattern, text, jumps, tree) {
 }
 
 function convert() {
+  if (mode === "sound") { convertSound(); return; }
   if (!parsers) return;
   const { text, choice } = source();
   if (!text.trim()) {
@@ -646,9 +699,10 @@ const MEANING = {
 };
 // The bar at the bottom of the screen: what was tapped, and its line. It is
 // shown for a tap on the pattern, which can be far from the top of the page.
-function showBar(glyph, words, canEdit) {
+function showBar(glyph, words, canEdit, what) {
   const m = MEANING[glyph];
-  $("tapped-what").textContent = m ? `${m[0]}: ${m[1]}` : "";
+  $("tapped-what").textContent = what || (m ? `${m[0]}: ${m[1]}` : "");
+  $("tapped-inside").hidden = mode === "sound";        // a tile of sound has nothing more inside it
   $("tapped-text").textContent = words.length > 140 ? words.slice(0, 139) + "…" : words;
   $("tapped-edit").hidden = !canEdit;
   $("tapped").hidden = false;
@@ -667,6 +721,15 @@ function stepSelected(id) { hideBar(); if (mode === "write") markStep(id); }
 
 // A motif or a panel was picked, by a tap or from the jump list: mark it and say what it is.
 function choose(hit) {
+  if (mode === "sound") {
+    const one = hit.glyph === "sound" && slices[hit.at];
+    const [what, more] = one ? saySlice(one)
+      : ["A phrase", `${hit.to - hit.from} tiles, ${((hit.to - hit.from) * SLICE).toFixed(1).replace(/\.0$/, "")} seconds. It starts ${(hit.from * SLICE).toFixed(1).replace(/\.0$/, "")} seconds in.`];
+    tapped = { at: hit.at };
+    showBar(hit.glyph, more, false, what);
+    placeMarks();
+    return true;
+  }
   const line = lineOf(current.starts, hit.at);
   if (mode === "write") {
     const id = written.python.ids[line], step = id && editor.find(id);
@@ -692,6 +755,160 @@ box.addEventListener("click", (e) => {
   if (!hit) { if (mode === "write") editor.select(null); else clearTapped(); return; }
   choose(hit);
 });
+
+// ---- sound to draw --------------------------------------------------------
+// The microphone, or a sound file, is cut into slices of an eighth of a second (SoundReader in sound.js)
+// and each slice is drawn as a tile (drawSound). Nothing of the sound leaves the page or is kept: the
+// samples are looked at and dropped, and only the slices stay, in memory, until the page is closed.
+const soundStatus = $("sound-status"), liveCanvas = $("live-canvas");
+let ear = null;           // while listening: { stream, context, node, reader }
+const seconds = (n) => `${(n * SLICE).toFixed(1).replace(/\.0$/, "")} ${n * SLICE === 1 ? "second" : "seconds"}`;
+function convertSound() {
+  clearTimeout(timer);
+  $("sound-clear").hidden = !slices.length || !!ear;
+  if (!slices.some((s) => s.kind !== "quiet")) {
+    drawing++; setStats([]); box.replaceChildren(); current = null; saveBtn.disabled = true; clearTapped(); fillJump([]); $("drawing").hidden = true;
+    note.className = ""; note.textContent = slices.length ? "Nothing but silence was heard, so there is nothing to draw." : window.claude ? "Choose a sound file above to see its pattern." : "Make a sound above to see its pattern.";
+    return;
+  }
+  const pattern = drawSound(slices, { width: +picked("width") }), s = pattern.stats;
+  clearTapped();
+  draw(pattern, "", [], null);
+  setStats([
+    [(s.slices * SLICE).toFixed(1).replace(/\.0$/, ""), s.slices * SLICE === 1 ? "second" : "seconds"],
+    [s.phrases, s.phrases === 1 ? "phrase" : "phrases"],
+    [s.notes, s.notes === 1 ? "tile with a note" : "tiles with a note"],
+    [s.notes ? (s.lowest === s.highest ? noteName(s.lowest) : `${noteName(s.lowest)} to ${noteName(s.highest)}`) : "none", s.lowest === s.highest ? "the only note" : "lowest and highest note"],
+  ]);
+  note.className = ""; note.textContent = `Drawn from your sound. ${pattern.w} by ${pattern.h} cells.`;
+}
+// While listening: the newest rows of the pattern, redrawn with every new slice.
+function paintLive() {
+  const p = drawSound(slices, { width: +picked("width") }), rows = Math.min(p.h, 30), from = p.h - rows;
+  paint(liveCanvas, { w: p.w, h: rows, cells: p.cells.subarray(from * p.w, p.h * p.w) }, Math.max(6, Math.round(960 / p.w)), { grid: true });
+}
+function heard(fresh) {
+  if (!ear || !fresh.length) return;
+  for (const s of fresh) slices.push(s);
+  paintLive();
+  const last = fresh[fresh.length - 1];
+  soundStatus.textContent = `Listening, ${seconds(slices.length)} so far. ${last.kind === "note" ? `Now: ${noteName(last.note)}.` : last.kind === "noise" ? "Now: a sound with no note in it." : "Now: silence."}`;
+  if (slices.length >= MAX_SLICES) stopListening("Two minutes is the most that is drawn, so listening has stopped.");
+}
+async function startListening() {
+  if (ear) return;
+  const Context = window.AudioContext || window.webkitAudioContext, media = navigator.mediaDevices;
+  if (!Context || !media || !media.getUserMedia) { soundStatus.textContent = "This browser cannot give a page the microphone. Choose a sound file instead."; return; }
+  // Made here, in the tap itself: some browsers only let sound start from a tap, and asking for the microphone takes time.
+  const context = new Context();
+  context.resume().catch(() => {});
+  $("mic-start").disabled = true;
+  let stream;
+  try {
+    // as the microphone hears it: no filter that would remove what is not speech, no levelling of loud and quiet
+    stream = await media.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  } catch (e) {
+    context.close().catch(() => {});
+    $("mic-start").disabled = false;
+    soundStatus.textContent = e && (e.name === "NotAllowedError" || e.name === "SecurityError") ? "The microphone was not allowed. Allow it for this page in the browser's settings, or choose a sound file instead."
+      : e && e.name === "NotFoundError" ? "No microphone was found. Choose a sound file instead." : "The microphone could not be opened. Choose a sound file instead.";
+    return;
+  }
+  $("mic-start").disabled = false;
+  if (mode !== "sound") { for (const track of stream.getTracks()) track.stop(); context.close().catch(() => {}); return; }      // left while the browser was asking
+  const source = context.createMediaStreamSource(stream), reader = new SoundReader(context.sampleRate), mute = context.createGain();
+  mute.gain.value = 0;                                  // the page listens; it plays nothing back
+  const take = (samples) => { if (ear && ear.reader === reader) heard(reader.push(samples)); };
+  let node;
+  try {
+    await context.audioWorklet.addModule("./listen.js");
+    node = new AudioWorkletNode(context, "listen", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+    node.port.onmessage = (e) => take(e.data);
+  } catch {                                             // an older browser: the same samples, taken on the page's own thread
+    node = context.createScriptProcessor(2048, 1, 1);
+    node.onaudioprocess = (e) => take(new Float32Array(e.inputBuffer.getChannelData(0)));
+  }
+  slices = []; clearTapped();
+  ear = { stream, context, node, reader };
+  source.connect(node); node.connect(mute); mute.connect(context.destination);
+  $("mic-start").hidden = true; $("mic-stop").hidden = false; $("sound-clear").hidden = true; $("live").hidden = false;
+  soundStatus.textContent = "Listening. Make a sound.";
+  paintLive();
+  $("mic-stop").focus();
+}
+function stopListening(why) {
+  if (!ear) return;
+  const { stream, context, node, reader } = ear;
+  ear = null;
+  for (const track of stream.getTracks()) track.stop();
+  try { node.disconnect(); if (node.port) node.port.onmessage = null; else node.onaudioprocess = null; } catch { /* already gone */ }
+  context.close().catch(() => {});
+  for (const s of reader.finish()) slices.push(s);
+  $("mic-start").hidden = false; $("mic-stop").hidden = true; $("live").hidden = true;
+  soundStatus.textContent = typeof why === "string" ? why : slices.length ? `Heard ${seconds(slices.length)}.` : "";
+  if (mode === "sound") { convert(); $("mic-start").focus(); }
+}
+$("mic-start").addEventListener("click", startListening);
+$("mic-stop").addEventListener("click", stopListening);
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopListening("Listening stopped when the page was put away."); });
+$("sound-clear").addEventListener("click", () => { slices = []; soundStatus.textContent = ""; convert(); });
+$("sound-file").addEventListener("change", async (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  stopListening();
+  const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  try {
+    if (!Offline) throw new Error("no decoder");
+    if (file.size > 60e6) { soundStatus.textContent = "That file is too large to open here. Choose one under 60 megabytes."; return; }
+    soundStatus.textContent = `Reading ${file.name}.`;
+    const data = await file.arrayBuffer();
+    const audio = await new Promise((ok, no) => { const p = new Offline(1, 1, 44100).decodeAudioData(data, ok, no); if (p && p.catch) p.catch(no); });
+    const most = Math.ceil(audio.sampleRate * MAX_SLICES * SLICE), n = Math.min(audio.length, most), mono = new Float32Array(n);
+    for (let c = 0; c < audio.numberOfChannels; c++) { const from = audio.getChannelData(c); for (let i = 0; i < n; i++) mono[i] += from[i] / audio.numberOfChannels; }
+    const reader = new SoundReader(audio.sampleRate), got = [], piece = audio.sampleRate * 2;
+    for (let at = 0; at < n; at += piece) {             // two seconds at a time, so the page stays awake
+      got.push(...reader.push(mono.subarray(at, at + piece)));
+      soundStatus.textContent = `Reading ${file.name}: ${Math.round(Math.min(n, at + piece) / n * 100)}%.`;
+      await new Promise((go) => setTimeout(go));
+    }
+    got.push(...reader.finish());
+    slices = got.slice(0, MAX_SLICES);
+    soundStatus.textContent = `Read ${seconds(slices.length)} from ${file.name}.` + (audio.length > most ? " Only the first two minutes are drawn." : "");
+    convert();
+  } catch {
+    soundStatus.textContent = "That file could not be read as sound. Try a WAV, MP3 or M4A file.";
+  }
+  e.target.value = "";
+});
+if (window.claude) {                                    // inside Claude a page is not given the microphone
+  $("mic-start").hidden = true;
+  $("l-sound-file").textContent = "A sound file";
+  soundStatus.textContent = "Inside Claude a page cannot use the microphone. Choose or record a sound file here, or open the public site to sing into it.";
+}
+// The reading guide for sound: its swatches are drawn with the same code as the pattern.
+{
+  const crop = (list, tiles) => {                       // the tiles and their lines, without the frame
+    const p = drawSound(list, { width: 8 + tiles * 6 }), w = tiles * 6 - 1, cells = new Uint8Array(w * 7);
+    for (let r = 0; r < 7; r++) cells.set(p.cells.subarray((4 + r) * p.w + 4, (4 + r) * p.w + 4 + w), r * w);
+    return { w, h: 7, cells };
+  };
+  const one = (extra) => ({ kind: "note", note: 57, hz: 220, level: 3, index: 0, ...extra });
+  const SWATCHES = {
+    note: () => crop([one()], 1), held: () => crop([one(), one({ index: 1 })], 2),
+    rumble: () => crop([one({ kind: "noise", sign: 0 })], 1), noise: () => crop([one({ kind: "noise", sign: 1 })], 1), hiss: () => crop([one({ kind: "noise", sign: 2 })], 1),
+    frame: () => { const p = drawSound([one()], { width: 16 }); return { w: 16, h: 9, cells: p.cells.subarray(0, 16 * 9) }; },
+    level0: () => crop([one({ level: 0 })], 1), level1: () => crop([one({ level: 1 })], 1), level2: () => crop([one({ level: 2 })], 1), level3: () => crop([one({ level: 3 })], 1),
+  };
+  for (const c of document.querySelectorAll("canvas[data-sound]")) paint(c, SWATCHES[c.dataset.sound](), 4, { grid: false });
+  for (let midi = LOW_NOTE; midi <= HIGH_NOTE; midi++) {           // the 63 notes, each with its name under its tile
+    const li = document.createElement("li"), c = document.createElement("canvas"), label = document.createElement("span");
+    c.setAttribute("aria-hidden", "true");
+    paint(c, letterGrid(noteLetter(midi)), 4, { grid: false });
+    label.textContent = noteName(midi);
+    li.append(c, label);
+    $("notes").append(li);
+  }
+}
 
 // ---- looking inside a motif -----------------------------------------------
 // The statement behind the tapped motif, drawn so that nothing is left out: a tile for every character,
@@ -869,15 +1086,25 @@ $("copy").addEventListener("click", async () => {
 });
 
 function setMode(next) {
-  mode = next === "write" ? "write" : "read";
+  if (mode === "sound" && next !== "sound") stopListening();
+  mode = next === "write" || next === "sound" ? next : "read";
   pick("mode", mode);
   $("read").hidden = mode !== "read";
   $("write").hidden = mode !== "write";
+  $("sound").hidden = mode !== "sound";
+  $("opt-style").hidden = mode === "sound";            // a sound has one look
+  $("legend-sound").hidden = mode !== "sound";
+  $("legend-code").hidden = mode === "sound";
+  $("stats").setAttribute("aria-label", mode === "sound" ? "Counts for this sound" : "Counts for this code");
+  $("read-hint").textContent = mode === "sound"
+    ? "Read each frame left to right, then down. Tap a tile to see its note. A long pattern is drawn in sections; on a phone, press and hold a section to keep it."
+    : READ_HINT;
   clearTapped();
   saveDraft();
   convert();
 }
-const modeInHash = () => (location.hash === "#write" ? "write" : location.hash === "#read" ? "read" : null);
+const READ_HINT = $("read-hint").textContent;
+const modeInHash = () => (["#read", "#write", "#sound"].includes(location.hash) ? location.hash.slice(1) : null);
 addEventListener("hashchange", () => { const m = modeInHash(); if (m && m !== mode) setMode(m); });
 
 // ---- read mode ------------------------------------------------------------
@@ -1171,7 +1398,8 @@ function openSave() {
       b.disabled = true; b.textContent = "Preparing…"; saveStatus.textContent = "";
       try {
         const blob = await pngOf(renderIndexed(pattern, plan.cell, { from, to, close: true }));
-        await saveFile(blob, n === 1 ? "code-pattern.png" : `code-pattern-part-${i + 1}-of-${n}.png`);
+        const stem = mode === "sound" ? "sound-pattern" : "code-pattern";
+        await saveFile(blob, n === 1 ? `${stem}.png` : `${stem}-part-${i + 1}-of-${n}.png`);
         b.textContent = n === 1 ? label : `${label}: saved`;
         if (n === 1) shutSave();
       } catch (e) {

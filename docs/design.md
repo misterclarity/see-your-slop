@@ -139,6 +139,49 @@ Below that comes one line for every bracket the tile sits inside, so brackets in
 
 **In the page.** The bar that appears when a motif is tapped has a Look inside button. The box shows the statement's code, with blocks shortened to "…", and its picture. Tapping a tile says which character it is and which part it belongs to.
 
+### Sound to draw
+
+Sound is the third way in, beside code and motifs. It is drawn with what the patterns already have: the letter tiles, the four inks, the signs, lines under tiles and frames (`sound.js`).
+
+**The mapping**
+
+| In the sound | In the picture |
+| --- | --- |
+| an eighth of a second | one tile, 5 by 5 cells; tiles run left to right and wrap |
+| the note | the shape of the tile. The 63 letter tiles stand for 63 notes: C2 (65 Hz) has the tile of `a`, and each semitone up takes the next tile through a to z, A to Z, 0 to 9 and `_`, which is D7 (2,349 Hz). Notes outside that range take the nearest tile |
+| how loud | the colour of the tile: green, yellow, orange, red for quiet, soft, strong, loud |
+| the same note held | the solid black line under the tiles runs on; it breaks where the note changes |
+| sound with no note in it | a black sign over a dotted line in the colour of its loudness: two bars for a low rumble, a star for a noise such as a clap or a breath, a hash for a hiss |
+| silence | an empty place, so tiles keep time |
+| a pause of three quarters of a second | the frame ends; each black frame is one phrase |
+
+**Reading the sound** (`SoundReader`). The samples are looked at in windows of about 46 thousandths of a second, each a quarter of a window after the last.
+
+- **Loudness** is the root of the mean square of the window, in decibels.
+- **The note** is found with the YIN method (de Cheveigné and Kawahara, 2002): the shortest shift at which the window matches itself is one period of the note. The search runs on every second sample, between 62 and 2,500 Hz. A window that matches itself poorly at every shift has no note.
+- **Noise** is sorted by how often the window crosses zero, a rough measure of where the noise lies.
+
+A sound that starts or stops inside a window fills only part of it. The note is then looked for in the part that sounds. If that part is too short to tell, and runs to the window's edge, the window is left out of the count: the window beside it holds more of the same sound.
+
+The windows of an eighth of a second are put together into one slice.
+
+- **Sound or silence.** Sound is what rises 10 decibels above the level of the room. That level is tracked as the quietest stretch heard and creeps up slowly, 4 decibels in ten seconds.
+- **Which slices get a tile.** A slice gets a tile when sound fills at least half of it, measured in steps of 4 thousandths of a second. A sound of four eighths of a second therefore has four tiles wherever it falls, not four or five. A shorter sound, such as a clap, still gets one tile: in the slice that holds it, or in the second one if it lies across two.
+- **Note or noise.** The slice is a note if at least half of its windows that can tell have one, and takes the middle one of their pitches. Otherwise it is noise.
+- **Loudness** is judged against the loudest slice so far, so it does not depend on how sensitive the microphone is: within 6 decibels of it is loud, within 12 strong, within 20 soft.
+
+These rules were fixed by trying made-up notes starting at every thousandth of a second: the start and end of a note are never drawn as noise, and a clap of 25 thousandths of a second is never lost.
+
+The same reader takes the microphone's samples as they arrive and a whole sound file. It gives the same slices whatever the size of the pieces the samples come in.
+
+**In the page.** Start listening asks for the microphone, with the browser's speech filters turned off so that any sound is heard as it is. A small script on the audio thread (`listen.js`) hands the samples to the page; a browser without that takes them on the page's own thread. While listening, a strip shows the newest rows. Stop draws the whole pattern in the usual sheet, where the page width, Save image and tapping work as for code: tapping a tile names its note. Two minutes is the most that is drawn. A sound file is decoded by the browser and read the same way.
+
+**What stays private.** Samples are looked at and dropped. Nothing is recorded or sent, and the slices stay in memory only until the page is closed or another sound replaces them. Listening stops when the page is put in the background or another way in is chosen.
+
+**Inside Claude** a page is not given the microphone, so the Start button is not shown and the page says so. A sound file works there.
+
+**Limits.** One note at a time: of several sounding together, the strongest is shown. Speech moves between notes quickly, so its tiles change more than a sung line's. A change shorter than an eighth of a second is not shown on its own.
+
 ### Saving a picture
 
 The picture on screen is about 1,200 pixels wide whatever the page width, which is 10 to 30 pixels a cell and as few as 6 for a long file. That is too coarse to zoom into, so Save image draws the pattern again (`saveParts` in `pattern.js`).

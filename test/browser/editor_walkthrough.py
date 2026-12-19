@@ -3,7 +3,8 @@
 Reads code and taps motifs, builds and edits a program in the motif editor, and
 follows GitHub links. GitHub is not called: its answers are made up here.
 Then loads the copy that is served (tools/stamp.mjs), and that copy with one
-script swapped for an older one or missing.
+script swapped for an older one or missing. Last, Sound to draw: a second
+browser whose microphone is a stand-in that plays a made-up tune.
 Needs Python with playwright, Node, and Chrome or Chromium. Run from the repository root:
 
     python3 test/browser/editor_walkthrough.py
@@ -15,7 +16,10 @@ import functools
 import http.server
 import json
 import os
+import math
 import pathlib
+import random
+import re
 import shutil
 import struct
 import subprocess
@@ -23,6 +27,7 @@ import sys
 import tempfile
 import threading
 import time
+import wave
 
 from playwright.sync_api import sync_playwright
 
@@ -58,6 +63,26 @@ STATE = """() => ({
   marks: document.querySelectorAll('#pattern .mark').length,
   open: document.querySelector('#editor li.step.sel')?.dataset.id || null,
   overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth })"""
+
+def write_tune(path):
+    """A made-up tune as a WAV file: notes loud and soft, pauses, a hiss, then silence."""
+    rate = 48000
+    def tone(midi, secs, amp):
+        hz = 440 * 2 ** ((midi - 69) / 12)
+        return [amp * (math.sin(2 * math.pi * hz * i / rate) + 0.5 * math.sin(4 * math.pi * hz * i / rate) + 0.3 * math.sin(6 * math.pi * hz * i / rate)) / 1.8 for i in range(int(secs * rate))]
+    def quiet(secs):
+        return [0.0] * int(secs * rate)
+    def hiss(secs):
+        rnd, out, prev = random.Random(3), [], 0.0
+        for _ in range(int(secs * rate)):
+            x = rnd.uniform(-1, 1); out.append(0.1 * (x - prev)); prev = x
+        return out
+    samples = quiet(0.5) + tone(57, 0.5, 0.3) + tone(60, 0.25, 0.3) + tone(64, 0.25, 0.3) + tone(69, 0.75, 0.3) + quiet(0.25) + tone(67, 0.5, 0.12) + tone(64, 0.5, 0.05)
+    samples += quiet(1.0) + hiss(0.25) + quiet(0.125) + hiss(0.125) + tone(57, 0.75, 0.3) + quiet(3.0)
+    with wave.open(str(path), "wb") as out:
+        out.setnchannels(1); out.setsampwidth(2); out.setframerate(rate)
+        out.writeframes(b"".join(struct.pack("<h", int(max(-1.0, min(1.0, v)) * 32767)) for v in samples))
+
 
 def look_inside(page):
     """Wait for the Look inside box and its picture, and say what it shows."""
@@ -152,6 +177,10 @@ with sync_playwright() as pw:
     said = tap_first_tile(page, 54)
     check(said != inside["hint"] and inside["code"].strip()[0] in said and page.locator("#inside-picture .mark").count() == 1, "inside: tapping a tile says which character it is, and marks it", said)
     page.keyboard.press("Escape")
+    try:        # the picture is cleared when the box reports that it has closed, a moment after the key
+        page.wait_for_function("() => !document.getElementById('inside-box').open && !document.querySelector('#inside-picture img')", timeout=3000)
+    except Exception:
+        pass
     check(not page.is_visible("#inside-box") and page.locator("#inside-picture img").count() == 0, "inside: Escape closes the box")
     check(state()["tapped"] == line, "inside: the bar is still there after the box closes")
     page.evaluate("() => scrollTo(0, 0)")
@@ -577,6 +606,78 @@ with sync_playwright() as pw:
 
     check(not errors, "the page logged no errors", errors)
     browser.close()
+
+    # ---- sound to draw: a stand-in microphone that plays a made-up tune once, then the same tune as a file
+    tune = pathlib.Path(tempfile.mkdtemp(prefix="tune-")) / "tune.wav"
+    write_tune(tune)
+    listener = pw.chromium.launch(**({"executable_path": chrome} if chrome else {}), args=["--no-sandbox", "--use-fake-ui-for-media-stream",
+        "--use-fake-device-for-media-stream", f"--use-file-for-fake-audio-capture={tune}%noloop"])
+    sound_errors = []
+    ear = listener.new_context(viewport={"width": 390, "height": 844}, permissions=["microphone"]).new_page()
+    ear.on("pageerror", lambda e: sound_errors.append("uncaught: " + str(e)[:300]))
+    ear.on("console", lambda m: m.type == "error" and sound_errors.append("console: " + m.text[:300]))
+    ear.goto(URL + "#sound")
+    ear.wait_for_selector("#sound:not([hidden])", timeout=15000)
+    shown = ear.evaluate("""() => ({ mode: document.querySelector('input[name=mode]:checked').value, read: document.getElementById('read').hidden, style: document.getElementById('opt-style').hidden,
+      guide: !document.getElementById('legend-sound').hidden && document.getElementById('legend-code').hidden, notes: document.querySelectorAll('#notes li').length,
+      note: document.getElementById('note').textContent, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth })""")
+    check(shown == {"mode": "sound", "read": True, "style": True, "guide": True, "notes": 63, "note": "Make a sound above to see its pattern.", "overflow": 0}, "sound: the page opens on Sound to draw, with its own reading guide", shown)
+    ear.click("#mic-start")
+    ear.wait_for_selector("#mic-stop:not([hidden])", timeout=15000)
+    ear.wait_for_function("() => /Listening, \\d/.test(document.getElementById('sound-status').textContent)", timeout=15000)
+    check(ear.is_visible("#live-canvas") and not ear.is_visible("#mic-start"), "sound: while listening, the newest tiles show and Stop takes the place of Start")
+    ear.wait_for_function("() => { const m = /Listening, ([\\d.]+) seconds/.exec(document.getElementById('sound-status').textContent); return m && +m[1] >= 7.5; }", timeout=30000)
+    ear.click("#mic-stop")
+    ear.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0 && document.getElementById('drawing').hidden", timeout=20000)
+    heard = ear.evaluate("() => ({ status: document.getElementById('sound-status').textContent, stats: [...document.querySelectorAll('#stats li')].map((li) => li.textContent), live: document.getElementById('live').hidden, start: !document.getElementById('mic-start').hidden })")
+    check(heard["status"].startswith("Heard ") and heard["live"] and heard["start"], "sound: Stop ends the listening and draws the pattern", heard)
+    # where the tune falls on the eighths of a second depends on when the microphone opens, so the count may differ by a tile or two
+    tiles = int(re.match(r"\d+", heard["stats"][2]).group()) if len(heard["stats"]) == 4 else 0
+    check(heard["stats"][1] == "2phrases" and 26 <= tiles <= 31 and heard["stats"][3] == "A3 to A4lowest and highest note", "sound: the tune from the microphone is read as its notes", heard["stats"])
+    # tap the first tile: the first note of the tune
+    ear.evaluate("() => document.getElementById('pattern').scrollIntoView({ block: 'center' })")
+    img = ear.locator("#pattern img").first.bounding_box(); cell = img["width"] / 40
+    ear.mouse.click(img["x"] + cell * 6.5, img["y"] + cell * 6.5)
+    bar = ear.evaluate("() => ({ what: document.getElementById('tapped-what').textContent, text: document.getElementById('tapped-text').textContent, inside: !document.getElementById('tapped-inside').hidden, marks: document.querySelectorAll('#pattern .mark').length })")
+    check(bar["what"] == "The note A3" and "220 Hz" in bar["text"] and "letter v" in bar["text"] and not bar["inside"] and bar["marks"] == 1, "sound: tapping a tile names its note", bar)
+    ear.click("#tapped-close")
+    ear.click("#save")
+    ear.wait_for_selector("#save-box[open]", timeout=5000)
+    with ear.expect_download(timeout=20000) as got:
+        ear.click("#save-parts button")
+    check(got.value.suggested_filename == "sound-pattern.png", "sound: the picture is saved under its own name", got.value.suggested_filename)
+    # leaving for another way in stops the microphone
+    ear.click("#mic-start")
+    ear.wait_for_selector("#mic-stop:not([hidden])", timeout=15000)
+    ear.click("label[for='mode-read']")
+    ear.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0 && !document.getElementById('legend-code').hidden", timeout=20000)
+    ear.click("label[for='mode-sound']")
+    check(ear.is_visible("#mic-start") and not ear.is_visible("#mic-stop") and not ear.is_visible("#live"), "sound: switching to code stops the listening")
+    # the same tune as a file gives the same notes, every time
+    ear.set_input_files("#sound-file", str(tune))
+    ear.wait_for_function("() => document.getElementById('sound-status').textContent.startsWith('Read ')", timeout=30000)
+    ear.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0 && document.getElementById('drawing').hidden", timeout=20000)
+    filed = ear.evaluate("() => ({ status: document.getElementById('sound-status').textContent, stats: [...document.querySelectorAll('#stats li')].map((li) => li.textContent), clear: !document.getElementById('sound-clear').hidden })")
+    check(filed["status"] == "Read 8.8 seconds from tune.wav." and filed["stats"] == ["8.8seconds", "2phrases", "28tiles with a note", "A3 to A4lowest and highest note"] and filed["clear"], "sound: a sound file is read into the same notes", filed)
+    ear.click("#sound-clear")
+    check(ear.inner_text("#note") == "Make a sound above to see its pattern." and ear.locator("#pattern img").count() == 0, "sound: Clear empties the pattern")
+    ear.set_input_files("#sound-file", {"name": "notes.txt", "mimeType": "text/plain", "buffer": b"not a sound"})
+    ear.wait_for_function("() => document.getElementById('sound-status').textContent.includes('could not be read as sound')", timeout=15000)
+    ear.context.close()
+
+    # inside Claude a page is not given the microphone: no Start button, and a sound file still works
+    hosted = listener.new_context(viewport={"width": 390, "height": 844}).new_page()
+    hosted.add_init_script("window.claude = { use: async () => null };")
+    hosted.on("pageerror", lambda e: sound_errors.append("uncaught: " + str(e)[:300]))
+    hosted.goto(URL + "#sound")
+    hosted.wait_for_selector("#sound:not([hidden])", timeout=15000)
+    check(not hosted.is_visible("#mic-start") and "cannot use the microphone" in hosted.inner_text("#sound-status"), "inside Claude: no microphone button, and the page says why", hosted.inner_text("#sound-status"))
+    hosted.set_input_files("#sound-file", str(tune))
+    hosted.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0 && document.getElementById('sound-status').textContent.startsWith('Read ')", timeout=30000)
+    check(hosted.locator("#stats li").nth(2).inner_text().replace("\n", "") == "28tiles with a note", "inside Claude: a sound file is drawn", hosted.inner_text("#stats"))
+    check(not sound_errors, "sound: the page logged no errors", sound_errors)
+    listener.close()
+    shutil.rmtree(tune.parent, ignore_errors=True)
 
 server.shutdown()
 print(f"browser: {len(fails)} FAILED" if fails else "browser: all passed")
