@@ -291,6 +291,56 @@ export function medallion(s, level) {
 // A bead stands for each further eighth of a second of the same sound. Its size is the loudness of that moment.
 const BEADS = [["...", ".#.", "..."], [".#.", "###", ".#."], ["###", "#.#", "###"], ["###", "###", "###"]];
 
+// ------------------------------------------------------------- the beat
+/**
+ * A steady beat in the slices, or null: { period, bpm, steady, beats }.
+ *   period  slices from one beat to the next (it need not be a whole number)
+ *   bpm     beats a minute
+ *   steady  0 to 1: how closely the sounds keep to the grid the beat was found from
+ *   beats   the number of every slice that a beat falls in, from the first sound to the last
+ * The beat is found from where sounds start, which is known to an eighth of a second:
+ *   1. The grid. For every period from a quarter second to a second and a half, each start is a hand on a clock that
+ *      goes round once a period. If the starts keep time the hands point the same way; `steady` is how long the arrow
+ *      of all hands together is. The grid is the longest period that does nearly as well as the best. Starts that do
+ *      not keep time give a short arrow for every period, and then there is no beat: speech has none.
+ *   2. The beat. A grid faster than 150 a minute is the notes between the beats, so the beat is every second, third or
+ *      fourth line of it: whichever brings it between 75 and 150 a minute and has the longer sounds starting on it.
+ */
+export function beatOf(slices) {
+  const starts = [];
+  for (const phrase of phrasesOf(slices)) for (const e of eventsOf(slices, phrase)) if (e.kind !== "quiet") starts.push({ at: e.at, n: Math.min(e.n, 8) });
+  const count = starts.length;
+  if (count < 6) return null;
+  const arrow = (period, weighted) => {
+    let x = 0, y = 0, all = 0;
+    for (const s of starts) { const turn = 2 * Math.PI * s.at / period, w = weighted ? s.n : 1; x += w * Math.cos(turn); y += w * Math.sin(turn); all += w; }
+    return { length: Math.hypot(x, y) / all, phase: ((Math.atan2(y, x) / (2 * Math.PI) * period) % period + period) % period };
+  };
+  const tried = [];
+  for (let period = 2; period <= 12.001; period += 0.02) tried.push({ period, ...arrow(period) });
+  const best = Math.max(...tried.map((t) => t.length));
+  // Few starts can line up by chance: the arrow has to be long for how few they are.
+  if (best < 0.8 || count * best * best < 7) return null;
+  let grid = null;
+  tried.forEach((t, i) => { if (t.length >= 0.92 * best && t.length >= (tried[i - 1]?.length ?? 0) && t.length >= (tried[i + 1]?.length ?? 0)) grid = t; });
+  // from the grid to the beat
+  const onBeat = (period, phase) => starts.reduce((sum, s) => { const off = (((s.at - phase) % period) + period) % period; return sum + (Math.min(off, period - off) <= 0.5 ? s.n : 0); }, 0);
+  let chosen = { period: grid.period, phase: grid.phase, held: -1 };
+  if (grid.period < 3.2) {
+    for (let k = 2; k <= 4; k++) {
+      const period = grid.period * k;
+      if (period < 3.2 || period > 6.4) continue;
+      // of two that do as well, the one the first sound starts on
+      for (let j = 0; j < k; j++) { const phase = grid.phase + j * grid.period, off = (((starts[0].at - phase) % period) + period) % period, held = onBeat(period, phase) + (Math.min(off, period - off) <= 0.5 ? 0.01 : 0); if (held > chosen.held) chosen = { period, phase, held }; }
+    }
+  }
+  const first = starts[0].at, last = slices.reduce((end, s, i) => (s.kind === "quiet" ? end : i), 0), beats = [];
+  let t = chosen.phase;
+  while (t > first - 0.5) t -= chosen.period;
+  for (t += chosen.period; t <= last + 0.5; t += chosen.period) { const at = Math.round(t); if (at >= 0 && at < slices.length && beats[beats.length - 1] !== at) beats.push(at); }
+  return { period: +chosen.period.toFixed(2), bpm: Math.round(60 / (chosen.period * SLICE)), steady: +best.toFixed(2), beats };
+}
+
 // ------------------------------------------------------------- layout
 /**
  * How a drawing is laid out. These are the values a drawing has when nothing is asked for.
@@ -328,6 +378,7 @@ const ground = (u, v, key) => {
  *   beads        the same sound going on, one for each eighth of a second, on a string from its medallion.
  *                They sit above or below the string when the note is sung a little sharp or flat.
  *   an empty place  silence, as wide as a bead for each eighth of a second
+ *   a dash below    a beat falls here, if the sounds keep a steady beat (see beatOf)
  *   the tune     "line": a line below that rises and falls with the notes of the phrase.
  *                "woven": the sounds lie on paper with a black edge, on a ground in the colours of the
  *                phrase. The paper is the tune, mirrored above and below: narrow around the highest
@@ -340,7 +391,7 @@ export function drawSound(slices, { width = 80, look = "line", teeth = LAYOUT.te
   const woven = look === "woven", around = teeth === "around";
   // A line of the woven look reaches REACH rows above and below its medallions: the paper at its widest (an empty row, the steps of the tune, the coloured line), its edge, a row of ground.
   const BAND = 9, TUNE = 5, BODY = BAND + 1 + TUNE, REACH = TUNE + 3, LINE = Math.round((woven ? REACH + BAND + REACH : BODY + 2) * spacing);
-  const rows = [], boxes = [], levels = levelsOf(slices), phrases = phrasesOf(slices);
+  const rows = [], boxes = [], levels = levelsOf(slices), phrases = phrasesOf(slices), beat = beatOf(slices), onBeat = new Set(beat ? beat.beats : []);
   const put = (x, y, ink) => { while (rows.length <= y) rows.push(new Uint8Array(width)); if (x >= 0 && x < width) rows[y][x] = ink; };
   const set = (x, y, ink) => { if (ink) put(x, y, ink); else while (rows.length <= y) rows.push(new Uint8Array(width)); };
   const stamp = (grid, gx, gy, w, h, off = 0) => { for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) set(gx + dx, gy + dy, grid[dy + off][dx + off]); };
@@ -365,7 +416,7 @@ export function drawSound(slices, { width = 80, look = "line", teeth = LAYOUT.te
 
     // 1. the pieces, in the order they are heard: the star that opens the phrase, then a medallion and its beads for each sound
     const pieces = [{ kind: "star", w: BAND, gap: woven ? 3 : 1 }];                    // woven: room for the edge between the star's paper and the next
-    for (const e of events) for (let k = 0; k < e.n; k++) pieces.push(e.kind === "quiet" ? { kind: "quiet", w: 3, gap: 1 } : { kind: k ? "bead" : "medal", w: k ? 3 : BAND, gap: 1, e, k });
+    for (const e of events) for (let k = 0; k < e.n; k++) pieces.push(e.kind === "quiet" ? { kind: "quiet", w: 3, gap: 1, at: e.at + k } : { kind: k ? "bead" : "medal", w: k ? 3 : BAND, gap: 1, e, k, at: e.at + k });
     // 2. the lines: a piece that does not fit starts the next one
     const lines = [[]];
     let x = INSET;
@@ -420,6 +471,8 @@ export function drawSound(slices, { width = 80, look = "line", teeth = LAYOUT.te
       const ly = first + line * LINE, ty = ly + BAND + 1;
       let before = null;                                     // the last piece of the tune, to join the next one to
       ps.forEach((p, i) => {
+        // the beat: a dash under whatever is sounding, or not sounding, when a beat falls. Black under the line of the tune; on the ground of the woven look, the colour of paper.
+        if (onBeat.has(p.at)) for (let dx = -1; dx <= 1; dx++) { if (woven) put(p.x + (p.w >> 1) + dx, ly + BAND + REACH - 1, 0); else set(p.x + (p.w >> 1) + dx, ly + BODY, 1); }
         if (p.kind === "star") {
           const star = glyphGrid("fn", key), rowsOfStar = Array.from({ length: 11 }, (_, r) => star.cells.subarray(r * 11, r * 11 + 11));
           stamp(rowsOfStar, p.x, ly, BAND, BAND, 1);
@@ -469,7 +522,7 @@ export function drawSound(slices, { width = 80, look = "line", teeth = LAYOUT.te
   });
   const h = Math.max(end, 12), cells = new Uint8Array(width * h);
   rows.forEach((line, r) => { if (r < h) cells.set(line, r * width); });
-  return { w: width, h, cells, boxes, levels, stats: { slices: slices.length, phrases: phrases.length, notes, noises, lowest, highest } };
+  return { w: width, h, cells, boxes, levels, beat, stats: { slices: slices.length, phrases: phrases.length, notes, noises, lowest, highest } };
 }
 
 /** The slices around `at` that are one sound, [from, to): a note that is held, or a noise of one kind that goes on. */

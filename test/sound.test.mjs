@@ -3,7 +3,7 @@
 // Run from the repository root.
 import { ALPHABET, letterRows, glyphGrid } from '../site/pattern.js';
 import { SIGNS } from '../site/inside.js';
-import { SoundReader, readSound, drawSound, phrasesOf, eventsOf, levelsOf, medallion, sayAt, soundAround, withoutTaps, noteName, noteLetter, noteColours,
+import { SoundReader, readSound, drawSound, phrasesOf, eventsOf, levelsOf, medallion, sayAt, soundAround, withoutTaps, beatOf, noteName, noteLetter, noteColours,
   SLICE, LOW_NOTE, HIGH_NOTE, PHRASE_GAP, NOISE_SIGNS, MAX_SLICES, LAYOUT, LAYOUTS, LOOKS, synth, wavOf, packSound, unpackSound, PLAY_RATE } from '../site/sound.js';
 
 let fails = 0;
@@ -602,6 +602,57 @@ const written = {};
   check(kinds(withoutTaps(tapped, { end: false })) === '.nnnn..*.' && kinds(withoutTaps(tapped, { start: false })) === '=nnnn....', 'taps: the start alone, or the end alone');
   check(kinds(withoutTaps(made(N(57, 2), Q(3), N(60, 2)))) === 'nn...nn' && kinds(withoutTaps([])) === '' && kinds(withoutTaps(made(X(1)))) === '.', 'taps: notes at the start and at the end are kept');
   check(drawSound(withoutTaps(tapped), { width: 80 }).stats.noises === 0 && drawSound(tapped, { width: 80 }).stats.noises === 2, 'taps: without them, no black medallion is drawn');
+}
+
+// ---- the beat: found from where sounds start, and marked under the drawing
+{
+  const { linesOf } = written;
+  let seed4 = 7; const rnd = (n) => { seed4 = (Math.imul(seed4, 1103515245) + 12345) & 0x7fffffff; return seed4 % n; };
+  // sounds that start at the given times, in slices (they need not be whole); each is held `hold` of the way to the next
+  const from = (times, hold = 0.6) => {
+    const list = Array.from({ length: Math.ceil(times.at(-1)) + 4 }, () => ({ kind: 'quiet' }));
+    times.forEach((t, i) => { const a = Math.floor(t), b = i + 1 < times.length ? Math.floor(times[i + 1]) : a + 2, n = Math.max(1, Math.round((b - a) * hold)), note = 55 + (i * 5) % 12; for (let k = 0; k < n && a + k < b; k++) list[a + k] = { kind: 'note', note, hz: hzOf(note), db: -20, bright: 1 }; });
+    return list.map((one, index) => ({ ...one, index }));
+  };
+  const every = (period, n, start = 2) => Array.from({ length: n }, (_, i) => start + i * period);
+  for (const [period, bpm] of [[4, 120], [5, 96], [6, 80], [8, 60], [4.8, 100], [3.43, 140], [6.86, 70]]) {
+    const times = every(period, 12), b = beatOf(from(times));
+    check(b && Math.abs(b.bpm - bpm) <= 1 && b.beats.length === 12 && b.beats.every((at, i) => Math.abs(at - times[i]) <= 1), `beat: a sound every ${period} slices is ${bpm} beats a minute, with a beat where each starts`, b);
+  }
+  {
+    const fast = beatOf(from(every(2, 16))), long = beatOf(from(Array.from({ length: 8 }, (_, i) => [2 + i * 8, 6 + i * 8, 8 + i * 8]).flat()));
+    check(fast && fast.bpm === 120 && fast.period === 4, 'beat: sounds four times a second are the notes between the beats: 120 a minute, not 240', fast);
+    check(long && long.bpm === 120 && long.beats.includes(2) && long.beats.includes(10) && !long.beats.includes(8), 'beat: long, short, short: the beat is where the long sounds start', long && long.beats.slice(0, 6));
+  }
+  check(beatOf(from(every(4, 5))) === null && beatOf(from(every(4, 7))) !== null && beatOf([]) === null && beatOf(from([3])) === null, 'beat: five sounds are too few to call a beat, seven that keep time are enough');
+  {
+    // starts at random: no beat; steady with small slips and a start missing now and then: a beat
+    let found = 0, kept = 0;
+    for (let t = 0; t < 300; t++) { const times = [], many = 7 + rnd(20); let at = 2; for (let i = 0; i < many; i++) { times.push(at); at += 1 + rnd(9); } if (beatOf(from(times))) found++; }
+    for (let t = 0; t < 150; t++) { const period = 4 + rnd(30) / 10, b = beatOf(from(every(period, 14).map((v) => v + (rnd(100) / 100 - 0.5) * 0.6).filter(() => rnd(10) > 0))); if (b && Math.abs(b.period - period) < 0.25) kept++; }
+    check(found <= 6 && kept >= 135, 'beat: sounds at random have no beat, and a beat survives small slips and a missing sound', [found, kept]);
+    check(beatOf(slices) === null, 'beat: the made-up sound of the reading tests keeps no beat');
+  }
+  // the marks: a dash under whatever a beat falls on, in both looks, and nowhere else
+  const steady = from(every(4, 12), 0.5), b = beatOf(steady);
+  for (const look of LOOKS) for (const width of [40, 80]) {
+    const p = drawSound(steady, { width, look }), plain = drawSound(steady.map((one, i) => (i > 20 ? { kind: 'quiet', index: i } : one)), { width, look });
+    check(p.beat && p.beat.bpm === 120 && String(p.beat.beats) === String(b.beats) && plain.beat === null, `${look} ${width}: a drawing knows its beat, and has none when there are too few sounds`);
+    let under = 0, elsewhere = 0;
+    p.boxes.filter((f) => f.band).forEach((band) => linesOf(p, band).forEach(({ ly, list }) => {
+      const row = look === 'woven' ? ly + 16 : ly + 15, ink = look === 'woven' ? 0 : 1, marked = new Set();
+      for (const piece of list) if (piece.glyph === 'sound' && b.beats.includes(piece.at)) { const cx = piece.x + (piece.w >> 1); if ([-1, 0, 1].every((dx) => p.cells[row * p.w + cx + dx] === ink)) under++; [-1, 0, 1].forEach((dx) => marked.add(cx + dx)); }
+      for (let x = band.x + 2; x < band.x + band.w - 2; x++) if (!marked.has(x) && (look === 'woven' ? p.cells[row * p.w + x] === 0 : p.cells[row * p.w + x] !== 0)) elsewhere++;
+    }));
+    check(under === 12 && elsewhere === 0, `${look} ${width}: a dash under each of the twelve sounds that start on a beat, and nowhere else`, [under, elsewhere]);
+  }
+  {
+    // a beat in a silence is marked too: the dash sits under the empty place
+    const gapped = from([2, 6, 10, 14, 22, 26, 30, 34, 38], 0.5), bb = beatOf(gapped), p = drawSound(gapped, { width: 120 }), band = p.boxes.find((f) => f.band);
+    let alone = 0;
+    linesOf(p, band).forEach(({ ly, list }) => { for (let x = band.x + 2; x < band.x + band.w - 2; x++) if (p.cells[(ly + 15) * p.w + x] === 1 && !list.some((piece) => x >= piece.x && x < piece.x + piece.w)) alone++; });
+    check(bb && bb.beats.includes(18) && gapped[18].kind === 'quiet' && alone === 3, 'beat: a beat that falls in a silence is marked under the empty place', [bb && bb.beats, alone]);
+  }
 }
 
 console.log(fails ? `sound: ${fails} FAILED` : 'sound: all passed');
