@@ -274,10 +274,12 @@ dialog.box .end{justify-self:end}
 #save-status:empty{display:none}
 #save-status{border-left:6px solid var(--orange);padding-left:10px}
 .mark{position:absolute;border:3px solid #1d4ed8;box-shadow:0 0 0 2px #fffdf8;pointer-events:none}
+.mark.now{border-color:#e9c438;box-shadow:0 0 0 2px #262426}      /* the sound being played */
+#sound-link{width:100%;font:400 .8rem/1.3 var(--mono);color:var(--ink);background:var(--paper);border:2px solid var(--ink);border-radius:0;padding:8px}
 </style>
 <section class="sheet input" id="sound" aria-labelledby="h-sound" hidden>
   <h2 id="h-sound">Your sound</h2>
-  <p class="hint">Sing, speak, whistle or clap. Each sound becomes a medallion: its middle is the note, its colours the note's name, its ring how loud it is, its points how bright. Beads show how long it lasts, and a line below follows the tune. The sound is worked out in this page. It is not recorded, sent or kept.</p>
+  <p class="hint">Sing, speak, whistle or clap. Each sound becomes a medallion: its middle is the note, its colours the note's name, its ring how loud it is, its points how bright. Beads show how long it lasts, and a line below follows the tune. The sound is worked out in this page. It is not recorded, sent or kept. Play plays a drawing back from its notes, and Share link packs those notes, not the sound, into a link.</p>
   <div class="row">
     <button type="button" id="mic-start">Start listening</button>
     <button type="button" id="mic-stop" hidden>Stop</button>
@@ -295,9 +297,13 @@ dialog.box .end{justify-self:end}
       <h2 id="h-pattern">Its pattern</h2>
       <div class="row">
         <button type="button" id="guide-toggle" aria-expanded="true" aria-controls="legend">Hide the reading guide</button>
+        <button type="button" id="play" hidden>Play</button>
+        <button type="button" id="sound-share" hidden>Share link</button>
         <button type="button" id="save" hidden>Save image</button>
       </div>
     </div>
+    <p class="hint" id="sound-shared" role="status" hidden></p>
+    <input type="text" id="sound-link" readonly hidden aria-label="The link to this drawing">
     <div class="options">
       <div class="row" id="opt-style" role="radiogroup" aria-labelledby="l-style">
         <span class="label" id="l-style">Style</span>
@@ -305,6 +311,13 @@ dialog.box .end{justify-self:end}
           <input type="radio" name="style" id="style-plain" value="plain" checked><label for="style-plain">Plain</label>
           <input type="radio" name="style" id="style-detail" value="detail"><label for="style-detail">Code detail</label>
           <input type="radio" name="style" id="style-chart" value="chart"><label for="style-chart">Chart look</label>
+        </div>
+      </div>
+      <div class="row" id="opt-look" role="radiogroup" aria-labelledby="l-look" hidden>
+        <span class="label" id="l-look">Look</span>
+        <div class="seg">
+          <input type="radio" name="look" id="look-line" value="line" checked><label for="look-line">Line</label>
+          <input type="radio" name="look" id="look-woven" value="woven"><label for="look-woven">Woven</label>
         </div>
       </div>
       <div class="row" role="radiogroup" aria-labelledby="l-width">
@@ -416,6 +429,7 @@ dialog.box .end{justify-self:end}
         <li class="wide"><canvas data-sound="beads"></canvas><span>Beads<small>the same sound going on, one bead for each eighth of a second; a bigger bead is louder</small></span></li>
         <li class="wide"><canvas data-sound="wave"></canvas><span>Beads up and down<small>the note sung a little sharp or flat; a wavering note makes a wavy string</small></span></li>
         <li class="wide"><canvas data-sound="tune"></canvas><span>The line below<small>the tune: it rises and falls with the notes</small></span></li>
+        <li class="wide"><canvas data-sound="woven"></canvas><span>Woven look: the paper<small>the tune again, mirrored above and below. The paper is narrow around the highest note of a phrase, wide around the lowest and tight around a sound with no note. Its coloured line is the line below of the other look, and the ground has the colours of the note heard most</small></span></li>
       </ul>
       <p>An empty place is silence, as wide as a bead for each eighth of a second.</p>
       <h3>No note in it</h3>
@@ -561,6 +575,7 @@ dialog.box .end{justify-self:end}
     <div id="tapped-words" role="status"><span id="tapped-what"></span><code id="tapped-text"></code></div>
     <button type="button" id="tapped-close" aria-label="Close">×</button>
     <div class="row" id="tapped-acts">
+      <button type="button" id="tapped-play" hidden>Play this</button>
       <button type="button" id="tapped-inside">Look inside</button>
       <button type="button" id="tapped-edit" hidden>Edit this step</button>
     </div>
@@ -581,7 +596,7 @@ document.addEventListener("DOMContentLoaded", function () {
 import { buildPattern, boxAt, outline, saveParts, colourway, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, glyphGrid, letterGrid, squareGrid, ALPHABET } from "./pattern.js";
 import { thumbnail } from "./thumb.js";
 import { partsAt, drawInside, shortCode, plainNumber } from "./inside.js";
-import { SoundReader, drawSound, medallion, saySlice, noteName, SLICE, LOW_NOTE, HIGH_NOTE, MAX_SLICES } from "./sound.js";
+import { SoundReader, drawSound, medallion, saySlice, noteName, levelsOf, synth, packSound, unpackSound, SLICE, LOW_NOTE, HIGH_NOTE, MAX_SLICES, PLAY_RATE } from "./sound.js";
 import { makeParsers, readCode, LANGUAGE_NAMES } from "./read.js";
 import { parseLink, listRepo, fetchFile, languageOf, LARGE } from "./github.js";
 import { SAMPLES } from "./samples.js";
@@ -591,9 +606,9 @@ import { createEditor, KINDS } from "./editor.js";
 const $ = (id) => document.getElementById(id);
 const code = $("code"), box = $("pattern"), note = $("note"), statsEl = $("stats"), saveBtn = $("save");
 const picked = (name) => document.querySelector(`input[name="${name}"]:checked`).value;
-const LAYOUT_NAMES = ["teeth", "align", "spacing", "between", "margin"];
-// How a sound drawing is laid out, as picked under Layout (the values are those of LAYOUTS in sound.js).
-const layoutNow = () => ({ teeth: picked("teeth"), align: picked("align"), spacing: +picked("spacing"), between: +picked("between"), margin: +picked("margin") });
+const LAYOUT_NAMES = ["look", "teeth", "align", "spacing", "between", "margin"];
+// The look of a sound drawing and how it is laid out, as picked under Look and Layout (the values are those of LOOKS and LAYOUTS in sound.js).
+const layoutNow = () => ({ look: picked("look"), teeth: picked("teeth"), align: picked("align"), spacing: +picked("spacing"), between: +picked("between"), margin: +picked("margin") });
 // The same as the page keeps it: each as the value of its radio button.
 const layoutPicked = () => Object.fromEntries(LAYOUT_NAMES.map((name) => [name, picked(name)]));
 const pickLayout = (kept) => { if (kept && typeof kept === "object") for (const name of LAYOUT_NAMES) if (typeof kept[name] === "string") pick(name, kept[name]); };
@@ -751,21 +766,24 @@ const schedule = () => { clearTimeout(timer); timer = setTimeout(convert, 200); 
 
 // ---- from a motif back to its line ----------------------------------------
 function placeMarks() {
-  for (const old of box.querySelectorAll(".mark")) old.remove();
+  for (const old of box.querySelectorAll(".mark:not(.now)")) old.remove();
   if (!tapped || !current) return;
   const p = current.pattern, all = p.boxes.filter((b) => b.at === tapped.at);
   const boxes = all.some((b) => !b.band) ? all.filter((b) => !b.band) : all;
-  for (const b of boxes) {
-    const img = [...box.querySelectorAll("img")].find((i) => b.y >= +i.dataset.from && b.y < +i.dataset.from + +i.dataset.rows);
-    if (!img || !img.clientWidth) continue;
-    const scale = img.clientWidth / p.w, m = document.createElement("div");
-    m.className = "mark";
-    m.style.left = img.offsetLeft + b.x * scale - 3 + "px";
-    m.style.top = img.offsetTop + (b.y - +img.dataset.from) * scale - 3 + "px";
-    m.style.width = b.w * scale + 6 + "px";
-    m.style.height = b.h * scale + 6 + "px";
-    box.append(m);
-  }
+  for (const b of boxes) markBox(b, "mark");
+}
+// A frame around one box of the pattern, over whichever section of the picture holds it.
+function markBox(b, name) {
+  const p = current.pattern, img = [...box.querySelectorAll("img")].find((i) => b.y >= +i.dataset.from && b.y < +i.dataset.from + +i.dataset.rows);
+  if (!img || !img.clientWidth) return null;
+  const scale = img.clientWidth / p.w, m = document.createElement("div");
+  m.className = name;
+  m.style.left = img.offsetLeft + b.x * scale - 3 + "px";
+  m.style.top = img.offsetTop + (b.y - +img.dataset.from) * scale - 3 + "px";
+  m.style.width = b.w * scale + 6 + "px";
+  m.style.height = b.h * scale + 6 + "px";
+  box.append(m);
+  return m;
 }
 function clearTapped() {
   tapped = null;
@@ -787,7 +805,8 @@ const MEANING = {
 function showBar(glyph, words, canEdit, what) {
   const m = MEANING[glyph];
   $("tapped-what").textContent = what || (m ? `${m[0]}: ${m[1]}` : "");
-  $("tapped-inside").hidden = mode === "sound";        // a tile of sound has nothing more inside it
+  $("tapped-inside").hidden = mode === "sound";        // a tile of sound has nothing more inside it,
+  $("tapped-play").hidden = mode !== "sound";          // but it can be heard
   $("tapped-text").textContent = words.length > 140 ? words.slice(0, 139) + "…" : words;
   $("tapped-edit").hidden = !canEdit;
   $("tapped").hidden = false;
@@ -810,7 +829,8 @@ function choose(hit) {
     const one = hit.glyph === "sound" && slices[hit.at];
     const [what, more] = one ? saySlice(one, current.pattern.levels[hit.at])
       : ["A phrase", `${((hit.to - hit.from) * SLICE).toFixed(1).replace(/\.0$/, "")} seconds long. It starts ${(hit.from * SLICE).toFixed(1).replace(/\.0$/, "")} seconds in.`];
-    tapped = { at: hit.at };
+    const [from, to] = one ? soundAround(hit.at) : [hit.from, hit.to];
+    tapped = { at: hit.at, from, to };
     showBar(hit.glyph, more, false, what);
     placeMarks();
     return true;
@@ -850,6 +870,8 @@ let ear = null;           // while listening: { stream, context, node, reader }
 const seconds = (n) => `${(n * SLICE).toFixed(1).replace(/\.0$/, "")} ${n * SLICE === 1 ? "second" : "seconds"}`;
 function convertSound() {
   clearTimeout(timer);
+  stopPlaying();
+  soundButtons();
   $("sound-clear").hidden = !slices.length || !!ear;
   if (!slices.some((s) => s.kind !== "quiet")) {
     drawing++; setStats([]); box.replaceChildren(); current = null; saveBtn.disabled = true; clearTapped(); fillJump([]); $("drawing").hidden = true;
@@ -882,6 +904,7 @@ function heard(fresh) {
 }
 async function startListening() {
   if (ear) return;
+  stopPlaying(); forgetShared();
   const Context = window.AudioContext || window.webkitAudioContext, media = navigator.mediaDevices;
   if (!Context || !media || !media.getUserMedia) { soundStatus.textContent = "This browser cannot give a page the microphone. Choose a sound file instead."; return; }
   // Made here, in the tap itself: some browsers only let sound start from a tap, and asking for the microphone takes time.
@@ -917,6 +940,7 @@ async function startListening() {
   ear = { stream, context, node, reader };
   source.connect(node); node.connect(mute); mute.connect(context.destination);
   $("mic-start").hidden = true; $("mic-stop").hidden = false; $("sound-clear").hidden = true; $("live").hidden = false;
+  soundButtons();
   soundStatus.textContent = "Listening. Make a sound.";
   paintLive();
   $("mic-stop").focus();
@@ -935,8 +959,8 @@ function stopListening(why) {
 }
 $("mic-start").addEventListener("click", startListening);
 $("mic-stop").addEventListener("click", stopListening);
-document.addEventListener("visibilitychange", () => { if (document.hidden) stopListening("Listening stopped when the page was put away."); });
-$("sound-clear").addEventListener("click", () => { slices = []; soundStatus.textContent = ""; convert(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) { stopListening("Listening stopped when the page was put away."); stopPlaying(); } });
+$("sound-clear").addEventListener("click", () => { slices = []; soundStatus.textContent = ""; forgetShared(); convert(); });
 $("sound-file").addEventListener("change", async (e) => {
   const file = e.target.files && e.target.files[0];
   if (!file) return;
@@ -958,6 +982,7 @@ $("sound-file").addEventListener("change", async (e) => {
     }
     got.push(...reader.finish());
     slices = got.slice(0, MAX_SLICES);
+    forgetShared();
     soundStatus.textContent = `Read ${seconds(slices.length)} from ${file.name}.` + (audio.length > most ? " Only the first two minutes are drawn." : "");
     convert();
   } catch {
@@ -965,6 +990,112 @@ $("sound-file").addEventListener("change", async (e) => {
   }
   e.target.value = "";
 });
+// ---- playing a sound drawing back, and sharing it ---------------------------
+// Play makes sound again from the slices (synth in sound.js): the whole drawing, or the phrase or the one sound that
+// was tapped. A frame follows what is sounding. Share link packs the slices and the look into the part of a link after
+// the #, which a browser keeps to itself and does not send to the server; opening such a link draws them again.
+const HOME = "https://misterclarity.github.io/see-your-slop/";
+let voice = null;         // the way out to the loudspeaker, made at the first tap on Play
+let playing = null;       // { source, from, began, whole, at, frame }
+const sounding = () => slices.some((s) => s.kind !== "quiet");
+// the slices around `at` that are one sound: a note held, or a noise that goes on
+function soundAround(at) {
+  const s = slices[at], same = (o) => o && o.kind === s.kind && (s.kind === "note" ? o.note === s.note : o.sign === s.sign);
+  let from = at, to = at + 1;
+  while (from > 0 && same(slices[from - 1])) from--;
+  while (to < slices.length && same(slices[to])) to++;
+  return [from, to];
+}
+function soundButtons() {
+  const ready = mode === "sound" && !ear && sounding();
+  $("play").disabled = $("sound-share").disabled = !ready;
+  $("play").textContent = playing && playing.whole ? "Stop" : "Play";
+  $("tapped-play").textContent = playing && !playing.whole ? "Stop" : "Play this";
+  $("tapped-play").disabled = !ready;
+}
+function stopPlaying() {
+  if (!playing) return;
+  const was = playing;
+  playing = null;
+  cancelAnimationFrame(was.frame);
+  try { was.source.onended = null; was.source.stop(); } catch { /* it had ended by itself */ }
+  for (const m of box.querySelectorAll(".now")) m.remove();
+  soundButtons();
+}
+function playSlices(from, to, whole) {
+  stopPlaying();
+  if (ear || mode !== "sound" || to <= from) return;
+  const Context = window.AudioContext || window.webkitAudioContext;
+  if (!Context) { soundStatus.textContent = "This browser cannot play sound from a page."; return; }
+  try {
+    voice = voice || new Context();
+    if (voice.state === "suspended") voice.resume();       // a browser lets sound start only from a tap, and this is one
+    const samples = synth(slices.slice(from, to), levelsOf(slices).slice(from, to));
+    const buffer = voice.createBuffer(1, samples.length, PLAY_RATE);
+    buffer.getChannelData(0).set(samples);
+    const source = voice.createBufferSource(), began = voice.currentTime + 0.06;
+    source.buffer = buffer; source.connect(voice.destination); source.start(began);
+    playing = { source, from, began, whole, at: -1, frame: 0 };
+    source.onended = () => { if (playing && playing.source === source) stopPlaying(); };
+    follow();
+  } catch { playing = null; soundStatus.textContent = "The sound could not be played here."; }
+  soundButtons();
+}
+// While it plays: a frame around the medallion or bead that is sounding. It is brought into view when it leaves the screen.
+function follow() {
+  if (!playing) return;
+  const at = playing.from + Math.floor((voice.currentTime - playing.began) / SLICE);
+  if (at !== playing.at && at >= playing.from) {
+    playing.at = at;
+    for (const m of box.querySelectorAll(".now")) m.remove();
+    const b = current && current.pattern.boxes.find((one) => one.glyph === "sound" && one.at === at), m = b && markBox(b, "mark now");
+    if (m && playing.whole) {
+      const r = m.getBoundingClientRect();
+      if (r.top < 60 || r.bottom > innerHeight - 140) m.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    }
+  }
+  playing.frame = requestAnimationFrame(follow);
+}
+$("play").addEventListener("click", () => {
+  if (playing && playing.whole) { stopPlaying(); return; }
+  let to = slices.length;
+  while (to > 0 && slices[to - 1].kind === "quiet") to--;
+  playSlices(0, to, true);
+});
+$("tapped-play").addEventListener("click", () => {
+  if (playing && !playing.whole) { stopPlaying(); return; }
+  if (tapped && tapped.to > tapped.from) playSlices(tapped.from, tapped.to, false);
+});
+// Sharing: the phone's own share sheet where there is one; otherwise the link is copied, or shown to be copied by hand.
+$("sound-share").addEventListener("click", async () => {
+  const url = (window.claude ? HOME : location.origin + location.pathname) + "#sound=" + packSound(slices, layoutNow());
+  const say = (words) => { $("sound-shared").textContent = words; $("sound-shared").hidden = false; }, field = $("sound-link");
+  field.hidden = true;
+  if (navigator.share) {
+    try { await navigator.share({ title: "A sound drawing · See Your Slop", url }); return; }
+    catch (e) { if (e && e.name === "AbortError") return; }
+  }
+  const holds = "It holds the notes that were heard and the look of the drawing, not the sound.";
+  try { await navigator.clipboard.writeText(url); say(`Link copied. ${holds}`); }
+  catch { field.value = url; field.hidden = false; field.focus(); field.select(); say(`Copy this link. ${holds}`); }
+});
+// A link with a drawing in it: take the slices and the look from it. Returns whether the address held one.
+function openSharedSound() {
+  const m = /^#sound=(.*)$/.exec(location.hash);
+  if (!m) return false;
+  const got = unpackSound(m[1]);
+  stopListening(); stopPlaying();
+  if (!got) { slices = []; soundStatus.textContent = "This link does not hold a drawing that can be opened. It may have been cut short on the way."; return true; }
+  slices = got.slices;
+  for (const name of LAYOUT_NAMES) pick(name, String(got[name]));
+  soundStatus.textContent = `Opened a shared drawing, ${seconds(slices.length)} long. It was drawn from the notes in the link; no sound came with it.`;
+  return true;
+}
+// Once another sound takes its place, the address no longer says what is drawn.
+function forgetShared() {
+  $("sound-shared").hidden = $("sound-link").hidden = true;
+  if (location.hash.startsWith("#sound=")) { try { history.replaceState(null, "", location.pathname + location.search + "#sound"); } catch { /* the address stays; nothing else depends on it */ } }
+}
 if (window.claude) {                                    // inside Claude a page is not given the microphone
   $("mic-start").hidden = true;
   $("l-sound-file").textContent = "A sound file";
@@ -980,7 +1111,7 @@ if (window.claude) {                                    // inside Claude a page 
     return grid(rows.map((r, y) => r.map((ink, x) => (keep(Math.max(Math.abs(x - 4), Math.abs(y - 4))) ? ink : 0))));
   };
   // a piece of a real drawing: the rows and columns asked for
-  const piece = (list, width, x0, y0, w, h) => { const p = drawSound(list, { width }), cells = new Uint8Array(w * h); for (let r = 0; r < h; r++) cells.set(p.cells.subarray((y0 + r) * p.w + x0, (y0 + r) * p.w + x0 + w), r * w); return { w, h, cells }; };
+  const piece = (list, width, x0, y0, w, h, how = {}) => { const p = drawSound(list, { width, ...how }), cells = new Uint8Array(w * h); for (let r = 0; r < h; r++) cells.set(p.cells.subarray((y0 + r) * p.w + x0, (y0 + r) * p.w + x0 + w), r * w); return { w, h, cells }; };
   const run = (...parts) => parts.flatMap(([n, extra]) => Array.from({ length: n }, () => sound(extra))).map((one, index) => ({ ...one, index }));
   const SWATCHES = {
     middle: () => only((d) => d <= 2)({ bright: 2 }, 3), ring: () => only((d) => d === 3)({ bright: 2 }, 3), points: () => only((d) => d === 4)({ bright: 2 }, 3),
@@ -992,6 +1123,7 @@ if (window.claude) {                                    // inside Claude a page 
     wave: () => piece(run([1, {}], [1, { hz: 226 }], [1, { hz: 214 }], [1, { hz: 226 }], [1, { hz: 214 }]), 48, 14, 5, 26, 9),
     tune: () => piece(run([1, { note: 57 }], [1, { note: 60, hz: 261.6 }], [1, { note: 64, hz: 329.6 }], [1, { note: 60, hz: 261.6 }]), 58, 14, 5, 40, 15),
     frame: () => piece(run([1, {}], [2, { note: 60, hz: 261.6 }]), 36, 0, 0, 36, 22),
+    woven: () => piece(run([1, { note: 57 }], [1, { note: 60, hz: 261.6 }], [1, { note: 64, hz: 329.6 }], [1, { note: 60, hz: 261.6 }]), 62, 14, 7, 46, 25, { look: "woven" }),
   };
   for (const c of document.querySelectorAll("canvas[data-sound]")) { const g = SWATCHES[c.dataset.sound](); paint(c, g, g.w > 9 ? 3 : 4, { grid: false }); }
   const list = (id, from, to, name) => {
@@ -1191,7 +1323,10 @@ function setMode(next) {
   $("write").hidden = mode !== "write";
   $("sound").hidden = mode !== "sound";
   $("opt-style").hidden = mode === "sound";            // a sound has one look,
-  $("opt-layout").hidden = mode !== "sound";           // and a layout of its own
+  $("opt-layout").hidden = $("opt-look").hidden = mode !== "sound";      // but two looks and a layout of its own
+  $("play").hidden = $("sound-share").hidden = mode !== "sound";
+  if (mode !== "sound") { stopPlaying(); $("sound-shared").hidden = $("sound-link").hidden = true; }
+  soundButtons();
   $("legend-sound").hidden = mode !== "sound";
   $("legend-code").hidden = mode === "sound";
   $("stats").setAttribute("aria-label", mode === "sound" ? "Counts for this sound" : "Counts for this code");
@@ -1203,8 +1338,12 @@ function setMode(next) {
   convert();
 }
 const READ_HINT = $("read-hint").textContent;
-const modeInHash = () => (["#read", "#write", "#sound"].includes(location.hash) ? location.hash.slice(1) : null);
-addEventListener("hashchange", () => { const m = modeInHash(); if (m && m !== mode) setMode(m); });
+const modeInHash = () => (location.hash.startsWith("#sound=") ? "sound" : ["#read", "#write", "#sound"].includes(location.hash) ? location.hash.slice(1) : null);
+addEventListener("hashchange", () => {
+  if (openSharedSound()) { if (mode === "sound") convert(); else setMode("sound"); return; }
+  const m = modeInHash();
+  if (m && m !== mode) setMode(m);
+});
 
 // ---- read mode ------------------------------------------------------------
 const sampleButtons = [...document.querySelectorAll("button[data-sample]")];
@@ -1467,6 +1606,7 @@ function start(saved) {
   markSample();
   const shared = window.claude ? null : new URLSearchParams(location.search).get("link");
   ghForm.hidden = !!window.claude;
+  openSharedSound();                     // a link with a sound drawing in it brings its own look and layout
   setMode(modeInHash() || (shared ? "read" : saved.mode || (draft && draft.mode) || "read"));
   parsersReady.then(convert);
   if (shared) { ghLink.value = shared; ghShow(shared, { open: new URLSearchParams(location.search).get("file"), jump: false }); }

@@ -162,6 +162,15 @@ Sound is the third way in, beside code and motifs. It is drawn with what the pat
 
 The first version drew one tile for every eighth of a second, coloured by loudness alone, over a black line. On a real microphone nearly every tile came out green: loudness was measured against a fixed level that a quiet microphone never reached. Loudness is now judged against the sound itself, and colour belongs to the note.
 
+**Two looks.** The line look is the one in the table above: sounds in a row on paper, the tune as a line below. The woven look draws the same sounds closer to the source charts, which are dense bands of filled ground with black outlines, stepped diagonals and mirrored halves.
+
+- **The ground.** Inside its frame a phrase is filled: a trellis in the second colour of the note heard most, on its main colour, with a dot of the third in each opening. A phrase with no note in it has a black ground. A black line closes the rail off from the ground.
+- **The paper.** Each run of sounds lies on paper with a black edge. The paper is the tune, mirrored above and below the medallions: it reaches 2 rows from the highest note of the phrase and 6 from the lowest, in the same five steps as the line below of the line look. It is tight around a sound with no note, and the star has a square of its own. Silence is ground.
+- **The coloured line.** Just inside the edge runs a line in the second colour of the note: the line below of the line look, moved to the edge and doubled.
+- **Stepped slopes.** The edge moves one row for each column, so a change of note is a stepped diagonal and a run ends in a blunt point. Beside the end of a run and beside a sound with no note it starts 2 rows out, so that over the ten columns of a medallion it always gets as far as its note asks.
+
+Nothing is lost between the looks: medallions, beads and their boxes are the same, so tapping, playing and sharing work alike. A line is 25 rows high, against 17.
+
 **Layout.** A phrase is laid out as a paragraph is: its pieces, in the order heard, are broken into lines, the lines are placed between the margins, and only then is anything drawn (`drawSound`). The page offers the choices a word processor would, under Layout. The first of each is what a drawing has when nothing is asked for.
 
 | Choice | Values | What it does |
@@ -196,7 +205,11 @@ The same reader takes the microphone's samples as they arrive and a whole sound 
 
 **In the page.** Start listening asks for the microphone, with the browser's speech filters turned off so that any sound is heard as it is. A small script on the audio thread (`listen.js`) hands the samples to the page; a browser without that takes them on the page's own thread. While listening, a strip shows the newest rows. Stop draws the whole pattern in the usual sheet, where the page width, Save image and tapping work as for code, and Layout takes the place of Style: tapping a medallion or a bead names its note and says how loud and how bright it was, and tapping a star says how long its phrase is. Two minutes is the most that is drawn. A sound file is decoded by the browser and read the same way.
 
-**What stays private.** Samples are looked at and dropped. Nothing is recorded or sent, and the slices stay in memory only until the page is closed or another sound replaces them. Listening stops when the page is put in the background or another way in is chosen.
+**Playing back** (`synth`). Play makes sound again from the slices: the whole drawing, or the phrase or the one sound that was tapped. A note is played at the pitch that was heard and slides with it from slice to slice, so a wavering note wavers; it is built from two, four or eight tones, the note and its overtones, for a dark, a middle or a bright sound. A sound with no note is noise: smoothed for a rumble, roughened for a hiss. Loudness has the four steps of the picture, 5.5 or 6 decibels apart, so a faint recording plays as loud as a strong one. The samples are made in the page, 24,000 a second, and handed to the browser as one piece; a frame on the pattern follows what is sounding. Read by `SoundReader`, the played sound gives the same slices: of 2,400 made-up slices at most one in 200 comes back as another sound.
+
+**Sharing by link** (`packSound`, `unpackSound`). Share link packs the slices and the look and layout into letters after the `#` of the page's address. A browser does not send that part to the server, so opening a link tells GitHub nothing about the drawing. There is no sound in a link: a note takes 18 bits (which note, how loud, how bright, how sharp or flat in hundredths of a semitone), a noise 6, and a run of silence 8, six bits to a letter. Ten seconds of singing is about 250 letters and the two minutes that can be drawn fit in under 3,000. Loudness is packed as its step, and unpacks to decibels that `levelsOf` reads as the same step, so the opened drawing is the same picture cell for cell. A string that is not a whole drawing unpacks to nothing and the page says so. Once another sound is drawn the address goes back to plain `#sound`. Inside Claude the link leads to the public site.
+
+**What stays private.** Samples are looked at and dropped. Nothing is recorded or sent, and the slices stay in memory only until the page is closed or another sound replaces them. They leave the page only when Share link is used, and then as the notes in the link, which goes where the person sends it. Listening stops when the page is put in the background or another way in is chosen.
 
 **Inside Claude** a page is not given the microphone, so the Start button is not shown and the page says so. A sound file works there.
 

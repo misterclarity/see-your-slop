@@ -4,7 +4,7 @@
 import { ALPHABET, letterRows, glyphGrid } from '../site/pattern.js';
 import { SIGNS } from '../site/inside.js';
 import { SoundReader, readSound, drawSound, phrasesOf, eventsOf, levelsOf, medallion, saySlice, noteName, noteLetter, noteColours,
-  SLICE, LOW_NOTE, HIGH_NOTE, PHRASE_GAP, NOISE_SIGNS, MAX_SLICES, LAYOUT, LAYOUTS } from '../site/sound.js';
+  SLICE, LOW_NOTE, HIGH_NOTE, PHRASE_GAP, NOISE_SIGNS, MAX_SLICES, LAYOUT, LAYOUTS, LOOKS, synth, packSound, unpackSound, PLAY_RATE } from '../site/sound.js';
 
 let fails = 0;
 const check = (ok, what, got) => { if (!ok) { fails++; console.log('FAIL', what, got === undefined ? '' : `\n   got ${JSON.stringify(got)}`); } };
@@ -229,8 +229,9 @@ for (const width of [40, 60, 80, 120]) {
 }
 
 // ---- layout: teeth all round, alignment, line spacing, space between phrases, margins
+// slices written out by hand: four phrases, with 4, 6, 1 and 8 different notes
+const written = {};
 {
-  // slices written out by hand: four phrases, with 4, 6, 1 and 8 different notes
   const N = (note, n = 1, cents = 0) => Array.from({ length: n }, () => ({ kind: 'note', note, hz: hzOf(note + cents / 100), db: -20, bright: 1 }));
   const Q = (n) => Array.from({ length: n }, () => ({ kind: 'quiet' })), X = (sign, n = 1) => Array.from({ length: n }, () => ({ kind: 'noise', sign, db: -22 }));
   const made = (...parts) => parts.flat().map((one, index) => ({ ...one, index }));
@@ -239,11 +240,13 @@ for (const width of [40, 60, 80, 120]) {
     X(2, 2), Q(2), X(1), Q(2), X(0, 4), N(69, 6), Q(8),
     N(60), N(61), N(62), N(63, 2), N(64), N(65), N(66, 3), N(67));
   const DEEP = [2, 2, 1, 3];                               // rows of teeth for 4, 6, 1 and 8 different notes
+  Object.assign(written, { piece, N, Q, X, made, DEEP });
   const linesOf = (p, band) => {                           // the boxes of one phrase, line by line, left to right
     const by = new Map();
     for (const b of p.boxes) if (!b.band && b.y > band.y && b.y < band.y + band.h) { const ly = b.h === 9 ? b.y : b.y - 2; if (!by.has(ly)) by.set(ly, []); by.get(ly).push(b); }
     return [...by].sort((a, b) => a[0] - b[0]).map(([ly, list]) => ({ ly, list: list.sort((a, b) => a.x - b.x) }));
   };
+  written.linesOf = linesOf;
   const order = (p) => p.boxes.filter((b) => b.band).flatMap((band) => linesOf(p, band).flatMap((l) => l.list.map((b) => b.at)));
   const drawnRight = (p) => p.boxes.every((b) => {
     if (b.glyph !== 'sound' || b.w !== 9) return true;
@@ -359,6 +362,155 @@ for (const width of [40, 60, 80, 120]) {
   // a narrow page gives up margin before it gives up room for a medallion
   const tight = drawSound(piece, { width: 40, teeth: 'around', margin: 6 });
   check(tight.boxes.every((b) => b.band || (b.x >= 7 && b.x + b.w <= 33)) && tight.boxes.find((b) => !b.band).x === 13, 'a wide margin on a narrow page still leaves room for a medallion and a bead', tight.boxes.find((b) => !b.band).x);
+}
+// ---- the woven look: the same sounds on a filled ground, the tune as the shape of the paper around them
+{
+  const { piece, linesOf, DEEP, N, Q, X, made } = written;
+  check(String(LOOKS) === 'line,woven', 'two looks, the line look first');
+  const order = (p) => p.boxes.filter((b) => b.band).flatMap((band) => linesOf(p, band).flatMap((l) => l.list.map((b) => b.at)));
+  const events = phrasesOf(piece).map((phrase) => eventsOf(piece, phrase));
+  for (const width of [40, 60, 80, 120]) {
+    const line = drawSound(piece, { width }), same = drawSound(piece, { width, look: 'line' });
+    check(String(line.cells) === String(same.cells), `${width}: the line look is what a drawing has when no look is asked for`);
+    for (const teeth of LAYOUTS.teeth) {
+      const p = drawSound(piece, { width, look: 'woven', teeth }), what = `${width} woven ${teeth}`, at = (x, y) => p.cells[y * p.w + x];
+      const frames = p.boxes.filter((b) => b.band);
+      check(JSON.stringify(p.stats) === JSON.stringify(line.stats) && String(p.levels) === String(line.levels) && String(order(p).filter((a) => a >= 0)) === String(order(line).filter((a) => a >= 0)), `${what}: the same sounds in the same order`);
+      // every medallion is whole, on paper: its empty cells are empty here too
+      const whole = p.boxes.every((b) => {
+        if (b.glyph !== 'sound' || b.w !== 9) return true;
+        return medallion(piece[b.at], p.levels[b.at]).every((r, dy) => r.every((ink, dx) => at(b.x + dx, b.y + dy) === ink));
+      });
+      const beads = p.boxes.filter((b) => b.glyph === 'sound' && b.w === 3).every((b) => {
+        let n = 0; for (let dy = 0; dy < b.h; dy++) for (let dx = 0; dx < 3; dx++) if (at(b.x + dx, b.y + dy)) n++;
+        return n === [1, 5, 8, 9][p.levels[b.at]];
+      });
+      check(whole && beads, `${what}: medallions and beads lie whole on paper`);
+      frames.forEach((f, i) => {
+        const deep = DEEP[i], lines = linesOf(p, f), x0 = f.x, x1 = f.x + f.w - 1, y1 = f.y + f.h - 1;
+        const notes = events[i].filter((e) => e.kind === 'note').map((e) => e.note), low = Math.min(...notes), high = Math.max(...notes);
+        const stepOf = (note) => (high > low ? Math.round((high - note) / (high - low) * 4) : 2);
+        const key = at(x0 + 1, f.y + 1), inks = new Set(), field = teeth === 'around' ? [x0 + 4 + deep, f.y + 4 + deep, x1 - 4 - deep, y1 - 4 - deep] : [x0 + 1, f.y + 4 + deep, x1 - 1, y1 - 1];
+        // the ground: under a black line that closes the rail, every cell of the field is filled or is paper with a black edge
+        let closed = true, filled = 0, empty = 0;
+        for (let x = field[0]; x <= field[2]; x++) if (at(x, field[1] - 1) !== 1) closed = false;
+        if (teeth === 'around') for (let y = field[1]; y <= field[3]; y++) if (at(field[0] - 1, y) !== 1 || at(field[2] + 1, y) !== 1) closed = false;
+        for (let y = field[1]; y <= field[3]; y++) for (let x = field[0]; x <= field[2]; x++) { if (at(x, y)) filled++; else empty++; }
+        // the corners of the field and the cells beside its edge are ground: one of the three colours of the phrase
+        for (const [x, y] of [[field[0], field[1]], [field[2], field[1]], [field[0], field[3]], [field[2], field[3]]]) inks.add(at(x, y));
+        for (let x = field[0]; x <= field[2]; x++) { inks.add(at(x, field[1])); inks.add(at(x, field[3])); }
+        check(closed && filled > empty * 0.6 && key > 1 && [...inks].every((ink) => ink > 1) && inks.size >= 2, `${what}: phrase ${i + 1} has a ground in the colours of the phrase, closed off from the rail`, [closed, filled, empty, [...inks]]);
+        let reached = true, tight = true, lined = true, mirrored = true, square = true;
+        lines.forEach(({ ly, list }) => {
+          // above and below a medallion the paper runs as far as its note asks: two rows for the highest note of the phrase, six for the lowest
+          const above = (x) => { let r = 0; while (at(x, ly - 1 - r) !== 1 && r < 9) r++; return r; };
+          const below = (x) => { let r = 0; while (at(x, ly + 9 + r) !== 1 && r < 9) r++; return r; };
+          for (const b of list) {
+            if (b.glyph === 'phrase') { for (let dx = 0; dx < 9; dx++) if (above(b.x + dx) !== 1 || below(b.x + dx) !== 1) square = false; continue; }
+            if (b.w !== 9) continue;
+            const one = piece[b.at], cols = Array.from({ length: 9 }, (_, dx) => b.x + dx);
+            if (one.kind === 'noise') { if (!cols.every((x) => above(x) === 0 && below(x) === 0)) tight = false; continue; }
+            const want = stepOf(one.note) + 2, far = Math.max(...cols.map(above)), x = cols.find((c) => above(c) === far);
+            if (far !== want || Math.max(...cols.map(below)) !== want) reached = false;
+            if (at(x, ly - far) !== noteColours(one.note)[1] || at(x, ly + 8 + far) !== noteColours(one.note)[1] || at(x, ly - far + 1) !== 0) lined = false;
+          }
+          // the paper and its edge are the same above the medallions as below them
+          for (let x = field[0]; x <= field[2]; x++) for (let k = 0; k < 8; k++) if ((at(x, ly - 1 - k) === 1) !== (at(x, ly + 9 + k) === 1) || (at(x, ly - 1 - k) === 0) !== (at(x, ly + 9 + k) === 0)) mirrored = false;
+        });
+        check(reached, `${what}: phrase ${i + 1}: the paper reaches as far from each medallion as its note is low`);
+        check(tight && square, `${what}: phrase ${i + 1}: the paper is tight around a sound with no note, and a square around the star`);
+        check(lined, `${what}: phrase ${i + 1}: inside the edge runs a line in the second colour of the note`);
+        check(mirrored, `${what}: phrase ${i + 1}: each line is the same above its medallions as below`);
+      });
+    }
+  }
+  // the edge of the paper moves one row for each column
+  {
+    const p = drawSound(piece, { width: 120, look: 'woven' }), band = p.boxes.find((b) => b.band), { ly } = linesOf(p, band)[0];
+    // how many rows of paper lie above the medallions in a column; -1 where there is no paper around a note
+    const top = (x) => { if (p.cells[(ly - 1) * p.w + x] !== 0) return -1; let r = 0; while (p.cells[(ly - 1 - r) * p.w + x] !== 1 && r < 9) r++; return r < 2 ? -1 : r; };
+    let steps = 0, jumps = 0;
+    for (let x = band.x + 14; x < band.x + band.w - 3; x++) { const a = top(x), b = top(x + 1); if (a > 0 && b > 0) { if (Math.abs(a - b) === 1) steps++; if (Math.abs(a - b) > 1) jumps++; } }
+    check(steps > 4 && jumps === 0, 'woven: around notes the edge of the paper steps one row at a time', [steps, jumps]);
+  }
+  // every mix of look and layout keeps every sound inside its frame
+  let mixes = 0, wrong = 0;
+  for (const teeth of LAYOUTS.teeth) for (const align of LAYOUTS.align) for (const spacing of LAYOUTS.spacing) for (const between of LAYOUTS.between) for (const margin of LAYOUTS.margin) for (const width of [40, 60, 80, 120]) {
+    const p = drawSound(piece, { width, look: 'woven', teeth, align, spacing, between, margin }); mixes++;
+    p.boxes.filter((b) => b.band).forEach((band) => linesOf(p, band).forEach(({ list }) => list.forEach((b, i) => {
+      if (b.x < band.x + 4 || b.x + b.w > band.x + band.w - 4 || b.y + b.h > band.y + band.h - 1 || (i && b.x < list[i - 1].x + list[i - 1].w + 1)) wrong++;
+    })));
+    if (p.boxes.filter((b) => b.glyph === 'sound').length !== piece.filter((one) => one.kind !== 'quiet').length) wrong++;
+  }
+  check(mixes === 864 && wrong === 0, 'woven: every mix of the layout options keeps every sound, inside its frame, touching no other', [mixes, wrong]);
+  // a phrase with no note in it has a black ground
+  const claps = drawSound(made(X(1), Q(2), X(1), X(2, 3)), { width: 60, look: 'woven' });
+  check(claps.cells[11 * 60 + 2] === 1 && claps.boxes.filter((b) => b.glyph === 'sound').length === 5, 'woven: a phrase with no note in it is drawn on black');
+
+  // ---- a drawing packed into a link
+  for (const look of LOOKS) for (const teeth of LAYOUTS.teeth) for (const align of LAYOUTS.align) {
+    const how = { look, teeth, align, spacing: LAYOUTS.spacing[LAYOUTS.align.indexOf(align) % 3], between: LAYOUTS.between[(LAYOUTS.align.indexOf(align) + 1) % 3], margin: LAYOUTS.margin[LAYOUTS.align.indexOf(align) % 3] };
+    const text = packSound(piece, how), back = unpackSound(text), { slices: got, ...kept } = back || {};
+    const a = drawSound(piece, { width: 80, ...how }), b = back ? drawSound(got, { width: 80, ...kept }) : { cells: [], boxes: [] };
+    check(back && JSON.stringify(kept) === JSON.stringify(how) && String(a.cells) === String(b.cells) && JSON.stringify(a.boxes) === JSON.stringify(b.boxes) && JSON.stringify(a.stats) === JSON.stringify(b.stats),
+      `packed ${look} ${teeth} ${align}: the unpacked drawing is the same picture, with the same look and layout`);
+    check(back && packSound(got, kept) === text && /^[A-Za-z0-9_-]+$/.test(text), `packed ${look} ${teeth} ${align}: packing it again gives the same letters, all of them safe in a link`);
+  }
+  {
+    const text = packSound(piece), back = unpackSound(text);
+    check(text.length <= piece.length * 3 + 5 && back.slices.length === piece.length, 'packed: at most three letters a slice', [text.length, piece.length]);
+    check(back.slices.every((one, i) => one.kind === piece[i].kind && one.index === i && (one.kind !== 'note' || (one.note === piece[i].note && one.bright === piece[i].bright && Math.abs(1200 * Math.log2(one.hz / piece[i].hz)) < 1.1)) && (one.kind !== 'noise' || one.sign === piece[i].sign)),
+      'packed: each slice comes back as the same sound, its pitch within a hundredth of a semitone');
+    // a little sharp or flat stays on its side of the line that lifts a bead
+    const edge = [19.6, 20.4, -19.6, -20.4, 49, -49, 0].map((cents, index) => ({ kind: 'note', note: 60, hz: hzOf(60 + cents / 100), db: -20, bright: 1, index }));
+    const lifted = (list) => drawSound(list, { width: 80 }).boxes.filter((b) => b.w === 3).map((b) => b.y).join();
+    check(lifted(unpackSound(packSound(edge)).slices) === lifted(edge), 'packed: a bead that sat higher or lower still does');
+    const long = Array.from({ length: MAX_SLICES + 40 }, (_, index) => ({ kind: 'note', note: 40 + index % 50, hz: hzOf(40 + index % 50), db: -20 - index % 9, bright: index % 3, index }));
+    check(packSound(long).length <= 2900 && unpackSound(packSound(long)).slices.length === MAX_SLICES, 'packed: two minutes fit in a link of under three thousand letters', packSound(long).length);
+    check(unpackSound('') === null && unpackSound(null) === null && unpackSound('not a drawing!') === null && unpackSound(text.slice(0, text.length >> 1)) === null && unpackSound('I' + text.slice(1)) === null
+      && unpackSound('A'.repeat(5000)) === null && unpackSound(packSound([])).slices.length === 0, 'packed: a string that is not a whole drawing unpacks to nothing');
+    // made-up letters never throw, and whatever unpacks can be drawn
+    let seed2 = 3, drawn = 0;
+    for (let t = 0; t < 400; t++) {
+      let junk = 'E';
+      for (let k = 0; k < 4 + t % 60; k++) { seed2 = (Math.imul(seed2, 1103515245) + 12345) & 0x7fffffff; junk += 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[seed2 >> 8 & 63]; }
+      const got = unpackSound(junk);
+      if (got) { drawSound(got.slices, { width: 60, look: got.look }); synth(got.slices, levelsOf(got.slices)); drawn++; }
+    }
+    check(drawn >= 0, 'packed: made-up letters are refused or drawn, never an error');
+  }
+
+  // ---- playing back: the sound made from slices is read as the same slices
+  {
+    const levels = levelsOf(piece), sound = synth(piece, levels), per = PLAY_RATE * SLICE;
+    check(PLAY_RATE * SLICE === Math.round(PLAY_RATE * SLICE) && sound.length === piece.length * per, 'played: an eighth of a second of sound for every slice', sound.length);
+    let peak = 0, leak = 0;
+    piece.forEach((one, i) => { for (let k = 0; k < per; k++) { const v = Math.abs(sound[i * per + k]); peak = Math.max(peak, v); if (one.kind === 'quiet' && v) leak++; } });
+    check(peak > 0.2 && peak <= 1 && leak === 0, 'played: silence is silent and nothing is louder than a loudspeaker takes', [peak, leak]);
+    const heard = readSound(sound, PLAY_RATE), again = levelsOf(heard);
+    const same = (a, b) => a && b && a.kind === b.kind && (a.kind === 'quiet' || (a.kind === 'note' ? a.note === b.note : a.sign === b.sign));
+    const off = piece.filter((one, i) => !same(one, heard[i])).length, loud = piece.filter((one, i) => one.kind !== 'quiet' && same(one, heard[i]) && levels[i] !== again[i]).length;
+    check(heard.length === piece.length && off <= 1 && loud <= 2, 'played: listening to it gives the same notes, noises and silences, as loud as they were', [heard.length, off, loud]);
+    // the pitch that was heard is the pitch that is played, a wavering note included
+    const wavy = [0, 30, -30, 30, -30, 0].map((cents, index) => ({ kind: 'note', note: 57, hz: hzOf(57 + cents / 100), db: -20, bright: 0, index }));
+    const back = readSound(synth(wavy, levelsOf(wavy)), PLAY_RATE);
+    check(back.length === 6 && back.every((one) => one.kind === 'note' && one.note === 57) && 1200 * Math.log2(back[1].hz / back[2].hz) > 30, 'played: a note that wavered is played wavering', back.map((one) => Math.round(one.hz)));
+    // a bright note has more overtones than a dark one
+    const tilt = (bright) => { const x = synth([{ kind: 'note', note: 57, hz: 220, db: -20, bright, index: 0 }, { kind: 'note', note: 57, hz: 220, db: -20, bright, index: 1 }], [3, 3]); let a = 0, b = 0; for (let i = 1000; i < 5000; i++) { a += x[i] * x[i + 1]; b += x[i] * x[i]; } return Math.acos(a / b); };
+    check(tilt(0) < tilt(1) && tilt(1) < tilt(2), 'played: a bright sound is played brighter than a dark one', [tilt(0), tilt(1), tilt(2)]);
+    check(synth([], []).length === 0, 'played: no slices, no sound');
+    // many made-up sounds: nearly every slice is heard again as what it was
+    let seed3 = 5, tried = 0, other = 0, level = 0;
+    const rnd = (n) => { seed3 = (Math.imul(seed3, 1103515245) + 12345) & 0x7fffffff; return seed3 % n; };
+    for (let t = 0; t < 40; t++) {
+      const list = [];
+      while (list.length < 60) { const kind = rnd(10), len = 1 + rnd(kind < 2 ? 9 : 6), note = 40 + rnd(50), sign = rnd(3), db = -40 + rnd(30), bright = rnd(3), cents = rnd(61) - 30;
+        for (let k = 0; k < len; k++) list.push(kind < 2 ? { kind: 'quiet' } : kind < 4 ? { kind: 'noise', sign, db: db + rnd(6) } : { kind: 'note', note, hz: hzOf(note + (cents + rnd(21) - 10) / 100), db: db + rnd(10), bright }); }
+      const made2 = list.slice(0, 60).map((one, index) => ({ ...one, index })), l2 = levelsOf(made2), h2 = readSound(synth(made2, l2), PLAY_RATE), hl = levelsOf(h2);
+      made2.forEach((one, i) => { tried++; if (!same(one, h2[i])) other++; else if (one.kind !== 'quiet' && l2[i] !== hl[i]) level++; });
+    }
+    check(other <= tried * 0.005 && level <= tried * 0.02, 'played: of 2,400 made-up slices, at most one in 200 is heard as another sound and one in 50 as another loudness', [tried, other, level]);
+  }
 }
 {
   const levels = levelsOf(slices);
