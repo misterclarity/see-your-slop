@@ -252,6 +252,8 @@ dialog.box .end{justify-self:end}
 #live canvas{display:block;width:100%;height:auto}
 #mic-stop{background:#c6322b;color:#fff}
 .legend ul.notes{grid-template-columns:repeat(auto-fill,minmax(40px,1fr))}
+.legend li.wide{grid-column:1/-1;grid-template-columns:1fr;justify-items:start;gap:6px}      /* a swatch too wide to sit beside its words */
+.legend li.wide canvas{justify-self:start;max-width:100%}
 /* Look inside: one statement drawn character by character. */
 #inside-box{width:min(780px,calc(100vw - 24px))}
 #inside-code{margin:0;font:400 .9rem/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper);border:1px solid var(--rule);padding:8px 10px;max-height:9.5em;overflow:auto}
@@ -268,7 +270,7 @@ dialog.box .end{justify-self:end}
 </style>
 <section class="sheet input" id="sound" aria-labelledby="h-sound" hidden>
   <h2 id="h-sound">Your sound</h2>
-  <p class="hint">Sing, speak, whistle or clap. Each eighth of a second becomes one tile: its shape is the note, its colour how loud it is. The sound is worked out in this page. It is not recorded, sent or kept.</p>
+  <p class="hint">Sing, speak, whistle or clap. Each sound becomes a medallion: its middle is the note, its colours the note's name, its ring how loud it is, its points how bright. Beads show how long it lasts, and a line below follows the tune. The sound is worked out in this page. It is not recorded, sent or kept.</p>
   <div class="row">
     <button type="button" id="mic-start">Start listening</button>
     <button type="button" id="mic-stop" hidden>Stop</button>
@@ -335,27 +337,51 @@ dialog.box .end{justify-self:end}
   <aside class="sheet legend" id="legend" aria-labelledby="h-legend">
     <h2 id="h-legend">How to read it</h2>
     <div id="legend-sound" hidden>
-      <h3>Tiles</h3>
-      <p>Each tile is an eighth of a second of sound. Read each frame left to right, then down. An empty place is silence.</p>
+      <h3>A medallion</h3>
+      <p>Each sound is drawn as a medallion when it starts. Read each frame left to right, then down.</p>
       <ul>
-        <li><canvas data-sound="note"></canvas><span>Coloured tile<small>a note; its shape says which</small></span></li>
-        <li><canvas data-sound="held"></canvas><span>Line that runs on<small>the same note, held</small></span></li>
+        <li><canvas data-sound="middle"></canvas><span>The middle<small>which note; the colours are those of its name</small></span></li>
+        <li><canvas data-sound="ring"></canvas><span>The ring<small>how loud</small></span></li>
+        <li><canvas data-sound="points"></canvas><span>The points<small>how bright</small></span></li>
+        <li><canvas data-sound="black"></canvas><span>A black middle<small>a sound with no note in it</small></span></li>
+      </ul>
+      <h3>How loud</h3>
+      <ul>
+        <li><canvas data-sound="level0"></canvas><span>No ring<small>quiet</small></span></li>
+        <li><canvas data-sound="level1"></canvas><span>Four marks<small>soft</small></span></li>
+        <li><canvas data-sound="level2"></canvas><span>Dotted ring<small>strong</small></span></li>
+        <li><canvas data-sound="level3"></canvas><span>Whole ring<small>loud</small></span></li>
+      </ul>
+      <p>Loudness is judged against the sound itself, so a faint microphone and a strong one give the same picture.</p>
+      <h3>How bright</h3>
+      <ul>
+        <li><canvas data-sound="bright0"></canvas><span>No points<small>dark: oo, a hum</small></span></li>
+        <li><canvas data-sound="bright1"></canvas><span>Four points<small>in between: oh, ah</small></span></li>
+        <li><canvas data-sound="bright2"></canvas><span>Eight points<small>bright: ee, a whistle</small></span></li>
+      </ul>
+      <h3>How long, and the tune</h3>
+      <ul>
+        <li class="wide"><canvas data-sound="beads"></canvas><span>Beads<small>the same sound going on, one bead for each eighth of a second; a bigger bead is louder</small></span></li>
+        <li class="wide"><canvas data-sound="wave"></canvas><span>Beads up and down<small>the note sung a little sharp or flat; a wavering note makes a wavy string</small></span></li>
+        <li class="wide"><canvas data-sound="tune"></canvas><span>The line below<small>the tune: it rises and falls with the notes</small></span></li>
+      </ul>
+      <p>An empty place is silence, as wide as a bead for each eighth of a second.</p>
+      <h3>No note in it</h3>
+      <ul>
         <li><canvas data-sound="rumble"></canvas><span>Two bars<small>a low rumble</small></span></li>
         <li><canvas data-sound="noise"></canvas><span>Star<small>a noise, such as a clap or a breath</small></span></li>
         <li><canvas data-sound="hiss"></canvas><span>Hash<small>a hiss</small></span></li>
-        <li><canvas data-sound="frame"></canvas><span>Black frame<small>one phrase; a pause of three quarters of a second ends it</small></span></li>
       </ul>
-      <p>Sound with no note in it is a black sign over a dotted line.</p>
-      <h3>How loud</h3>
+      <h3>Phrases</h3>
       <ul>
-        <li><canvas data-sound="level0"></canvas><span>Green<small>quiet</small></span></li>
-        <li><canvas data-sound="level1"></canvas><span>Yellow<small>soft</small></span></li>
-        <li><canvas data-sound="level2"></canvas><span>Orange<small>strong</small></span></li>
-        <li><canvas data-sound="level3"></canvas><span>Red<small>loud</small></span></li>
+        <li class="wide"><canvas data-sound="frame"></canvas><span>Frame and star<small>one phrase; a pause of three quarters of a second ends it. The star and the rail take the colours of the note heard most</small></span></li>
       </ul>
-      <p>Loudness is judged against the loudest sound so far, so it does not depend on the microphone.</p>
+      <p>The rail under the top of a frame grows teeth with the number of different notes in the phrase: dotted up to 2, small teeth up to 7, large teeth beyond.</p>
+      <h3>The twelve note names</h3>
+      <p>A note has the colours of its name, the same in every octave.</p>
+      <ul class="alphabet notes" id="names"></ul>
       <h3>Which note</h3>
-      <p>Notes use the letter tiles of the patterns, lowest first. C2 has the tile of the letter a, and each semitone up takes the next tile, up to D7. A sound with several notes at once shows the strongest.</p>
+      <p>The middle of a medallion is a letter tile of the patterns. C2 has the tile of the letter a, and each semitone up takes the next tile, up to D7. A sound with several notes at once shows the strongest.</p>
       <ul class="alphabet notes" id="notes"></ul>
     </div>
     <div id="legend-code">
@@ -502,7 +528,7 @@ document.addEventListener("DOMContentLoaded", function () {
 import { buildPattern, boxAt, outline, saveParts, colourway, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, glyphGrid, letterGrid, squareGrid, ALPHABET } from "./pattern.js";
 import { thumbnail } from "./thumb.js";
 import { partsAt, drawInside, shortCode, plainNumber } from "./inside.js";
-import { SoundReader, drawSound, saySlice, noteName, noteLetter, SLICE, LOW_NOTE, HIGH_NOTE, MAX_SLICES } from "./sound.js";
+import { SoundReader, drawSound, medallion, saySlice, noteName, SLICE, LOW_NOTE, HIGH_NOTE, MAX_SLICES } from "./sound.js";
 import { makeParsers, readCode, LANGUAGE_NAMES } from "./read.js";
 import { parseLink, listRepo, fetchFile, languageOf, LARGE } from "./github.js";
 import { SAMPLES } from "./samples.js";
@@ -723,8 +749,8 @@ function stepSelected(id) { hideBar(); if (mode === "write") markStep(id); }
 function choose(hit) {
   if (mode === "sound") {
     const one = hit.glyph === "sound" && slices[hit.at];
-    const [what, more] = one ? saySlice(one)
-      : ["A phrase", `${hit.to - hit.from} tiles, ${((hit.to - hit.from) * SLICE).toFixed(1).replace(/\.0$/, "")} seconds. It starts ${(hit.from * SLICE).toFixed(1).replace(/\.0$/, "")} seconds in.`];
+    const [what, more] = one ? saySlice(one, current.pattern.levels[hit.at])
+      : ["A phrase", `${((hit.to - hit.from) * SLICE).toFixed(1).replace(/\.0$/, "")} seconds long. It starts ${(hit.from * SLICE).toFixed(1).replace(/\.0$/, "")} seconds in.`];
     tapped = { at: hit.at };
     showBar(hit.glyph, more, false, what);
     placeMarks();
@@ -777,14 +803,14 @@ function convertSound() {
   setStats([
     [(s.slices * SLICE).toFixed(1).replace(/\.0$/, ""), s.slices * SLICE === 1 ? "second" : "seconds"],
     [s.phrases, s.phrases === 1 ? "phrase" : "phrases"],
-    [s.notes, s.notes === 1 ? "tile with a note" : "tiles with a note"],
+    [s.notes, s.notes === 1 ? "note" : "notes"],
     [s.notes ? (s.lowest === s.highest ? noteName(s.lowest) : `${noteName(s.lowest)} to ${noteName(s.highest)}`) : "none", s.lowest === s.highest ? "the only note" : "lowest and highest note"],
   ]);
   note.className = ""; note.textContent = `Drawn from your sound. ${pattern.w} by ${pattern.h} cells.`;
 }
 // While listening: the newest rows of the pattern, redrawn with every new slice.
 function paintLive() {
-  const p = drawSound(slices, { width: +picked("width") }), rows = Math.min(p.h, 30), from = p.h - rows;
+  const p = drawSound(slices, { width: +picked("width") }), rows = Math.min(p.h, 38), from = p.h - rows;
   paint(liveCanvas, { w: p.w, h: rows, cells: p.cells.subarray(from * p.w, p.h * p.w) }, Math.max(6, Math.round(960 / p.w)), { grid: true });
 }
 function heard(fresh) {
@@ -887,27 +913,40 @@ if (window.claude) {                                    // inside Claude a page 
 }
 // The reading guide for sound: its swatches are drawn with the same code as the pattern.
 {
-  const crop = (list, tiles) => {                       // the tiles and their lines, without the frame
-    const p = drawSound(list, { width: 8 + tiles * 6 }), w = tiles * 6 - 1, cells = new Uint8Array(w * 7);
-    for (let r = 0; r < 7; r++) cells.set(p.cells.subarray((4 + r) * p.w + 4, (4 + r) * p.w + 4 + w), r * w);
-    return { w, h: 7, cells };
+  const grid = (rows) => { const w = rows[0].length, cells = new Uint8Array(w * rows.length); rows.forEach((r, y) => cells.set(r, y * w)); return { w, h: rows.length, cells }; };
+  const sound = (extra) => ({ kind: "note", note: 57, hz: 220, db: -20, bright: 0, index: 0, ...extra });
+  const medal = (extra, level) => grid(medallion(sound(extra), level));
+  const only = (keep) => (extra, level) => {                  // a medallion with one of its parts left in colour, the rest left out
+    const rows = medallion(sound(extra), level);
+    return grid(rows.map((r, y) => r.map((ink, x) => (keep(Math.max(Math.abs(x - 4), Math.abs(y - 4))) ? ink : 0))));
   };
-  const one = (extra) => ({ kind: "note", note: 57, hz: 220, level: 3, index: 0, ...extra });
+  // a piece of a real drawing: the rows and columns asked for
+  const piece = (list, width, x0, y0, w, h) => { const p = drawSound(list, { width }), cells = new Uint8Array(w * h); for (let r = 0; r < h; r++) cells.set(p.cells.subarray((y0 + r) * p.w + x0, (y0 + r) * p.w + x0 + w), r * w); return { w, h, cells }; };
+  const run = (...parts) => parts.flatMap(([n, extra]) => Array.from({ length: n }, () => sound(extra))).map((one, index) => ({ ...one, index }));
   const SWATCHES = {
-    note: () => crop([one()], 1), held: () => crop([one(), one({ index: 1 })], 2),
-    rumble: () => crop([one({ kind: "noise", sign: 0 })], 1), noise: () => crop([one({ kind: "noise", sign: 1 })], 1), hiss: () => crop([one({ kind: "noise", sign: 2 })], 1),
-    frame: () => { const p = drawSound([one()], { width: 16 }); return { w: 16, h: 9, cells: p.cells.subarray(0, 16 * 9) }; },
-    level0: () => crop([one({ level: 0 })], 1), level1: () => crop([one({ level: 1 })], 1), level2: () => crop([one({ level: 2 })], 1), level3: () => crop([one({ level: 3 })], 1),
+    middle: () => only((d) => d <= 2)({ bright: 2 }, 3), ring: () => only((d) => d === 3)({ bright: 2 }, 3), points: () => only((d) => d === 4)({ bright: 2 }, 3),
+    black: () => medal({ kind: "noise", sign: 1 }, 2),
+    level0: () => medal({}, 0), level1: () => medal({}, 1), level2: () => medal({}, 2), level3: () => medal({}, 3),
+    bright0: () => medal({ bright: 0 }, 2), bright1: () => medal({ bright: 1 }, 2), bright2: () => medal({ bright: 2 }, 2),
+    rumble: () => medal({ kind: "noise", sign: 0 }, 1), noise: () => medal({ kind: "noise", sign: 1 }, 1), hiss: () => medal({ kind: "noise", sign: 2 }, 1),
+    beads: () => piece(run([1, {}], [1, { db: -20 }], [1, { db: -24 }], [1, { db: -30 }], [1, { db: -40 }]), 48, 14, 5, 26, 9),
+    wave: () => piece(run([1, {}], [1, { hz: 226 }], [1, { hz: 214 }], [1, { hz: 226 }], [1, { hz: 214 }]), 48, 14, 5, 26, 9),
+    tune: () => piece(run([1, { note: 57 }], [1, { note: 60, hz: 261.6 }], [1, { note: 64, hz: 329.6 }], [1, { note: 60, hz: 261.6 }]), 58, 14, 5, 40, 15),
+    frame: () => piece(run([1, {}], [2, { note: 60, hz: 261.6 }]), 36, 0, 0, 36, 22),
   };
-  for (const c of document.querySelectorAll("canvas[data-sound]")) paint(c, SWATCHES[c.dataset.sound](), 4, { grid: false });
-  for (let midi = LOW_NOTE; midi <= HIGH_NOTE; midi++) {           // the 63 notes, each with its name under its tile
-    const li = document.createElement("li"), c = document.createElement("canvas"), label = document.createElement("span");
-    c.setAttribute("aria-hidden", "true");
-    paint(c, letterGrid(noteLetter(midi)), 4, { grid: false });
-    label.textContent = noteName(midi);
-    li.append(c, label);
-    $("notes").append(li);
-  }
+  for (const c of document.querySelectorAll("canvas[data-sound]")) { const g = SWATCHES[c.dataset.sound](); paint(c, g, g.w > 9 ? 3 : 4, { grid: false }); }
+  const list = (id, from, to, name) => {
+    for (let midi = from; midi <= to; midi++) {
+      const li = document.createElement("li"), c = document.createElement("canvas"), label = document.createElement("span");
+      c.setAttribute("aria-hidden", "true");
+      paint(c, only((d) => d <= 2)({ note: midi }, 0), 4, { grid: false });
+      label.textContent = name(midi);
+      li.append(c, label);
+      $(id).append(li);
+    }
+  };
+  list("names", 60, 71, (midi) => noteName(midi).replace(/-?\d+$/, ""));     // the twelve names, each in its colours
+  list("notes", LOW_NOTE, HIGH_NOTE, noteName);                               // the 63 notes, each with its name under its tile
 }
 
 // ---- looking inside a motif -----------------------------------------------

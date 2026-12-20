@@ -143,23 +143,31 @@ Below that comes one line for every bracket the tile sits inside, so brackets in
 
 Sound is the third way in, beside code and motifs. It is drawn with what the patterns already have: the letter tiles, the four inks, the signs, lines under tiles and frames (`sound.js`).
 
-**The mapping**
+**The mapping.** Each thing about the sound has a place of its own in the picture, so the parts can be read one at a time.
 
 | In the sound | In the picture |
 | --- | --- |
-| an eighth of a second | one tile, 5 by 5 cells; tiles run left to right and wrap |
-| the note | the shape of the tile. The 63 letter tiles stand for 63 notes: C2 (65 Hz) has the tile of `a`, and each semitone up takes the next tile through a to z, A to Z, 0 to 9 and `_`, which is D7 (2,349 Hz). Notes outside that range take the nearest tile |
-| how loud | the colour of the tile: green, yellow, orange, red for quiet, soft, strong, loud |
-| the same note held | the solid black line under the tiles runs on; it breaks where the note changes |
-| sound with no note in it | a black sign over a dotted line in the colour of its loudness: two bars for a low rumble, a star for a noise such as a clap or a breath, a hash for a hiss |
-| silence | an empty place, so tiles keep time |
+| a sound as it starts | a medallion, 9 by 9 cells, symmetric like the motifs |
+| which note | the middle of the medallion, 5 by 5: the 63 letter tiles stand for 63 notes. C2 (65 Hz) has the tile of `a`, and each semitone up takes the next tile through a to z, A to Z, 0 to 9 and `_`, which is D7 (2,349 Hz). Notes outside that range take the nearest tile |
+| the name of the note | its colours. A note has three inks, used from the outside of the middle inward. The twelve names have twelve different pairs of main and second ink, the same in every octave, as a name in code has the same colours wherever it appears |
+| how loud | the ring around the middle: none, four marks, dotted, whole, for quiet, soft, strong, loud |
+| how bright | the points outside the ring: none, four, eight. A dark sound is oo or a hum; a bright one is ee or a whistle |
+| how long | one bead after the medallion for each further eighth of a second. The size of a bead is the loudness of that moment |
+| a little sharp or flat | the bead sits a row higher or lower, so a wavering note makes a wavy string |
+| the tune | the line under the medallions: within a phrase the highest note is on its top row and the lowest on its bottom row, and it steps where the note changes |
+| sound with no note in it | a medallion with a black middle: two bars for a low rumble, a star for a noise such as a clap or a breath, a hash for a hiss. It has a ring and no points |
+| silence | an empty place as wide as a bead, so the picture keeps time |
 | a pause of three quarters of a second | the frame ends; each black frame is one phrase |
+| the phrase as a whole | a star opens it, as a star opens a function. The star and the rail under the top of the frame take the colours of the note heard most. The rail grows teeth with the number of different notes: dotted up to 2, small teeth up to 7, large teeth beyond |
+
+The first version drew one tile for every eighth of a second, coloured by loudness alone, over a black line. On a real microphone nearly every tile came out green: loudness was measured against a fixed level that a quiet microphone never reached. Loudness is now judged against the sound itself, and colour belongs to the note.
 
 **Reading the sound** (`SoundReader`). The samples are looked at in windows of about 46 thousandths of a second, each a quarter of a window after the last.
 
 - **Loudness** is the root of the mean square of the window, in decibels.
 - **The note** is found with the YIN method (de Cheveigné and Kawahara, 2002): the shortest shift at which the window matches itself is one period of the note. The search runs on every second sample, between 62 and 2,500 Hz. A window that matches itself poorly at every shift has no note.
 - **Noise** is sorted by how often the window crosses zero, a rough measure of where the noise lies.
+- **Brightness** is measured by how much each sample differs from the next. As a frequency it is that of a plain tone that would change as much: overtones raise it. Below 700 Hz a sound is drawn dark, above 1,500 Hz bright. These two limits are a first guess, set without a real voice to try them on.
 
 A sound that starts or stops inside a window fills only part of it. The note is then looked for in the part that sounds. If that part is too short to tell, and runs to the window's edge, the window is left out of the count: the window beside it holds more of the same sound.
 
@@ -168,13 +176,13 @@ The windows of an eighth of a second are put together into one slice.
 - **Sound or silence.** Sound is what rises 10 decibels above the level of the room. That level is tracked as the quietest stretch heard and creeps up slowly, 4 decibels in ten seconds.
 - **Which slices get a tile.** A slice gets a tile when sound fills at least half of it, measured in steps of 4 thousandths of a second. A sound of four eighths of a second therefore has four tiles wherever it falls, not four or five. A shorter sound, such as a clap, still gets one tile: in the slice that holds it, or in the second one if it lies across two.
 - **Note or noise.** The slice is a note if at least half of its windows that can tell have one, and takes the middle one of their pitches. Otherwise it is noise.
-- **Loudness** is judged against the loudest slice so far, so it does not depend on how sensitive the microphone is: within 6 decibels of it is loud, within 12 strong, within 20 soft.
+- **Loudness** is kept in decibels and judged only when the picture is drawn (`levelsOf`), against the sound itself. The level that nine tenths of the slices stay under counts as loud, and the steps below it are 3, 8 and 14 decibels. So a faint microphone and a strong one give the same picture, and one bang does not make all the rest quiet.
 
 These rules were fixed by trying made-up notes starting at every thousandth of a second: the start and end of a note are never drawn as noise, and a clap of 25 thousandths of a second is never lost.
 
 The same reader takes the microphone's samples as they arrive and a whole sound file. It gives the same slices whatever the size of the pieces the samples come in.
 
-**In the page.** Start listening asks for the microphone, with the browser's speech filters turned off so that any sound is heard as it is. A small script on the audio thread (`listen.js`) hands the samples to the page; a browser without that takes them on the page's own thread. While listening, a strip shows the newest rows. Stop draws the whole pattern in the usual sheet, where the page width, Save image and tapping work as for code: tapping a tile names its note. Two minutes is the most that is drawn. A sound file is decoded by the browser and read the same way.
+**In the page.** Start listening asks for the microphone, with the browser's speech filters turned off so that any sound is heard as it is. A small script on the audio thread (`listen.js`) hands the samples to the page; a browser without that takes them on the page's own thread. While listening, a strip shows the newest rows. Stop draws the whole pattern in the usual sheet, where the page width, Save image and tapping work as for code: tapping a medallion or a bead names its note and says how loud and how bright it was, and tapping a star says how long its phrase is. Two minutes is the most that is drawn. A sound file is decoded by the browser and read the same way.
 
 **What stays private.** Samples are looked at and dropped. Nothing is recorded or sent, and the slices stay in memory only until the page is closed or another sound replaces them. Listening stops when the page is put in the background or another way in is chosen.
 

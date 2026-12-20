@@ -619,9 +619,9 @@ with sync_playwright() as pw:
     ear.goto(URL + "#sound")
     ear.wait_for_selector("#sound:not([hidden])", timeout=15000)
     shown = ear.evaluate("""() => ({ mode: document.querySelector('input[name=mode]:checked').value, read: document.getElementById('read').hidden, style: document.getElementById('opt-style').hidden,
-      guide: !document.getElementById('legend-sound').hidden && document.getElementById('legend-code').hidden, notes: document.querySelectorAll('#notes li').length,
+      guide: !document.getElementById('legend-sound').hidden && document.getElementById('legend-code').hidden, notes: document.querySelectorAll('#notes li').length + document.querySelectorAll('#names li').length,
       note: document.getElementById('note').textContent, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth })""")
-    check(shown == {"mode": "sound", "read": True, "style": True, "guide": True, "notes": 63, "note": "Make a sound above to see its pattern.", "overflow": 0}, "sound: the page opens on Sound to draw, with its own reading guide", shown)
+    check(shown == {"mode": "sound", "read": True, "style": True, "guide": True, "notes": 75, "note": "Make a sound above to see its pattern.", "overflow": 0}, "sound: the page opens on Sound to draw, with its own reading guide", shown)
     ear.click("#mic-start")
     ear.wait_for_selector("#mic-stop:not([hidden])", timeout=15000)
     ear.wait_for_function("() => /Listening, \\d/.test(document.getElementById('sound-status').textContent)", timeout=15000)
@@ -631,15 +631,15 @@ with sync_playwright() as pw:
     ear.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0 && document.getElementById('drawing').hidden", timeout=20000)
     heard = ear.evaluate("() => ({ status: document.getElementById('sound-status').textContent, stats: [...document.querySelectorAll('#stats li')].map((li) => li.textContent), live: document.getElementById('live').hidden, start: !document.getElementById('mic-start').hidden })")
     check(heard["status"].startswith("Heard ") and heard["live"] and heard["start"], "sound: Stop ends the listening and draws the pattern", heard)
-    # where the tune falls on the eighths of a second depends on when the microphone opens, so the count may differ by a tile or two
-    tiles = int(re.match(r"\d+", heard["stats"][2]).group()) if len(heard["stats"]) == 4 else 0
-    check(heard["stats"][1] == "2phrases" and 26 <= tiles <= 31 and heard["stats"][3] == "A3 to A4lowest and highest note", "sound: the tune from the microphone is read as its notes", heard["stats"])
-    # tap the first tile: the first note of the tune
-    ear.evaluate("() => document.getElementById('pattern').scrollIntoView({ block: 'center' })")
+    check(heard["stats"][1:] == ["2phrases", "7notes", "A3 to A4lowest and highest note"], "sound: the tune from the microphone is read as its notes", heard["stats"])
+    # tap the first medallion, beside the star that opens the phrase: the first note of the tune
+    ear.evaluate("() => document.getElementById('pattern').scrollIntoView({ block: 'start' })")
     img = ear.locator("#pattern img").first.bounding_box(); cell = img["width"] / 40
-    ear.mouse.click(img["x"] + cell * 6.5, img["y"] + cell * 6.5)
+    ear.mouse.click(img["x"] + cell * 18.5, img["y"] + cell * 10.5)
     bar = ear.evaluate("() => ({ what: document.getElementById('tapped-what').textContent, text: document.getElementById('tapped-text').textContent, inside: !document.getElementById('tapped-inside').hidden, marks: document.querySelectorAll('#pattern .mark').length })")
-    check(bar["what"] == "The note A3" and "220 Hz" in bar["text"] and "letter v" in bar["text"] and not bar["inside"] and bar["marks"] == 1, "sound: tapping a tile names its note", bar)
+    check(bar["what"] == "The note A3" and "220 Hz" in bar["text"] and "loud" in bar["text"] and not bar["inside"] and bar["marks"] == 1, "sound: tapping a medallion names its note and says how loud it is", bar)
+    ear.mouse.click(img["x"] + cell * 8.5, img["y"] + cell * 10.5)
+    check(ear.inner_text("#tapped-what") == "A phrase", "sound: tapping the star says how long the phrase is", ear.inner_text("#tapped-text"))
     ear.click("#tapped-close")
     ear.click("#save")
     ear.wait_for_selector("#save-box[open]", timeout=5000)
@@ -658,7 +658,7 @@ with sync_playwright() as pw:
     ear.wait_for_function("() => document.getElementById('sound-status').textContent.startsWith('Read ')", timeout=30000)
     ear.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0 && document.getElementById('drawing').hidden", timeout=20000)
     filed = ear.evaluate("() => ({ status: document.getElementById('sound-status').textContent, stats: [...document.querySelectorAll('#stats li')].map((li) => li.textContent), clear: !document.getElementById('sound-clear').hidden })")
-    check(filed["status"] == "Read 8.8 seconds from tune.wav." and filed["stats"] == ["8.8seconds", "2phrases", "28tiles with a note", "A3 to A4lowest and highest note"] and filed["clear"], "sound: a sound file is read into the same notes", filed)
+    check(filed["status"] == "Read 8.8 seconds from tune.wav." and filed["stats"] == ["8.8seconds", "2phrases", "7notes", "A3 to A4lowest and highest note"] and filed["clear"], "sound: a sound file is read into the same notes", filed)
     ear.click("#sound-clear")
     check(ear.inner_text("#note") == "Make a sound above to see its pattern." and ear.locator("#pattern img").count() == 0, "sound: Clear empties the pattern")
     ear.set_input_files("#sound-file", {"name": "notes.txt", "mimeType": "text/plain", "buffer": b"not a sound"})
@@ -674,7 +674,7 @@ with sync_playwright() as pw:
     check(not hosted.is_visible("#mic-start") and "cannot use the microphone" in hosted.inner_text("#sound-status"), "inside Claude: no microphone button, and the page says why", hosted.inner_text("#sound-status"))
     hosted.set_input_files("#sound-file", str(tune))
     hosted.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0 && document.getElementById('sound-status').textContent.startsWith('Read ')", timeout=30000)
-    check(hosted.locator("#stats li").nth(2).inner_text().replace("\n", "") == "28tiles with a note", "inside Claude: a sound file is drawn", hosted.inner_text("#stats"))
+    check(hosted.locator("#stats li").nth(2).inner_text().replace("\n", "") == "7notes", "inside Claude: a sound file is drawn", hosted.inner_text("#stats"))
     check(not sound_errors, "sound: the page logged no errors", sound_errors)
     listener.close()
     shutil.rmtree(tune.parent, ignore_errors=True)
