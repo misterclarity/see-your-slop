@@ -3,7 +3,7 @@
 // Run from the repository root.
 import { ALPHABET, letterRows, glyphGrid } from '../site/pattern.js';
 import { SIGNS } from '../site/inside.js';
-import { SoundReader, readSound, drawSound, phrasesOf, eventsOf, levelsOf, medallion, saySlice, noteName, noteLetter, noteColours,
+import { SoundReader, readSound, drawSound, phrasesOf, eventsOf, levelsOf, medallion, sayAt, soundAround, withoutTaps, noteName, noteLetter, noteColours,
   SLICE, LOW_NOTE, HIGH_NOTE, PHRASE_GAP, NOISE_SIGNS, MAX_SLICES, LAYOUT, LAYOUTS, LOOKS, synth, wavOf, packSound, unpackSound, PLAY_RATE } from '../site/sound.js';
 
 let fails = 0;
@@ -553,10 +553,55 @@ const written = {};
     check(file.getInt16(44 + at * 2, true) === Math.round(sound[at] * 32767) && wavOf(new Float32Array([2, -2])).byteLength === 48 && new DataView(wavOf(new Float32Array([2, -2]))).getInt16(44, true) === 32767, 'played: its samples are the sound, kept within what the file can hold');
   }
 }
+// ---- a held sound is one thing: a string, words that say which part was asked about, and what a short noise is called
 {
-  const levels = levelsOf(slices);
-  check(saySlice(slices[0], levels[0]).join(' | ') === 'The note A3 | About 220 Hz, loud, a dark sound. 0 seconds in.' && saySlice(slices[22], levels[22])[1] === 'A hiss, strong. 2.8 seconds in.' && saySlice(slices[5], -1)[0] === 'Silence',
-    'a slice in words', [saySlice(slices[0], levels[0]), saySlice(slices[22], levels[22])]);
+  const { made, N, Q, X, linesOf } = written;
+  const list = made(N(57, 4), Q(1), X(2), Q(1), X(2, 3), Q(1), X(0), X(1), N(60, 1), N(62, 2, 30)), levels = levelsOf(list);
+  const said = (at) => sayAt(list, at, levels).join(' | ');
+  check(String(soundAround(list, 2)) === '0,4' && String(soundAround(list, 5)) === '5,6' && String(soundAround(list, 8)) === '7,10' && String(soundAround(list, 11)) === '11,12' && String(soundAround(list, 15)) === '14,16',
+    'the slices of one sound: a note that is held, or a noise of one kind that goes on');
+  check(said(0) === 'The note A3, held 0.5 seconds: its start | About 220 Hz, loud, a middle sound. 0 seconds in.', 'words: a medallion is where a held note starts', said(0));
+  check(said(2) === 'The note A3, held 0.5 seconds: bead 2 of 3 | About 220 Hz, loud. 0.3 seconds in.', 'words: a bead is the same note going on, and says which bead', said(2));
+  check(said(13) === 'The note C4 | About 262 Hz, loud, a middle sound. 1.6 seconds in.', 'words: a note of one slice is just the note', said(13));
+  check(said(15) === 'The note D4, held 0.25 seconds: bead 1 of 1 | About 299 Hz, a little sharp, loud. 1.9 seconds in.', 'words: a bead above the string says the note was a little sharp', said(15));
+  check(said(5) === 'A snap or a click | A short sound with no note in it, loud. 0.6 seconds in.' && said(12).startsWith('A clap or a tap | A short sound') && said(11).startsWith('A thump | A short sound'),
+    'words: a short sound with no note is a thump, a clap or a snap, by how high it lies', [said(5), said(11), said(12)]);
+  check(said(7) === 'A hiss, held 0.38 seconds: its start | A sound with no note in it, loud. 0.9 seconds in.' && said(8) === 'A hiss, held 0.38 seconds: bead 1 of 2 | A sound with no note in it, loud. 1 second in.',
+    'words: a high sound with no note is a hiss only when it goes on', [said(7), said(8)]);
+  check(sayAt(list, 4, levels)[0] === 'Silence', 'words: silence');
+  {
+    const levels2 = levelsOf(slices), first = sayAt(slices, 0, levels2), bead = sayAt(slices, 1, levels2);
+    check(/^The note A3, held [\d.]+ seconds: its start$/.test(first[0]) && first[1] === 'About 220 Hz, loud, a dark sound. 0 seconds in.' && /^The note A3, held [\d.]+ seconds: bead 1 of \d+$/.test(bead[0]), 'words: the made-up sound starts with a held A3', [first, bead]);
+  }
+  // the string: from a medallion through its beads, in the colour of the sound, and nowhere else
+  for (const look of LOOKS) {
+    const p = drawSound(list, { width: 120, look }), at = (x, y) => p.cells[y * p.w + x], boxOf = (i) => p.boxes.find((b) => b.glyph === 'sound' && b.at === i);
+    const between = (i, j) => { const a = boxOf(i), b = boxOf(j), ly = a.h === 9 ? a.y : a.y - 2, inks = []; for (let x = a.x + a.w; x < b.x; x++) inks.push(at(x, ly + 4)); return inks.join(); };
+    const red = String(noteColours(57)[0]);
+    check(between(0, 1) === red && between(1, 2) === red && between(2, 3) === red, `${look}: a held note is on one string, in its colour`, [between(0, 1), between(1, 2)]);
+    check(between(7, 8) === '1' && between(8, 9) === '1', `${look}: a held noise is on a black string`);
+    check(between(11, 12) === '0', `${look}: two noises of different kinds are not on one string`, between(11, 12));
+    const lone = boxOf(13), next = boxOf(14), ly = lone.y, gap = []; for (let x = lone.x + 9; x < next.x; x++) gap.push(at(x, ly + 4));
+    check(gap.every((ink) => ink === 0), `${look}: two sounds that follow each other are not on one string`, gap);
+    const last = boxOf(3); check(at(last.x + 3, last.y + 2) === 0, `${look}: the string ends with the last bead`);
+  }
+  {
+    // a held note that runs on to the next line: the string starts again with the first bead there
+    const long = made(N(57, 12)), p = drawSound(long, { width: 40 }), band = p.boxes.find((b) => b.band), lines = linesOf(p, band), second = lines[1].list;
+    const at = (x, y) => p.cells[y * p.w + x];
+    check(lines.length > 1 && at(second[0].x - 1, lines[1].ly + 4) === 0 && at(second[0].x + 3, lines[1].ly + 4) === noteColours(57)[0], 'the string of a note that runs on starts again on the next line');
+  }
+  // ---- the taps on Start and Stop are left out of a microphone recording
+  const kinds = (given) => given.map((one) => (one.kind === 'note' ? 'n' : one.kind === 'noise' ? '=*#'[one.sign] : '.')).join('');
+  const tapped = made(X(0), N(57, 4), Q(2), X(1), Q(1));
+  check(kinds(withoutTaps(tapped)) === '.nnnn....' && kinds(tapped) === '=nnnn..*.' && withoutTaps(tapped).every((one, i) => one.index === i), 'taps: a thump at the very start and a tap at the very end become silence, and the recording itself is left as it was', kinds(withoutTaps(tapped)));
+  check(kinds(withoutTaps(made(Q(1), X(1, 2), N(57, 3)))) === '...nnn' && kinds(withoutTaps(made(Q(2), X(1), N(57, 3), Q(4)))) === '..*nnn....', 'taps: a short noise that begins in the first quarter second is left out; one that begins later is kept');
+  check(kinds(withoutTaps(made(X(2, 3), N(57, 3), Q(4)))) === '###nnn....' && kinds(withoutTaps(made(N(57, 3), Q(1), X(2, 4)))) === 'nnn.####', 'taps: a noise that goes on for longer than a quarter second is kept, at the start and at the end');
+  check(kinds(withoutTaps(made(N(57, 3), Q(1), X(1), Q(2)))) === 'nnn....' && kinds(withoutTaps(made(N(57, 3), X(1), Q(3)))) === 'nnn*...' && kinds(withoutTaps(made(Q(3), N(57, 3), X(0), X(2)))) === '...nnn..',
+    'taps: a short noise that ends in the last three slices is left out; one that ended earlier is kept');
+  check(kinds(withoutTaps(tapped, { end: false })) === '.nnnn..*.' && kinds(withoutTaps(tapped, { start: false })) === '=nnnn....', 'taps: the start alone, or the end alone');
+  check(kinds(withoutTaps(made(N(57, 2), Q(3), N(60, 2)))) === 'nn...nn' && kinds(withoutTaps([])) === '' && kinds(withoutTaps(made(X(1)))) === '.', 'taps: notes at the start and at the end are kept');
+  check(drawSound(withoutTaps(tapped), { width: 80 }).stats.noises === 0 && drawSound(tapped, { width: 80 }).stats.noises === 2, 'taps: without them, no black medallion is drawn');
 }
 
 console.log(fails ? `sound: ${fails} FAILED` : 'sound: all passed');

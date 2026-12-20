@@ -152,10 +152,10 @@ Sound is the third way in, beside code and motifs. It is drawn with what the pat
 | the name of the note | its colours. A note has three inks, used from the outside of the middle inward. The twelve names have twelve different pairs of main and second ink, the same in every octave, as a name in code has the same colours wherever it appears |
 | how loud | the ring around the middle: none, four marks, dotted, whole, for quiet, soft, strong, loud |
 | how bright | the points outside the ring: none, four, eight. A dark sound is oo or a hum; a bright one is ee or a whistle |
-| how long | one bead after the medallion for each further eighth of a second. The size of a bead is the loudness of that moment |
-| a little sharp or flat | the bead sits a row higher or lower, so a wavering note makes a wavy string |
+| how long | one bead after the medallion for each further eighth of a second, on a string from the medallion, so a held sound is seen as one thing. The size of a bead is the loudness of that moment |
+| a little sharp or flat | the bead sits a row above or below the string, so a wavering note goes up and down |
 | the tune | the line under the medallions: within a phrase the highest note is on its top row and the lowest on its bottom row, and it steps where the note changes |
-| sound with no note in it | a medallion with a black middle: two bars for a low rumble, a star for a noise such as a clap or a breath, a hash for a hiss. It has a ring and no points |
+| sound with no note in it | a medallion with a black middle. Its sign says how high the sound lies: two bars for low, a star for in between, a hash for high. Whether it is short or goes on is seen from its beads, and it is named for both: a thump or a rumble, a clap or a breath, a snap or a hiss. It has a ring and no points |
 | silence | an empty place as wide as a bead, so the picture keeps time |
 | a pause of three quarters of a second | the frame ends; each black frame is one phrase |
 | the phrase as a whole | a star opens it, as a star opens a function. The star and the rail under the top of the frame take the colours of the note heard most. The rail grows teeth with the number of different notes: dotted up to 2, small teeth up to 7, large teeth beyond |
@@ -203,7 +203,7 @@ These rules were fixed by trying made-up notes starting at every thousandth of a
 
 The same reader takes the microphone's samples as they arrive and a whole sound file. It gives the same slices whatever the size of the pieces the samples come in.
 
-**In the page.** Start listening asks for the microphone, with the browser's speech filters turned off so that any sound is heard as it is. A small script on the audio thread (`listen.js`) hands the samples to the page; a browser without that takes them on the page's own thread. While listening, a strip shows the newest rows. Stop draws the whole pattern in the usual sheet, where the page width, Save image and tapping work as for code, and Layout takes the place of Style: tapping a medallion or a bead names its note and says how loud and how bright it was, and tapping a star says how long its phrase is. Two minutes is the most that is drawn. A sound file is decoded by the browser and read the same way.
+**In the page.** Start listening asks for the microphone, with the browser's speech filters turned off so that any sound is heard as it is. A small script on the audio thread (`listen.js`) hands the samples to the page; a browser without that takes them on the page's own thread. While listening, a strip shows the newest rows. Stop draws the whole pattern in the usual sheet, where the page width, Save image and tapping work as for code, and Layout takes the place of Style: tapping a medallion or a bead names its note, and tapping a star says how long its phrase is. A held note is one sound drawn as several pieces, so the words say which piece was tapped, "its start" or "bead 2 of 3", and the frame goes round the whole note. The first version gave a medallion and its beads the same words and a frame each, which made one note look like several different symbols with the same meaning. Two minutes is the most that is drawn. A sound file is decoded by the browser and read the same way.
 
 **Playing back** (`synth`, `wavOf`). Play makes sound again from the slices: the whole drawing, or the phrase or the one sound that was tapped. A frame on the pattern follows what is sounding.
 
@@ -215,6 +215,8 @@ The same reader takes the microphone's samples as they arrive and a whole sound 
 Read by `SoundReader`, the played sound gives the same slices: of 2,400 made-up slices nearly every note comes back as itself and silence stays silent. A quiet noise may be too soft to be heard again.
 
 **Sharing by link** (`packSound`, `unpackSound`). Share link packs the slices and the look and layout into letters after the `#` of the page's address. A browser does not send that part to the server, so opening a link tells GitHub nothing about the drawing. There is no sound in a link: a note takes 18 bits (which note, how loud, how bright, how sharp or flat in hundredths of a semitone), a noise 6, and a run of silence 8, six bits to a letter. Ten seconds of singing is about 250 letters and the two minutes that can be drawn fit in under 3,000. Loudness is packed as its step, and unpacks to decibels that `levelsOf` reads as the same step, so the opened drawing is the same picture cell for cell. A string that is not a whole drawing unpacks to nothing and the page says so. Once another sound is drawn the address goes back to plain `#sound`. Inside Claude the link leads to the public site.
+
+**The taps on Start and Stop.** A finger on the glass is heard by the microphone. In a microphone recording, a sound with no note that is at most a quarter of a second long becomes silence if it begins in the first quarter second or ends in the last three slices (`withoutTaps`). A sound file is drawn as it is.
 
 **What stays private.** Samples are looked at and dropped. Nothing is recorded or sent, and the slices stay in memory only until the page is closed or another sound replaces them. They leave the page only when Share link is used, and then as the notes in the link, which goes where the person sends it. Listening stops when the page is put in the background or another way in is chosen.
 

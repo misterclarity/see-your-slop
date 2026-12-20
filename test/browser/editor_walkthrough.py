@@ -64,8 +64,8 @@ STATE = """() => ({
   open: document.querySelector('#editor li.step.sel')?.dataset.id || null,
   overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth })"""
 
-def write_tune(path):
-    """A made-up tune as a WAV file: notes loud and soft, pauses, a hiss, then silence."""
+def write_tune(path, thump=False):
+    """A made-up tune as a WAV file: notes loud and soft, pauses, a hiss, then silence. With `thump`, it starts with a short low knock, like a finger on the glass."""
     rate = 48000
     def tone(midi, secs, amp):
         hz = 440 * 2 ** ((midi - 69) / 12)
@@ -79,6 +79,10 @@ def write_tune(path):
         return out
     samples = quiet(0.5) + tone(57, 0.5, 0.3) + tone(60, 0.25, 0.3) + tone(64, 0.25, 0.3) + tone(69, 0.75, 0.3) + quiet(0.25) + tone(67, 0.5, 0.12) + tone(64, 0.5, 0.05)
     samples += quiet(1.0) + hiss(0.25) + quiet(0.125) + hiss(0.125) + tone(57, 0.75, 0.3) + quiet(3.0)
+    if thump:
+        rnd, kept = random.Random(9), 0.0
+        for i in range(int(0.04 * rate)):
+            kept = 0.9 * kept + rnd.uniform(-1, 1); samples[i] = max(-1.0, min(1.0, 0.12 * kept))
     with wave.open(str(path), "wb") as out:
         out.setnchannels(1); out.setsampwidth(2); out.setframerate(rate)
         out.writeframes(b"".join(struct.pack("<h", int(max(-1.0, min(1.0, v)) * 32767)) for v in samples))
@@ -648,7 +652,12 @@ with sync_playwright() as pw:
     img = ear.locator("#pattern img").first.bounding_box(); cell = img["width"] / 40
     ear.mouse.click(img["x"] + cell * 18.5, img["y"] + cell * 10.5)
     bar = ear.evaluate("() => ({ what: document.getElementById('tapped-what').textContent, text: document.getElementById('tapped-text').textContent, inside: !document.getElementById('tapped-inside').hidden, marks: document.querySelectorAll('#pattern .mark').length })")
-    check(bar["what"] == "The note A3" and "220 Hz" in bar["text"] and "loud" in bar["text"] and not bar["inside"] and bar["marks"] == 1, "sound: tapping a medallion names its note and says how loud it is", bar)
+    check(bar["what"] == "The note A3, held 0.5 seconds: its start" and "220 Hz" in bar["text"] and "loud" in bar["text"] and not bar["inside"] and bar["marks"] == 1, "sound: tapping a medallion names its note, says that it is where a held note starts, and how loud it is", bar)
+    whole = ear.evaluate("() => { const m = document.querySelector('#pattern .mark'); return [parseFloat(m.style.left), parseFloat(m.style.width), parseFloat(m.style.height)]; }")
+    check(abs(whole[1] - (21 * cell + 6)) < 2 and abs(whole[2] - (9 * cell + 6)) < 2, "sound: the frame goes round the whole held note, from its medallion to its last bead", [whole, cell])
+    ear.mouse.click(img["x"] + cell * 29.5, img["y"] + cell * 10.5)
+    bead = ear.evaluate("() => ({ what: document.getElementById('tapped-what').textContent, text: document.getElementById('tapped-text').textContent, marks: document.querySelectorAll('#pattern .mark').length, at: (() => { const m = document.querySelector('#pattern .mark'); return [parseFloat(m.style.left), parseFloat(m.style.width)]; })() })")
+    check(bead["what"] == "The note A3, held 0.5 seconds: bead 2 of 3" and bead["marks"] == 1 and bead["at"] == whole[:2] and "sound." not in bead["text"], "sound: tapping a bead says it is the same note going on, and marks the same whole note", bead)
     ear.mouse.click(img["x"] + cell * 8.5, img["y"] + cell * 10.5)
     check(ear.inner_text("#tapped-what") == "A phrase", "sound: tapping the star says how long the phrase is", ear.inner_text("#tapped-text"))
     ear.click("#tapped-close")
@@ -722,14 +731,15 @@ with sync_playwright() as pw:
     ear.evaluate("() => document.getElementById('pattern').scrollIntoView({ block: 'start' })")
     img = ear.locator("#pattern img").first.bounding_box()
     ear.mouse.click(img["x"] + cell * 21.5, img["y"] + cell * 18.5)
-    check(ear.inner_text("#tapped-what") == "The note A3", "woven: tapping a medallion still names its note", ear.inner_text("#tapped-what"))
+    check(ear.inner_text("#tapped-what").startswith("The note A3, held"), "woven: tapping a medallion still names its note", ear.inner_text("#tapped-what"))
 
     # playing back: Play turns into Stop, a frame follows the sound, and a tapped sound plays by itself
     check(ear.is_visible("#tapped-play") and ear.inner_text("#tapped-play") == "Play this" and ear.is_enabled("#play"), "play: a drawing can be played, and so can the sound that was tapped")
     ear.click("#tapped-play")
     ear.wait_for_selector("#pattern .mark.now", timeout=5000)
     part = ear.evaluate("() => ({ label: document.getElementById('tapped-play').textContent, whole: document.getElementById('play').textContent, marks: document.querySelectorAll('#pattern .mark.now').length, tapped: document.querySelectorAll('#pattern .mark:not(.now)').length })")
-    check(part == {"label": "Stop", "whole": "Play", "marks": 1, "tapped": 1}, "play: the tapped sound plays, with a frame of its own beside the tapped one", part)
+    # in the woven look on a page 40 cells wide this note runs on to a second line, so the tapped note has a frame on each
+    check(part == {"label": "Stop", "whole": "Play", "marks": 1, "tapped": 2}, "play: the tapped sound plays, with a frame of its own beside those of the tapped note", part)
     ear.wait_for_function("() => window.__player.kinds.length > 0", timeout=5000)
     how = ear.evaluate("() => window.__player")
     check(how["asked"] == 1 and how["started"] == 1 and how["sources"] == 0 and how["kinds"][0].startswith("audio/wav ") and int(how["kinds"][0].split()[1]) == 44 + 4 * 6000 * 2,
@@ -811,6 +821,35 @@ with sync_playwright() as pw:
     check(hosted.input_value("#sound-link").startswith("https://misterclarity.github.io/see-your-slop/#sound=") and hosted.inner_text("#sound-shared").startswith("Copy this link."), "inside Claude: where a link cannot be copied it is shown, and it leads to the public site", hosted.input_value("#sound-link")[:80])
     check(not sound_errors, "sound: the page logged no errors", sound_errors)
     listener.close()
+
+    # ---- the tap on Start is not part of the sound: a knock at the very start of what the microphone hears is left out
+    knocked = tune.with_name("knocked.wav")
+    write_tune(knocked, thump=True)
+    tapper = pw.chromium.launch(**({"executable_path": chrome} if chrome else {}), args=["--no-sandbox", "--use-fake-ui-for-media-stream",
+        "--use-fake-device-for-media-stream", f"--use-file-for-fake-audio-capture={knocked}%noloop"])
+    knock = tapper.new_context(viewport={"width": 390, "height": 844}, permissions=["microphone"]).new_page()
+    knock.on("pageerror", lambda e: sound_errors.append("uncaught: " + str(e)[:300]))
+    knock.goto(URL + "#sound")
+    knock.wait_for_selector("#sound:not([hidden])", timeout=15000)
+    def first_sound(page):
+        page.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0 && document.getElementById('drawing').hidden", timeout=20000)
+        page.evaluate("() => document.getElementById('pattern').scrollIntoView({ block: 'start' })")
+        box = page.locator("#pattern img").first.bounding_box(); cell = box["width"] / 40
+        page.mouse.click(box["x"] + cell * 18.5, box["y"] + cell * 10.5)
+        what = page.inner_text("#tapped-what")
+        page.click("#tapped-close")
+        return what
+    knock.click("#mic-start")
+    knock.wait_for_function("() => { const m = /Listening, ([\\d.]+) seconds/.exec(document.getElementById('sound-status').textContent); return m && +m[1] >= 3; }", timeout=30000)
+    knock.click("#mic-stop")
+    heard_first = first_sound(knock)
+    knock.set_input_files("#sound-file", str(knocked))
+    knock.wait_for_function("() => document.getElementById('sound-status').textContent.startsWith('Read ')", timeout=30000)
+    knock.wait_for_timeout(400)
+    filed_first = first_sound(knock)
+    check(heard_first.startswith("The note A3") and filed_first in ("A thump", "A clap or a tap", "A snap or a click"),
+          "taps: a knock at the very start is left out of a microphone recording, and kept when the same sound comes from a file", [heard_first, filed_first])
+    tapper.close()
     shutil.rmtree(tune.parent, ignore_errors=True)
 
 server.shutdown()

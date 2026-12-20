@@ -23,7 +23,9 @@ export const PHRASE_GAP = 6;                // silent slices that end a phrase: 
 export const LEVEL_WORDS = ["quiet", "soft", "strong", "loud"];
 export const BRIGHT_WORDS = ["a dark sound", "a middle sound", "a bright sound"];
 export const NOISE_SIGNS = ["=", "*", "#"]; // sound with no note in it: a low rumble, a middle noise, a hiss
-export const NOISE_WORDS = ["A low rumble", "A noise", "A hiss"];
+// What a sound with no note is called: one slice long it is a tap of some kind, and if it goes on it is a rumble, a breath or a hiss.
+export const SHORT_NOISE = ["A thump", "A clap or a tap", "A snap or a click"];
+export const HELD_NOISE = ["A low rumble", "A noise, such as a breath", "A hiss"];
 export const MAX_SLICES = 960;              // two minutes
 
 const NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
@@ -323,8 +325,8 @@ const ground = (u, v, key) => {
  *   a frame      one phrase. Its rail has bigger teeth the more different notes the phrase holds, and
  *                its star is in the colours of the note heard most in it.
  *   a medallion  a sound as it starts: which note, how loud, how bright (see medallion)
- *   beads        the same sound going on, one for each eighth of a second; they sit higher or lower
- *                when the note is sung a little sharp or flat, so a wavering note makes a wavy string
+ *   beads        the same sound going on, one for each eighth of a second, on a string from its medallion.
+ *                They sit above or below the string when the note is sung a little sharp or flat.
  *   an empty place  silence, as wide as a bead for each eighth of a second
  *   the tune     "line": a line below that rises and falls with the notes of the phrase.
  *                "woven": the sounds lie on paper with a black edge, on a ground in the colours of the
@@ -435,6 +437,9 @@ export function drawSound(slices, { width = 80, look = "line", teeth = LAYOUT.te
           const off = isNote ? 12 * Math.log2(s.hz / 440) + 69 - p.e.note : 0, lift = off > 0.2 ? -1 : off < -0.2 ? 1 : 0;
           BEADS[levels[at]].forEach((r, dy) => { for (let dx = 0; dx < 3; dx++) if (r[dx] === "#") set(p.x + dx, ly + 3 + lift + dy, inks[0]); });
           boxes.push({ at, glyph: "sound", x: p.x, y: ly + 2, w: 3, h: 5 });
+          // the string: a bead hangs on the medallion or the bead before it, so a held sound is seen as one thing
+          const held = ps[i - 1];
+          if (held && held.e === p.e) for (let sx = held.x + held.w; sx < p.x; sx++) set(sx, ly + 4, inks[0]);
         }
         if (!isNote || woven) { before = null; return; }
         // the line of the tune under a note. It runs on to the next piece when the tune goes on there.
@@ -467,12 +472,49 @@ export function drawSound(slices, { width = 80, look = "line", teeth = LAYOUT.te
   return { w: width, h, cells, boxes, levels, stats: { slices: slices.length, phrases: phrases.length, notes, noises, lowest, highest } };
 }
 
-/** What one slice is, in words: [what, more]. `level` is its loudness, from levelsOf. */
-export function saySlice(s, level) {
-  const when = `${(s.index * SLICE).toFixed(1).replace(/\.0$/, "")} seconds in`;
-  if (s.kind === "note") return [`The note ${noteName(s.note)}`, `About ${Math.round(s.hz)} Hz, ${LEVEL_WORDS[level]}, ${BRIGHT_WORDS[s.bright]}. ${when}.`];
-  if (s.kind === "noise") return ["Sound with no note in it", `${NOISE_WORDS[s.sign]}, ${LEVEL_WORDS[level]}. ${when}.`];
-  return ["Silence", `${when}.`];
+/** The slices around `at` that are one sound, [from, to): a note that is held, or a noise of one kind that goes on. */
+export function soundAround(slices, at) {
+  const s = slices[at], same = (o) => o && o.kind === s.kind && (s.kind === "note" ? o.note === s.note : s.kind === "noise" ? o.sign === s.sign : true);
+  let from = at, to = at + 1;
+  while (from > 0 && same(slices[from - 1])) from--;
+  while (to < slices.length && same(slices[to])) to++;
+  return [from, to];
+}
+
+/**
+ * What is drawn for slice `at`, in words: [what, more]. `levels` is the loudness of every slice, from levelsOf.
+ * A sound that is held has a medallion where it starts and a bead for each further eighth of a second: the words
+ * say which of these was asked about, so that the two are known for parts of one sound.
+ */
+export function sayAt(slices, at, levels) {
+  const s = slices[at], [from, to] = soundAround(slices, at), n = to - from;
+  const seconds = (v, places) => { const text = String(+v.toFixed(places)); return `${text} ${text === "1" ? "second" : "seconds"}`; };
+  const when = `${seconds(s.index * SLICE, 1)} in`;
+  if (s.kind === "quiet") return ["Silence", `${when}.`];
+  const part = n === 1 ? "" : `, held ${seconds(n * SLICE, 2)}: ${at === from ? "its start" : `bead ${at - from} of ${n - 1}`}`;
+  if (s.kind === "noise") return [(n === 1 ? SHORT_NOISE : HELD_NOISE)[s.sign] + part, `${n === 1 ? "A short sound" : "A sound"} with no note in it, ${LEVEL_WORDS[levels[at]]}. ${when}.`];
+  // a bead shows how loud that moment was, and whether the note was sung a little sharp or flat; brightness is drawn on the medallion only
+  const off = 12 * Math.log2(s.hz / 440) + 69 - s.note, tuned = off > 0.2 ? "a little sharp, " : off < -0.2 ? "a little flat, " : "";
+  return [`The note ${noteName(s.note)}${part}`, at === from ? `About ${Math.round(s.hz)} Hz, ${LEVEL_WORDS[levels[at]]}, ${BRIGHT_WORDS[s.bright]}. ${when}.` : `About ${Math.round(s.hz)} Hz, ${tuned}${LEVEL_WORDS[levels[at]]}. ${when}.`];
+}
+
+/**
+ * A recording from the microphone without the taps that started and stopped it. A sound with no note, at most a
+ * quarter of a second long, becomes silence if it begins in the first quarter second (`start`) or ends in the last
+ * (`end`). The last slice of a recording is seldom a whole one, so the end is taken as the last three slices.
+ */
+export function withoutTaps(slices, { start = true, end = true } = {}) {
+  const out = slices.slice(), tap = 2;
+  const drop = (i) => {
+    if (i < 0 || i >= out.length || out[i].kind !== "noise") return;
+    let from = i, to = i + 1;
+    while (from > 0 && out[from - 1].kind === "noise") from--;
+    while (to < out.length && out[to].kind === "noise") to++;
+    if (to - from <= tap) for (let k = from; k < to; k++) out[k] = { kind: "quiet", index: out[k].index };
+  };
+  if (start) for (let i = 0; i < tap; i++) drop(i);
+  if (end) for (let i = out.length - tap - 1; i < out.length; i++) drop(i);
+  return out;
 }
 
 // ------------------------------------------------------------- playing back
