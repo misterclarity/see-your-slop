@@ -284,13 +284,29 @@ export function medallion(s, level) {
 // A bead stands for each further eighth of a second of the same sound. Its size is the loudness of that moment.
 const BEADS = [["...", ".#.", "..."], [".#.", "###", ".#."], ["###", "#.#", "###"], ["###", "###", "###"]];
 
+// ------------------------------------------------------------- layout
 /**
- * Draw slices on a page `width` cells wide. Returns a pattern like buildPattern's:
- * { w, h, cells, boxes, stats }. Each medallion and bead has a box whose `at` is the number of its
- * slice; each phrase has a box for its star and one, with `band` set, for its frame, both with a
- * negative `at` and the slices it runs `from` and `to`.
+ * How a drawing is laid out. These are the values a drawing has when nothing is asked for.
+ *   teeth    "top": the toothed rail runs under the top of each frame. "around": along all four sides.
+ *   align    "left", "centre", "right" or "justify": where the lines of a phrase sit between its margins
+ *   spacing  the height of a line: 1, 1.5 or 2 times the usual
+ *   between  empty rows between one phrase and the next
+ *   margin   more empty cells between a frame and what is in it, on all four sides
+ * Only "justify" changes what can be read: it stretches the spaces, so an empty place no longer measures silence.
+ */
+export const LAYOUT = { teeth: "top", align: "left", spacing: 1, between: 2, margin: 0 };
+/** The values the page offers for each. */
+export const LAYOUTS = { teeth: ["top", "around"], align: ["left", "centre", "right", "justify"], spacing: [1, 1.5, 2], between: [2, 6, 12], margin: [0, 3, 6] };
+// The teeth of a rail: how deep the tooth is at each place along it, over and over. More different notes in a phrase, bigger teeth.
+const TEETH = [[1, 0], [1, 2, 1, 0], [1, 2, 3, 2, 1, 0]];
+
+/**
+ * Draw slices on a page `width` cells wide, laid out as `layout` says (see LAYOUT). Returns a pattern
+ * like buildPattern's: { w, h, cells, boxes, stats }. Each medallion and bead has a box whose `at` is
+ * the number of its slice; each phrase has a box for its star and one, with `band` set, for its frame,
+ * both with a negative `at` and the slices it runs `from` and `to`.
  *
- *   a frame      one phrase. Its rail has more teeth the more different notes the phrase holds, and
+ *   a frame      one phrase. Its rail has bigger teeth the more different notes the phrase holds, and
  *                its star is in the colours of the note heard most in it.
  *   a medallion  a sound as it starts: which note, how loud, how bright (see medallion)
  *   beads        the same sound going on, one for each eighth of a second; they sit higher or lower
@@ -298,11 +314,16 @@ const BEADS = [["...", ".#.", "..."], [".#.", "###", ".#."], ["###", "#.#", "###
  *   an empty place  silence, as wide as a bead for each eighth of a second
  *   the line below  the tune: it rises and falls with the notes of the phrase
  */
-export function drawSound(slices, { width = 80 } = {}) {
-  const INSET = 4, BAND = 9, TUNE = 5, LINE = BAND + 1 + TUNE + 2, right = width - INSET;
+export function drawSound(slices, { width = 80, teeth = LAYOUT.teeth, align = LAYOUT.align, spacing = LAYOUT.spacing, between = LAYOUT.between, margin = LAYOUT.margin } = {}) {
+  const BAND = 9, TUNE = 5, BODY = BAND + 1 + TUNE, LINE = Math.round((BODY + 2) * spacing), around = teeth === "around";
+  // What is in a frame keeps clear of the frame, of teeth down its sides (as if every rail had the
+  // biggest, so that all phrases start in the same column) and of the margin asked for.
+  const edge = around ? 3 + TEETH[2].length / 2 + 1 : 4, pad = Math.max(0, Math.min(margin, (width - 2 * edge - 13) >> 1));
+  const INSET = edge + pad, right = width - INSET;
   const rows = [], boxes = [], levels = levelsOf(slices), phrases = phrasesOf(slices);
   const set = (x, y, ink) => { while (rows.length <= y) rows.push(new Uint8Array(width)); if (ink && x >= 0 && x < width) rows[y][x] = ink; };
-  let y = 1, notes = 0, noises = 0, lowest = Infinity, highest = -Infinity;
+  const stamp = (grid, gx, gy, w, h, off = 0) => { for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) set(gx + dx, gy + dy, grid[dy + off][dx + off]); };
+  let y = 1, end = 0, notes = 0, noises = 0, lowest = Infinity, highest = -Infinity;
   phrases.forEach((phrase, number) => {
     const events = eventsOf(slices, phrase), sung = events.filter((e) => e.kind === "note");
     const low = Math.min(...sung.map((e) => e.note)), high = Math.max(...sung.map((e) => e.note));
@@ -311,50 +332,80 @@ export function drawSound(slices, { width = 80 } = {}) {
     for (const e of sung) heard.set(e.note % 12, (heard.get(e.note % 12) || 0) + e.n);
     const most = [...heard].sort((a, b) => b[1] - a[1])[0];           // of two heard as much, the one heard first
     const key = most ? noteColours(most[0]) : [1, 1, 1], variety = new Set(sung.map((e) => e.note)).size;
-    // the rail under the top of the frame: more teeth for more different notes
-    const rail = variety <= 2 ? [() => key[0], (i) => (i % 2 ? 0 : key[1])]
-      : variety <= 7 ? [() => key[0], (i) => (i % 4 < 3 ? key[1] : 0), (i) => (i % 4 === 1 ? key[1] : 0)]
-        : [() => key[0], (i) => (i % 6 < 5 ? key[1] : 0), (i) => (i % 6 > 0 && i % 6 < 4 ? key[1] : 0), (i) => (i % 6 === 2 ? key[1] : 0)];
-    const top = y, first = top + 1 + rail.length + 1;
-    rail.forEach((ink, r) => { for (let x = 2; x < width - 2; x++) set(x, top + 1 + r, ink(x - 2)); });
-    // place everything, left to right, on as many lines as it takes
-    let x = INSET, line = 0, before = null;                // before: the last piece of the tune, to join the next one to
-    const place = (w) => { if (x + w > right && x > INSET) { x = INSET; line++; before = null; } const at = x; x += w + 1; return at; };
-    const stamp = (grid, gx, gy, w, h, off = 0) => { for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) set(gx + dx, gy + dy, grid[dy + off][dx + off]); };
-    const tune = (note, gx, w, inks) => {                   // the line of the tune under a note
-      const step = high > low ? Math.round((high - note) / (high - low) * (TUNE - 1)) : (TUNE - 1) >> 1, ty = first + line * LINE + BAND + 1;
-      for (let dx = 0; dx <= w; dx++) set(gx + dx, ty + step, inks[1]);
-      if (before && before.end === gx && before.step !== step) for (let r = Math.min(before.step, step); r <= Math.max(before.step, step); r++) set(gx, ty + r, inks[1]);
-      before = { end: gx + w + 1, step };
-    };
-    {                                                       // the star that opens the phrase
-      const star = glyphGrid("fn", key), sx = place(BAND), rowsOfStar = Array.from({ length: 11 }, (_, r) => star.cells.subarray(r * 11, r * 11 + 11));
-      stamp(rowsOfStar, sx, first, BAND, BAND, 1);
-      boxes.push({ at: -1 - number, glyph: "phrase", from: phrase.from, to: phrase.to, x: sx, y: first, w: BAND, h: BAND });
+    const depth = TEETH[variety <= 2 ? 0 : variety <= 7 ? 1 : 2], deep = depth.length / 2;      // deep: how many rows the teeth take
+    const top = y, first = top + 1 + 1 + deep + 1 + pad;        // the frame, the rail and its teeth, an empty row, the margin
+
+    // 1. the pieces, in the order they are heard: the star that opens the phrase, then a medallion and its beads for each sound
+    const pieces = [{ kind: "star", w: BAND }];
+    for (const e of events) for (let k = 0; k < e.n; k++) pieces.push(e.kind === "quiet" ? { kind: "quiet", w: 3 } : { kind: k ? "bead" : "medal", w: k ? 3 : BAND, e, k });
+    // 2. the lines: a piece that does not fit starts the next one
+    const lines = [[]];
+    let x = INSET;
+    for (const p of pieces) {
+      if (x + p.w > right && x > INSET) { lines.push([]); x = INSET; }
+      p.x = x; x += p.w + 1; lines[lines.length - 1].push(p);
     }
-    for (const e of events) {
-      if (e.kind === "quiet") { for (let k = 0; k < e.n; k++) place(3); before = null; continue; }
-      const s = slices[e.at], isNote = e.kind === "note", inks = isNote ? noteColours(e.note) : [1, 1, 1];
-      const mx = place(BAND), my = first + line * LINE;
-      stamp(medallion(s, levels[e.at]), mx, my, BAND, BAND);
-      boxes.push({ at: e.at, glyph: "sound", x: mx, y: my, w: BAND, h: BAND });
-      if (isNote) { tune(e.note, mx, BAND, inks); notes++; lowest = Math.min(lowest, e.note); highest = Math.max(highest, e.note); } else { noises++; before = null; }
-      for (let k = 1; k < e.n; k++) {
-        const b = slices[e.at + k], bx = place(3), by = first + line * LINE;
-        // a little sharp sits a row higher, a little flat a row lower
-        const off = isNote ? 12 * Math.log2(b.hz / 440) + 69 - e.note : 0, lift = off > 0.2 ? -1 : off < -0.2 ? 1 : 0;
-        BEADS[levels[e.at + k]].forEach((r, dy) => { for (let dx = 0; dx < 3; dx++) if (r[dx] === "#") set(bx + dx, by + 3 + lift + dy, inks[0]); });
-        boxes.push({ at: e.at + k, glyph: "sound", x: bx, y: by + 2, w: 3, h: 5 });
-        if (isNote) tune(e.note, bx, 3, inks);
-      }
-    }
-    const bottom = first + (line + 1) * LINE - 1;
-    for (let fx = 1; fx < width - 1; fx++) { set(fx, top, 1); set(fx, bottom, 1); }          // the frame of the phrase
+    // 3. alignment. Silence at either end of a line is not counted, as a space is not in a line of words.
+    if (align !== "left") lines.forEach((ps, n) => {
+      const a = ps.findIndex((p) => p.kind !== "quiet"), b = ps.findLastIndex((p) => p.kind !== "quiet");
+      if (a < 0) return;
+      const from = ps[a].x, room = right - INSET - (ps[b].x + ps[b].w - from);
+      if (align !== "justify") { const by = INSET + (align === "right" ? room : room >> 1) - from; for (const p of ps) p.x += by; return; }
+      if (n === lines.length - 1) return;                   // the last line of a phrase stays as it is
+      // The line is stretched where one sound ends and the next begins, so beads stay with their medallion.
+      // A line with no such place, the middle of one long sound, is left as it is, like a line of one word.
+      const cuts = ps.flatMap((p, i) => (i > a && i <= b && p.kind === "medal" ? [i] : []));
+      let by = INSET - from;
+      ps.forEach((p, i) => { const q = cuts.indexOf(i); if (q >= 0 && room > 0) by += Math.floor((q + 1) * room / cuts.length) - Math.floor(q * room / cuts.length); p.x += by; });
+    });
+    // 4. draw them
+    lines.forEach((ps, line) => {
+      const ly = first + line * LINE, ty = ly + BAND + 1;
+      let before = null;                                     // the last piece of the tune, to join the next one to
+      ps.forEach((p, i) => {
+        if (p.kind === "star") {
+          const star = glyphGrid("fn", key), rowsOfStar = Array.from({ length: 11 }, (_, r) => star.cells.subarray(r * 11, r * 11 + 11));
+          stamp(rowsOfStar, p.x, ly, BAND, BAND, 1);
+          boxes.push({ at: -1 - number, glyph: "phrase", from: phrase.from, to: phrase.to, x: p.x, y: ly, w: BAND, h: BAND });
+          return;
+        }
+        if (p.kind === "quiet") { before = null; return; }
+        const at = p.e.at + p.k, s = slices[at], isNote = p.e.kind === "note", inks = isNote ? noteColours(p.e.note) : [1, 1, 1];
+        if (p.kind === "medal") {
+          stamp(medallion(s, levels[at]), p.x, ly, BAND, BAND);
+          boxes.push({ at, glyph: "sound", x: p.x, y: ly, w: BAND, h: BAND });
+          if (isNote) { notes++; lowest = Math.min(lowest, p.e.note); highest = Math.max(highest, p.e.note); } else noises++;
+        } else {
+          // a little sharp sits a row higher, a little flat a row lower
+          const off = isNote ? 12 * Math.log2(s.hz / 440) + 69 - p.e.note : 0, lift = off > 0.2 ? -1 : off < -0.2 ? 1 : 0;
+          BEADS[levels[at]].forEach((r, dy) => { for (let dx = 0; dx < 3; dx++) if (r[dx] === "#") set(p.x + dx, ly + 3 + lift + dy, inks[0]); });
+          boxes.push({ at, glyph: "sound", x: p.x, y: ly + 2, w: 3, h: 5 });
+        }
+        if (!isNote) { before = null; return; }
+        // the line of the tune under a note. It runs on to the next piece when the tune goes on there.
+        const next = ps[i + 1], on = next && next.e && next.e.kind === "note", reach = on ? next.x - p.x : p.w;
+        const step = high > low ? Math.round((high - p.e.note) / (high - low) * (TUNE - 1)) : (TUNE - 1) >> 1;
+        for (let dx = 0; dx < reach; dx++) set(p.x + dx, ty + step, inks[1]);
+        if (before && before.end === p.x && before.step !== step) for (let r = Math.min(before.step, step); r <= Math.max(before.step, step); r++) set(p.x, ty + r, inks[1]);
+        before = { end: p.x + reach, step };
+      });
+    });
+    // the frame of the phrase, and its rail: under the top, or along all four sides
+    const bottom = first + (lines.length - 1) * LINE + BODY + pad + (around ? deep + 1 : 0) + 1;
+    const across = width - 4, down = bottom - top - 1;
+    // Along all four sides the teeth are counted from both ends of a side, so the four corners come out alike.
+    const tooth = (i, n) => depth[(around ? Math.min(i, n - 1 - i) : i) % depth.length];
+    for (let i = 0; i < across; i++) for (let r = 1; r <= tooth(i, across); r++) { set(2 + i, top + 1 + r, key[1]); if (around) set(2 + i, bottom - 1 - r, key[1]); }
+    if (around) for (let j = 0; j < down; j++) for (let r = 1; r <= tooth(j, down); r++) { set(2 + r, top + 1 + j, key[1]); set(width - 3 - r, top + 1 + j, key[1]); }
+    for (let i = 0; i < across; i++) { set(2 + i, top + 1, key[0]); if (around) set(2 + i, bottom - 1, key[0]); }
+    if (around) for (let j = 0; j < down; j++) { set(2, top + 1 + j, key[0]); set(width - 3, top + 1 + j, key[0]); }
+    for (let fx = 1; fx < width - 1; fx++) { set(fx, top, 1); set(fx, bottom, 1); }
     for (let r = top; r <= bottom; r++) { set(1, r, 1); set(width - 2, r, 1); }
     boxes.push({ at: -1 - number, glyph: "phrase", band: true, from: phrase.from, to: phrase.to, x: 1, y: top, w: width - 2, h: bottom - top + 1 });
-    y = bottom + 3;
+    end = bottom + 2;
+    y = bottom + 1 + between;
   });
-  const h = Math.max(y - 1, 12), cells = new Uint8Array(width * h);
+  const h = Math.max(end, 12), cells = new Uint8Array(width * h);
   rows.forEach((line, r) => { if (r < h) cells.set(line, r * width); });
   return { w: width, h, cells, boxes, levels, stats: { slices: slices.length, phrases: phrases.length, notes, noises, lowest, highest } };
 }

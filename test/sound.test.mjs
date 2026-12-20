@@ -4,7 +4,7 @@
 import { ALPHABET, letterRows, glyphGrid } from '../site/pattern.js';
 import { SIGNS } from '../site/inside.js';
 import { SoundReader, readSound, drawSound, phrasesOf, eventsOf, levelsOf, medallion, saySlice, noteName, noteLetter, noteColours,
-  SLICE, LOW_NOTE, HIGH_NOTE, PHRASE_GAP, NOISE_SIGNS, MAX_SLICES } from '../site/sound.js';
+  SLICE, LOW_NOTE, HIGH_NOTE, PHRASE_GAP, NOISE_SIGNS, MAX_SLICES, LAYOUT, LAYOUTS } from '../site/sound.js';
 
 let fails = 0;
 const check = (ok, what, got) => { if (!ok) { fails++; console.log('FAIL', what, got === undefined ? '' : `\n   got ${JSON.stringify(got)}`); } };
@@ -226,6 +226,139 @@ for (const width of [40, 60, 80, 120]) {
   // a long held note runs on to the next line
   const long = drawSound(readSound(tone(220, 4), RATE), { width: 40 });
   check(long.boxes.filter((b) => b.glyph === 'sound').length === 32 && new Set(long.boxes.filter((b) => b.w === 3).map((b) => b.y)).size > 1, 'a long note carries on to the next line');
+}
+
+// ---- layout: teeth all round, alignment, line spacing, space between phrases, margins
+{
+  // slices written out by hand: four phrases, with 4, 6, 1 and 8 different notes
+  const N = (note, n = 1, cents = 0) => Array.from({ length: n }, () => ({ kind: 'note', note, hz: hzOf(note + cents / 100), db: -20, bright: 1 }));
+  const Q = (n) => Array.from({ length: n }, () => ({ kind: 'quiet' })), X = (sign, n = 1) => Array.from({ length: n }, () => ({ kind: 'noise', sign, db: -22 }));
+  const made = (...parts) => parts.flat().map((one, index) => ({ ...one, index }));
+  const piece = made(N(57, 4), N(60, 2), N(62), N(64, 6), Q(2), N(62, 3), N(60, 3), N(57, 8), Q(8),
+    N(50), N(52), N(55, 2), N(53), X(1), N(52, 2), N(48, 3), Q(1), N(55), N(57, 4), Q(9),
+    X(2, 2), Q(2), X(1), Q(2), X(0, 4), N(69, 6), Q(8),
+    N(60), N(61), N(62), N(63, 2), N(64), N(65), N(66, 3), N(67));
+  const DEEP = [2, 2, 1, 3];                               // rows of teeth for 4, 6, 1 and 8 different notes
+  const linesOf = (p, band) => {                           // the boxes of one phrase, line by line, left to right
+    const by = new Map();
+    for (const b of p.boxes) if (!b.band && b.y > band.y && b.y < band.y + band.h) { const ly = b.h === 9 ? b.y : b.y - 2; if (!by.has(ly)) by.set(ly, []); by.get(ly).push(b); }
+    return [...by].sort((a, b) => a[0] - b[0]).map(([ly, list]) => ({ ly, list: list.sort((a, b) => a.x - b.x) }));
+  };
+  const order = (p) => p.boxes.filter((b) => b.band).flatMap((band) => linesOf(p, band).flatMap((l) => l.list.map((b) => b.at)));
+  const drawnRight = (p) => p.boxes.every((b) => {
+    if (b.glyph !== 'sound' || b.w !== 9) return true;
+    const want = medallion(piece[b.at], p.levels[b.at]);
+    return want.every((r, dy) => r.every((ink, dx) => p.cells[(b.y + dy) * p.w + b.x + dx] === ink));
+  });
+
+  check(JSON.stringify(LAYOUT) === JSON.stringify({ teeth: 'top', align: 'left', spacing: 1, between: 2, margin: 0 }) && Object.keys(LAYOUTS).every((k) => LAYOUTS[k][0] === LAYOUT[k]), 'the first value offered for each part of the layout is the one a drawing has when nothing is asked for');
+  for (const width of [40, 60, 80, 120]) {
+    const plain = drawSound(piece, { width }), same = drawSound(piece, { width, ...LAYOUT });
+    check(String(plain.cells) === String(same.cells) && JSON.stringify(plain.boxes) === JSON.stringify(same.boxes), `${width}: nothing asked for is the layout of before`);
+    const bands = plain.boxes.filter((b) => b.band), at = (p, x, y) => p.cells[y * p.w + x];
+    check(bands.length === 4 && plain.stats.phrases === 4, `${width}: four phrases`, bands.length);
+
+    // a line of the tune ends with its last piece
+    {
+      const last = linesOf(plain, bands[0])[0].list.at(-1);
+      let past = 0;
+      for (let r = 0; r < 5; r++) past += at(plain, last.x + last.w, linesOf(plain, bands[0])[0].ly + 10 + r) ? 1 : 0;
+      check(piece[last.at].kind === 'note' && past === 0, `${width}: the line of the tune does not run past the last piece of a line`);
+    }
+
+    // ---- teeth all round
+    {
+      const p = drawSound(piece, { width, teeth: 'around' }), frames = p.boxes.filter((b) => b.band);
+      check(String(order(p)) === String(order(drawSound(piece, { width: width + 6 }))), `${width}: with teeth all round the sounds are the same, in the same order, on lines six cells shorter`);
+      check(p.boxes.every((b) => b.band || (b.x >= 7 && b.x + b.w <= width - 7)) && drawnRight(p), `${width}: teeth all round leave what is in the frame whole and clear of the teeth`);
+      frames.forEach((f, i) => {
+        const deep = DEEP[i], x0 = f.x, x1 = f.x + f.w - 1, y0 = f.y, y1 = f.y + f.h - 1, c = (x, y) => at(p, x, y);
+        const key = c(x0 + 1, y0 + 1);
+        let rail = true, mirrored = true, turned = true, clear = true, depthTop = 0, depthSide = 0;
+        for (let x = x0 + 1; x < x1; x++) if (c(x, y0 + 1) !== key || c(x, y1 - 1) !== key) rail = false;
+        for (let y = y0 + 1; y < y1; y++) if (c(x0 + 1, y) !== key || c(x1 - 1, y) !== key) rail = false;
+        // the four sides are mirror images: left and right, top and bottom, and each corner about its diagonal
+        for (let y = y0; y <= y1; y++) for (let d = 0; d <= 5; d++) if (c(x0 + d, y) !== c(x1 - d, y)) mirrored = false;
+        for (let x = x0; x <= x1; x++) for (let d = 0; d <= deep + 1; d++) if (c(x, y0 + d) !== c(x, y1 - d)) mirrored = false;
+        for (let a = 0; a <= 5; a++) for (let b = 0; b <= 5; b++) if (c(x0 + a, y0 + b) !== c(x0 + b, y0 + a)) turned = false;
+        // how far the teeth reach in from the rail, along the top and down the left side
+        const inkedRow = (y) => { for (let x = x0 + 8; x < x1 - 8; x++) if (c(x, y)) return true; return false; };
+        const inkedColumn = (x) => { for (let y = y0 + 8; y < y1 - 8; y++) if (c(x, y)) return true; return false; };
+        while (inkedRow(y0 + 2 + depthTop)) depthTop++;
+        while (inkedColumn(x0 + 2 + depthSide)) depthSide++;
+        // the column next to the teeth of the biggest rail stays empty on both sides
+        for (let y = y0 + 1; y < y1; y++) if (c(x0 + 5, y) && y > y0 + 1 + deep && y < y1 - 1 - deep) clear = false;
+        check(rail && key > 1, `${width}: phrase ${i + 1} has a rail in one colour along all four sides`);
+        check(mirrored && turned, `${width}: phrase ${i + 1}: the four sides and the four corners of the rail match`);
+        check(depthTop === deep && depthSide === deep, `${width}: phrase ${i + 1}: the teeth are as deep on every side as on top`, [depthTop, depthSide, deep]);
+        check(clear, `${width}: phrase ${i + 1}: an empty column between the teeth and what is in the frame`);
+        const lines = linesOf(p, f);
+        check(lines[0].ly === y0 + 3 + deep && y1 === lines.at(-1).ly + 15 + deep + 2, `${width}: phrase ${i + 1}: the frame is as far from the last line as from the first`, [lines[0].ly - y0, y1 - lines.at(-1).ly]);
+      });
+    }
+
+    // ---- alignment
+    for (const teeth of LAYOUTS.teeth) for (const margin of [0, 3]) {
+      const left = (teeth === 'around' ? 7 : 4) + margin, right = width - left, base = String(order(drawSound(piece, { width, teeth, margin })));
+      for (const align of LAYOUTS.align) {
+        const p = drawSound(piece, { width, teeth, margin, align }), leftOf = drawSound(piece, { width, teeth, margin }), what = `${width} ${teeth} ${margin} ${align}`;
+        check(String(order(p)) === base && drawnRight(p), `${what}: the same sounds on the same lines, each drawn whole`);
+        check(p.boxes.every((b) => b.band || (b.x >= left && b.x + b.w <= right)), `${what}: nothing leaves the margins`);
+        let ok = true, kept = true, joined = true;
+        p.boxes.filter((b) => b.band).forEach((band) => {
+          const lines = linesOf(p, band);
+          lines.forEach(({ ly, list }, n) => {
+            const a = list[0].x - left, b = right - (list.at(-1).x + list.at(-1).w), last = n === lines.length - 1;
+            if (align === 'right' && b !== 0) ok = false;
+            if (align === 'centre' && Math.abs(a - b) > 1) ok = false;
+            // justified: a line with a place between two sounds reaches both margins; the last line of a phrase is left as it was
+            const between = list.some((one, i) => i && one.w === 9);
+            if (align === 'justify' && !last && (a !== 0 || (between && b !== 0))) ok = false;
+            if (align === 'justify' && last && String(list.map((one) => one.x)) !== String(linesOf(leftOf, leftOf.boxes.find((f) => f.band && f.at === band.at)).at(-1).list.map((one) => one.x))) ok = false;
+            // a stretched line gives way between sounds only: a bead stays next to what it follows
+            list.forEach((one, i) => { if (i && one.w === 3 && one.x !== list[i - 1].x + list[i - 1].w + 1) kept = false; });
+            // the line of the tune has no hole where one note piece follows another
+            list.forEach((one, i) => {
+              const prev = list[i - 1];
+              if (!prev || prev.glyph !== 'sound' || piece[prev.at].kind !== 'note' || piece[one.at].kind !== 'note' || one.at !== prev.at + 1) return;
+              for (let x = prev.x; x < one.x; x++) { let ink = 0; for (let r = 0; r < 5; r++) ink += p.cells[(ly + 10 + r) * p.w + x] ? 1 : 0; if (!ink) joined = false; }
+            });
+          });
+        });
+        check(ok, `${what}: every line sits where the alignment says`);
+        check(kept && joined, `${what}: beads stay with their medallion and the line of the tune is unbroken`);
+      }
+    }
+
+    // ---- line spacing, space between phrases, margins
+    for (const spacing of LAYOUTS.spacing) {
+      const p = drawSound(piece, { width, spacing }), pitch = Math.round(17 * spacing);
+      const ok = p.boxes.filter((b) => b.band).every((band) => { const lines = linesOf(p, band); return lines.every((l, n) => l.ly === lines[0].ly + n * pitch) && band.y + band.h - 1 === lines.at(-1).ly + 16; });
+      check(ok && String(order(p)) === String(order(plain)), `${width}: line spacing ${spacing} puts lines ${pitch} rows apart and adds nothing under the last`);
+    }
+    for (const between of LAYOUTS.between) {
+      const p = drawSound(piece, { width, between }), frames = p.boxes.filter((b) => b.band);
+      check(frames.every((f, i) => !i || f.y - (frames[i - 1].y + frames[i - 1].h) === between) && p.h === frames.at(-1).y + frames.at(-1).h + 1, `${width}: ${between} empty rows between phrases, and none more after the last`);
+    }
+    for (const margin of LAYOUTS.margin) {
+      const p = drawSound(piece, { width, margin });
+      const ok = p.boxes.filter((b) => b.band).every((band, i) => { const lines = linesOf(p, band); return lines[0].list[0].x === 4 + margin && lines[0].ly === band.y + 3 + DEEP[i] + margin && band.y + band.h - 1 === lines.at(-1).ly + 16 + margin; });
+      check(ok && p.boxes.every((b) => b.band || b.x + b.w <= width - 4 - margin), `${width}: a margin of ${margin} more cells on all four sides`);
+    }
+  }
+  // every mix of the options: boxes stay inside their frame and never touch
+  let mixes = 0, wrong = 0;
+  for (const teeth of LAYOUTS.teeth) for (const align of LAYOUTS.align) for (const spacing of LAYOUTS.spacing) for (const between of LAYOUTS.between) for (const margin of LAYOUTS.margin) for (const width of [40, 60, 80, 120]) {
+    const p = drawSound(piece, { width, teeth, align, spacing, between, margin }); mixes++;
+    p.boxes.filter((b) => b.band).forEach((band) => linesOf(p, band).forEach(({ list }) => list.forEach((b, i) => {
+      if (b.x < band.x + 3 || b.x + b.w > band.x + band.w - 3 || b.y + b.h > band.y + band.h - 1 || (i && b.x < list[i - 1].x + list[i - 1].w + 1)) wrong++;
+    })));
+    if (p.boxes.filter((b) => b.glyph === 'sound').length !== piece.filter((one) => one.kind !== 'quiet').length) wrong++;
+  }
+  check(mixes === 864 && wrong === 0, 'every mix of the layout options keeps every sound, inside its frame, touching no other', [mixes, wrong]);
+  // a narrow page gives up margin before it gives up room for a medallion
+  const tight = drawSound(piece, { width: 40, teeth: 'around', margin: 6 });
+  check(tight.boxes.every((b) => b.band || (b.x >= 7 && b.x + b.w <= 33)) && tight.boxes.find((b) => !b.band).x === 13, 'a wide margin on a narrow page still leaves room for a medallion and a bead', tight.boxes.find((b) => !b.band).x);
 }
 {
   const levels = levelsOf(slices);

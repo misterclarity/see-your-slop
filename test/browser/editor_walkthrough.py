@@ -620,8 +620,9 @@ with sync_playwright() as pw:
     ear.wait_for_selector("#sound:not([hidden])", timeout=15000)
     shown = ear.evaluate("""() => ({ mode: document.querySelector('input[name=mode]:checked').value, read: document.getElementById('read').hidden, style: document.getElementById('opt-style').hidden,
       guide: !document.getElementById('legend-sound').hidden && document.getElementById('legend-code').hidden, notes: document.querySelectorAll('#notes li').length + document.querySelectorAll('#names li').length,
-      note: document.getElementById('note').textContent, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth })""")
-    check(shown == {"mode": "sound", "read": True, "style": True, "guide": True, "notes": 75, "note": "Make a sound above to see its pattern.", "overflow": 0}, "sound: the page opens on Sound to draw, with its own reading guide", shown)
+      note: document.getElementById('note').textContent, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      layout: !document.getElementById('opt-layout').hidden && !document.getElementById('opt-layout').open })""")
+    check(shown == {"mode": "sound", "read": True, "style": True, "guide": True, "notes": 75, "note": "Make a sound above to see its pattern.", "overflow": 0, "layout": True}, "sound: the page opens on Sound to draw, with its own reading guide and, folded on a phone, its layout", shown)
     ear.click("#mic-start")
     ear.wait_for_selector("#mic-stop:not([hidden])", timeout=15000)
     ear.wait_for_function("() => /Listening, \\d/.test(document.getElementById('sound-status').textContent)", timeout=15000)
@@ -651,6 +652,7 @@ with sync_playwright() as pw:
     ear.wait_for_selector("#mic-stop:not([hidden])", timeout=15000)
     ear.click("label[for='mode-read']")
     ear.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0 && !document.getElementById('legend-code').hidden", timeout=20000)
+    check(not ear.is_visible("#opt-layout") and ear.is_visible("#opt-style"), "sound: the layout of a sound drawing is not offered for code")
     ear.click("label[for='mode-sound']")
     check(ear.is_visible("#mic-start") and not ear.is_visible("#mic-stop") and not ear.is_visible("#live"), "sound: switching to code stops the listening")
     # the same tune as a file gives the same notes, every time
@@ -659,6 +661,47 @@ with sync_playwright() as pw:
     ear.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0 && document.getElementById('drawing').hidden", timeout=20000)
     filed = ear.evaluate("() => ({ status: document.getElementById('sound-status').textContent, stats: [...document.querySelectorAll('#stats li')].map((li) => li.textContent), clear: !document.getElementById('sound-clear').hidden })")
     check(filed["status"] == "Read 8.8 seconds from tune.wav." and filed["stats"] == ["8.8seconds", "2phrases", "7notes", "A3 to A4lowest and highest note"] and filed["clear"], "sound: a sound file is read into the same notes", filed)
+    # the layout: each choice redraws the pattern, the first choices give the plain one back, and the choices are kept
+    SEEN = """async () => {
+      await new Promise((done) => setTimeout(done, 150));
+      while (!document.getElementById('drawing').hidden) await new Promise((done) => setTimeout(done, 50));
+      const c = document.createElement('canvas'), g = c.getContext('2d'); let h = 0, height = 0;
+      for (const img of document.querySelectorAll('#pattern img')) {
+        await img.decode(); c.width = img.naturalWidth; c.height = img.naturalHeight; g.drawImage(img, 0, 0); height += c.height;
+        const d = g.getImageData(0, 0, c.width, c.height).data;
+        for (let i = 0; i < d.length; i += 4) h = (Math.imul(h, 31) + d[i] + d[i + 1] * 3 + d[i + 2] * 7) >>> 0;
+      }
+      return { hash: h, height, cells: document.getElementById('note').textContent, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+    }"""
+    plain = ear.evaluate(SEEN)
+    ear.click("#opt-layout summary")
+    check(ear.is_visible("#opt-layout .options") and ear.get_by_role("radio", name="Justified").count() == 1 and ear.get_by_role("radio", name="All round").count() == 1, "layout: the box opens, and its choices have names")
+    looks = {}
+    for name, choice in [("teeth", "teeth-around"), ("align", "align-centre"), ("align", "align-right"), ("align", "align-justify"), ("spacing", "spacing-2"), ("between", "between-2"), ("margin", "margin-2")]:
+        ear.click(f"label[for='{choice}']")
+        looks[choice] = ear.evaluate(SEEN)
+        first = {"teeth": "teeth-top", "align": "align-left", "spacing": "spacing-0", "between": "between-0", "margin": "margin-0"}[name]
+        ear.click(f"label[for='{first}']")
+    back = ear.evaluate(SEEN)
+    check(all(look["hash"] != plain["hash"] for look in looks.values()) and len({look["hash"] for look in looks.values()}) == len(looks), "layout: every choice gives a picture of its own", {k: v["cells"] for k, v in looks.items()})
+    check(all(looks[k]["height"] > plain["height"] for k in ["teeth-around", "spacing-2", "between-2", "margin-2"]) and all(looks[k]["height"] == plain["height"] for k in ["align-centre", "align-right"]),
+          "layout: teeth, spacing and margins make the picture longer, alignment does not", [plain["height"]] + [v["height"] for v in looks.values()])
+    check(back["hash"] == plain["hash"] and back["cells"] == plain["cells"], "layout: the first choices give the plain picture back")
+    check(all(look["overflow"] == 0 for look in looks.values()), "layout: the open box fits the width of a phone")
+    ear.click("label[for='teeth-around']"); ear.click("label[for='align-justify']"); ear.click("label[for='spacing-1']")
+    dressed = ear.evaluate(SEEN)
+    ear.reload()
+    ear.wait_for_selector("#sound:not([hidden])", timeout=15000)
+    kept = ear.evaluate("() => ['teeth', 'align', 'spacing', 'between', 'margin'].map((name) => document.querySelector(`input[name=${name}]:checked`).value).join(' ')")
+    check(kept == "around justify 1.5 2 0", "layout: the choices are still there after the page is loaded again", kept)
+    ear.set_input_files("#sound-file", str(tune))
+    ear.wait_for_function("() => document.getElementById('sound-status').textContent.startsWith('Read ')", timeout=30000)
+    ear.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0", timeout=20000)
+    again = ear.evaluate(SEEN)
+    check(again["hash"] == dressed["hash"], "layout: the same sound with the same choices gives the same picture")
+    ear.click("#opt-layout summary")
+    for first in ["teeth-top", "align-left", "spacing-0"]:
+        ear.click(f"label[for='{first}']")
     ear.click("#sound-clear")
     check(ear.inner_text("#note") == "Make a sound above to see its pattern." and ear.locator("#pattern img").count() == 0, "sound: Clear empties the pattern")
     ear.set_input_files("#sound-file", {"name": "notes.txt", "mimeType": "text/plain", "buffer": b"not a sound"})

@@ -96,6 +96,13 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 .codebox summary .hint{font-family:var(--body)}
 .codebox[open] summary{margin-bottom:14px}
 .codebox-body{display:grid;gap:14px}
+/* The layout of a sound drawing: a folded box under the page width, as in a word processor's paragraph settings. */
+.layout{flex:0 0 100%}
+.layout summary{cursor:pointer;font:500 .9rem/1.3 var(--mono);padding:10px 12px;border:2px solid var(--ink);background:var(--paper)}
+.layout summary .hint{font-family:var(--body)}
+.layout[open] summary{margin-bottom:14px}
+.seg svg{display:block}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #gh-link{flex:1 1 14rem;min-width:0;font:400 1rem/1.4 var(--mono);color:var(--ink);background:var(--paper);border:2px solid var(--ink);border-radius:0;padding:10px}
 #gh-panel{display:grid;gap:12px}
 #gh-status.warn{color:var(--ink);border-left:6px solid var(--orange);padding-left:10px}
@@ -309,6 +316,51 @@ dialog.box .end{justify-self:end}
           <input type="radio" name="width" id="width-120" value="120"><label for="width-120">120</label>
         </div>
       </div>
+      <details class="layout" id="opt-layout" hidden>
+        <summary>Layout<span class="hint"> · teeth, alignment, spacing, margins</span></summary>
+        <div class="options">
+          <div class="row" role="radiogroup" aria-labelledby="l-teeth">
+            <span class="label" id="l-teeth">Teeth on each frame</span>
+            <div class="seg">
+              <input type="radio" name="teeth" id="teeth-top" value="top" checked><label for="teeth-top">Top</label>
+              <input type="radio" name="teeth" id="teeth-around" value="around"><label for="teeth-around">All round</label>
+            </div>
+          </div>
+          <div class="row" role="radiogroup" aria-labelledby="l-align">
+            <span class="label" id="l-align">Alignment</span>
+            <div class="seg">
+            <input type="radio" name="align" id="align-left" value="left" checked><label for="align-left" title="Left"><svg viewBox="0 0 18 14" width="18" height="14" aria-hidden="true"><path d="M1 1.5h16M1 5h10M1 8.5h14M1 12h7" stroke="currentColor" stroke-width="2" fill="none"/></svg><span class="vh">Left</span></label>
+            <input type="radio" name="align" id="align-centre" value="centre"><label for="align-centre" title="Centred"><svg viewBox="0 0 18 14" width="18" height="14" aria-hidden="true"><path d="M1 1.5h16M4 5h10M2 8.5h14M5 12h8" stroke="currentColor" stroke-width="2" fill="none"/></svg><span class="vh">Centred</span></label>
+            <input type="radio" name="align" id="align-right" value="right"><label for="align-right" title="Right"><svg viewBox="0 0 18 14" width="18" height="14" aria-hidden="true"><path d="M1 1.5h16M7 5h10M3 8.5h14M10 12h7" stroke="currentColor" stroke-width="2" fill="none"/></svg><span class="vh">Right</span></label>
+            <input type="radio" name="align" id="align-justify" value="justify"><label for="align-justify" title="Justified"><svg viewBox="0 0 18 14" width="18" height="14" aria-hidden="true"><path d="M1 1.5h16M1 5h16M1 8.5h16M1 12h16" stroke="currentColor" stroke-width="2" fill="none"/></svg><span class="vh">Justified</span></label>
+            </div>
+          </div>
+          <div class="row" role="radiogroup" aria-labelledby="l-spacing">
+            <span class="label" id="l-spacing">Line spacing</span>
+            <div class="seg">
+            <input type="radio" name="spacing" id="spacing-0" value="1" checked><label for="spacing-0">1</label>
+            <input type="radio" name="spacing" id="spacing-1" value="1.5"><label for="spacing-1">1.5</label>
+            <input type="radio" name="spacing" id="spacing-2" value="2"><label for="spacing-2">2</label>
+            </div>
+          </div>
+          <div class="row" role="radiogroup" aria-labelledby="l-between">
+            <span class="label" id="l-between">Space between phrases</span>
+            <div class="seg">
+            <input type="radio" name="between" id="between-0" value="2" checked><label for="between-0">Small</label>
+            <input type="radio" name="between" id="between-1" value="6"><label for="between-1">Medium</label>
+            <input type="radio" name="between" id="between-2" value="12"><label for="between-2">Large</label>
+            </div>
+          </div>
+          <div class="row" role="radiogroup" aria-labelledby="l-margin">
+            <span class="label" id="l-margin">Margins</span>
+            <div class="seg">
+            <input type="radio" name="margin" id="margin-0" value="0" checked><label for="margin-0">Narrow</label>
+            <input type="radio" name="margin" id="margin-1" value="3"><label for="margin-1">Medium</label>
+            <input type="radio" name="margin" id="margin-2" value="6"><label for="margin-2">Wide</label>
+            </div>
+          </div>
+        </div>
+      </details>
     </div>
     <ul id="stats" aria-label="Counts for this code"></ul>
     <p id="note" role="status">Loading the parsers.</p>
@@ -377,6 +429,7 @@ dialog.box .end{justify-self:end}
         <li class="wide"><canvas data-sound="frame"></canvas><span>Frame and star<small>one phrase; a pause of three quarters of a second ends it. The star and the rail take the colours of the note heard most</small></span></li>
       </ul>
       <p>The rail under the top of a frame grows teeth with the number of different notes in the phrase: dotted up to 2, small teeth up to 7, large teeth beyond.</p>
+      <p>Layout, above the pattern, moves things without changing what they mean. One thing to know: justified lines are stretched where one sound ends and the next begins, so there an empty place no longer measures silence.</p>
       <h3>The twelve note names</h3>
       <p>A note has the colours of its name, the same in every octave.</p>
       <ul class="alphabet notes" id="names"></ul>
@@ -538,6 +591,12 @@ import { createEditor, KINDS } from "./editor.js";
 const $ = (id) => document.getElementById(id);
 const code = $("code"), box = $("pattern"), note = $("note"), statsEl = $("stats"), saveBtn = $("save");
 const picked = (name) => document.querySelector(`input[name="${name}"]:checked`).value;
+const LAYOUT_NAMES = ["teeth", "align", "spacing", "between", "margin"];
+// How a sound drawing is laid out, as picked under Layout (the values are those of LAYOUTS in sound.js).
+const layoutNow = () => ({ teeth: picked("teeth"), align: picked("align"), spacing: +picked("spacing"), between: +picked("between"), margin: +picked("margin") });
+// The same as the page keeps it: each as the value of its radio button.
+const layoutPicked = () => Object.fromEntries(LAYOUT_NAMES.map((name) => [name, picked(name)]));
+const pickLayout = (kept) => { if (kept && typeof kept === "object") for (const name of LAYOUT_NAMES) if (typeof kept[name] === "string") pick(name, kept[name]); };
 const pick = (name, value) => { const r = document.querySelector(`input[name="${name}"][value="${value}"]`); if (r) r.checked = true; };
 
 // ---- small drawing helpers ------------------------------------------------
@@ -797,7 +856,7 @@ function convertSound() {
     note.className = ""; note.textContent = slices.length ? "Nothing but silence was heard, so there is nothing to draw." : window.claude ? "Choose a sound file above to see its pattern." : "Make a sound above to see its pattern.";
     return;
   }
-  const pattern = drawSound(slices, { width: +picked("width") }), s = pattern.stats;
+  const pattern = drawSound(slices, { width: +picked("width"), ...layoutNow() }), s = pattern.stats;
   clearTapped();
   draw(pattern, "", [], null);
   setStats([
@@ -810,7 +869,7 @@ function convertSound() {
 }
 // While listening: the newest rows of the pattern, redrawn with every new slice.
 function paintLive() {
-  const p = drawSound(slices, { width: +picked("width") }), rows = Math.min(p.h, 38), from = p.h - rows;
+  const p = drawSound(slices, { width: +picked("width"), ...layoutNow() }), rows = Math.min(p.h, 38), from = p.h - rows;
   paint(liveCanvas, { w: p.w, h: rows, cells: p.cells.subarray(from * p.w, p.h * p.w) }, Math.max(6, Math.round(960 / p.w)), { grid: true });
 }
 function heard(fresh) {
@@ -1131,7 +1190,8 @@ function setMode(next) {
   $("read").hidden = mode !== "read";
   $("write").hidden = mode !== "write";
   $("sound").hidden = mode !== "sound";
-  $("opt-style").hidden = mode === "sound";            // a sound has one look
+  $("opt-style").hidden = mode === "sound";            // a sound has one look,
+  $("opt-layout").hidden = mode !== "sound";           // and a layout of its own
   $("legend-sound").hidden = mode !== "sound";
   $("legend-code").hidden = mode === "sound";
   $("stats").setAttribute("aria-label", mode === "sound" ? "Counts for this sound" : "Counts for this code");
@@ -1189,6 +1249,7 @@ fetch("./sources.json").then((r) => (r.ok ? r.json() : [])).then((list) => {
 for (const b of sampleButtons) b.addEventListener("click", () => show(SAMPLES[b.dataset.sample].code));
 code.addEventListener("input", () => { markSample(); countCode(); schedule(); });
 for (const r of document.querySelectorAll('input[name="lang"],input[name="width"],input[name="style"]')) r.addEventListener("change", convert);
+for (const name of LAYOUT_NAMES) for (const r of document.querySelectorAll(`input[name="${name}"]`)) r.addEventListener("change", () => { saveDraft(); if (mode === "sound") convert(); });
 for (const r of document.querySelectorAll('input[name="style"]')) r.addEventListener("change", () => { if (gh.listing) ghRender(); });
 for (const r of document.querySelectorAll('input[name="out"]')) r.addEventListener("change", () => { showWritten(); saveDraft(); });
 for (const r of document.querySelectorAll('input[name="mode"]')) r.addEventListener("change", () => {
@@ -1368,12 +1429,12 @@ const DRAFT = "see-your-slop:draft:v1";
 let started = false;
 function saveDraft() {
   if (!started) return;
-  try { localStorage.setItem(DRAFT, JSON.stringify({ v: 1, mode, out: picked("out"), guide: !$("legend").hidden, program: editor.program })); } catch { /* no storage here: nothing is lost but the draft */ }
+  try { localStorage.setItem(DRAFT, JSON.stringify({ v: 1, mode, out: picked("out"), guide: !$("legend").hidden, layout: layoutPicked(), program: editor.program })); } catch { /* no storage here: nothing is lost but the draft */ }
 }
 function loadDraft() {
   try { const d = JSON.parse(localStorage.getItem(DRAFT) || "null"); return d && d.v === 1 ? d : null; } catch { return null; }
 }
-window.claude?.hot?.snapshot?.(() => ({ v: 2, mode, lang: picked("lang"), width: picked("width"), style: picked("style"), out: picked("out"), code: code.value, box: $("code-box").open, guide: !$("legend").hidden, program: editor.program }));
+window.claude?.hot?.snapshot?.(() => ({ v: 2, mode, lang: picked("lang"), width: picked("width"), style: picked("style"), out: picked("out"), layout: layoutPicked(), layoutOpen: $("opt-layout").open, code: code.value, box: $("code-box").open, guide: !$("legend").hidden, program: editor.program }));
 
 function start(saved) {
   if (started) return;
@@ -1388,13 +1449,16 @@ function start(saved) {
   } else if (saved.v === 2) {
     for (const name of ["lang", "width", "style", "out"]) if (typeof saved[name] === "string") pick(name, saved[name]);
     if (typeof saved.code === "string") code.value = saved.code;
+    pickLayout(saved.layout);
   } else {
     if (matchMedia("(max-width: 640px)").matches) pick("width", "40");   // a width that suits a phone
     if (draft && draft.out) pick("out", draft.out);
+    if (draft) pickLayout(draft.layout);
   }
   if (!code.value) code.value = SAMPLES["tidy-python"].code;
   // The code box starts folded on a phone, so the pattern is nearer the top.
   $("code-box").open = typeof saved.box === "boolean" ? saved.box : !matchMedia("(max-width: 640px)").matches;
+  $("opt-layout").open = typeof saved.layoutOpen === "boolean" ? saved.layoutOpen : !matchMedia("(max-width: 640px)").matches;      // folded on a phone, like the code box
   countCode();
   const guide = typeof saved.guide === "boolean" ? saved.guide : draft && typeof draft.guide === "boolean" ? draft.guide : true;
   if (!guide) setGuide(false);
