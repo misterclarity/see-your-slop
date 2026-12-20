@@ -238,14 +238,19 @@ export function phrasesOf(slices) {
   return out;
 }
 
+/** The loudness that counts as loud in these slices, in decibels: nine tenths of the slices with sound in them stay under it. */
+export function loudOf(slices) {
+  const all = slices.filter((s) => s.kind !== "quiet").map((s) => s.db).sort((a, b) => a - b);
+  return all.length ? all[Math.floor((all.length - 1) * 0.9)] : 0;                // one bang among ten slices does not make the rest quiet
+}
+
 /**
  * How loud each slice is, 0 to 3 for quiet, soft, strong, loud, and -1 for silence. It is judged
  * against the sound itself: the level that nine tenths of its slices stay under is "loud", and the
  * steps below it are 3, 8 and 14 decibels. So a faint microphone and a strong one give the same picture.
  */
 export function levelsOf(slices) {
-  const all = slices.filter((s) => s.kind !== "quiet").map((s) => s.db).sort((a, b) => a - b);
-  const top = all.length ? all[Math.floor((all.length - 1) * 0.9)] : 0;          // one bang among ten slices does not make the rest quiet
+  const top = loudOf(slices);
   return slices.map((s) => (s.kind === "quiet" ? -1 : s.db >= top - 3 ? 3 : s.db >= top - 8 ? 2 : s.db >= top - 14 ? 1 : 0));
 }
 
@@ -471,64 +476,94 @@ export function saySlice(s, level) {
 }
 
 // ------------------------------------------------------------- playing back
-/** Samples a second of the sound that synth makes. An eighth of a second is a whole number of them. */
-export const PLAY_RATE = 24000;
-// The overtones of a dark, a middle and a bright note, and how far below a loud sound a strong, a soft and a quiet one lie, in decibels.
-const OVERTONES = [[1, 0.12], [1, 0.45, 0.2, 0.08], [1, 0.8, 0.55, 0.4, 0.28, 0.18, 0.1, 0.06]];
-const STEP_DB = [-17, -11, -5.5, 0], LOUD = 0.2;
-// Noise by its sign: a rumble is noise smoothed, a hiss is noise roughened, a noise lies in between.
-const SMOOTH = [0.97, 0.707, 0];
+/** Samples a second of the sound that synth makes. An eighth of a second is a whole number of them, and it is the rate most loudspeakers run at, so the browser need not stretch it. */
+export const PLAY_RATE = 48000;
+// How fast the overtones of a dark, a middle and a bright note fall away: the k-th has 1 / k to this power of the strength of the note itself.
+const FALL = [3, 2, 1.4], OVERTONES = 8;
+// A loud sound, how far below it the quietest is played, and how much softer a sound with no note is played than a note as loud: both in decibels.
+const LOUD = 0.25, QUIETEST = -24, NOISE_DB = -9;
+// A voice moves from one note to the next in about this many seconds.
+const GLIDE = 0.05;
+// Noise by its sign: where a rumble, a noise and a hiss cross zero, in Hz. The reader tells them apart by this.
+const NOISE_HZ = [400, 3000, 7500];
 
 /**
- * The slices as sound again: one channel of samples, `rate` a second, an eighth of a second for each slice.
- * `levels` is how loud each slice is, from levelsOf. A note is played at the pitch that was heard, slides with it
- * from slice to slice, and has the overtones of its brightness; a sound with no note is noise of its kind;
- * silence is silence. Read back by SoundReader, the sound gives the same notes and the same loudness.
+ * The slices `from` to `to` as sound again: one channel of samples, `rate` a second, an eighth of a second for each slice.
+ *   notes     Sounds that follow each other with no silence between are sung in one breath: the pitch is the pitch that was
+ *             heard, sliding from slice to slice inside a note, so a wavering note wavers, and moving quickly from one note to
+ *             the next. A brighter sound has stronger overtones.
+ *   loudness  As it was heard, measured against the whole of `slices` as levelsOf does, so a faint recording plays as loud as
+ *             a strong one.
+ *   noise     A sound with no note is noise of its kind, played softer than a note: a single one dies away like a tap or a
+ *             clap, one that goes on is held.
+ * Read back by SoundReader, the sound gives the same notes, noises and silences.
  */
-export function synth(slices, levels, rate = PLAY_RATE) {
-  const per = Math.round(SLICE * rate), out = new Float32Array(slices.length * per);
-  const loud = (i) => LOUD * 10 ** (STEP_DB[Math.max(0, levels[i])] / 20);
+export function synth(slices, { from = 0, to = slices.length, rate = PLAY_RATE } = {}) {
+  const per = Math.round(SLICE * rate), out = new Float32Array(Math.max(0, to - from) * per), top = loudOf(slices);
+  const strength = slices.map((s) => (s.kind === "quiet" ? 0 : LOUD * 10 ** (Math.max(QUIETEST, Math.min(3, s.db - top)) / 20)));      // of each slice
+  const ease = (t) => t * t * (3 - 2 * t), limit = (v) => Math.max(0, Math.min(1, v));
+  // the ends of a run of sound: a short rise and a longer fall, so nothing clicks
+  const edges = (i, length, rise, fall) => ease(limit(i / (rise * rate))) * ease(limit((length - i) / (fall * rate)));
   let seed = 1;
-  for (const e of eventsOf(slices, { from: 0, to: slices.length })) {
-    if (e.kind === "quiet") continue;
-    const start = e.at * per, length = e.n * per, rise = 0.012 * rate, fall = 0.025 * rate;
-    // Between the middles of two slices the pitch slides from one to the other: `between(i)` is the two slices and how far along.
-    const between = (i) => { const pos = i / per - 0.5, a = Math.max(0, Math.min(e.n - 1, Math.floor(pos))); return [e.at + a, e.at + Math.min(e.n - 1, a + 1), Math.max(0, Math.min(1, pos - a))]; };
-    // Loudness keeps to its own slice and crosses to the next within a hundredth of a second of where they meet, with a short rise and fall at the ends.
-    const cross = 0.01 * rate;
-    const shape = (i) => {
-      const k = Math.min(e.n - 1, Math.floor(i / per)), into = i - k * per, own = loud(e.at + k);
-      const other = into < cross && k > 0 ? loud(e.at + k - 1) : per - into < cross && k < e.n - 1 ? loud(e.at + k + 1) : own;
-      const t = into < cross ? 0.5 - into / cross / 2 : per - into < cross ? 0.5 - (per - into) / cross / 2 : 0;
-      return (own * (1 - t) + other * t) * Math.min(1, i / rise, (length - i) / fall);
-    };
-    if (e.kind === "note") {
-      let top = 0;
-      for (let k = 0; k < e.n; k++) top = Math.max(top, slices[e.at + k].hz);
-      const tones = OVERTONES[slices[e.at].bright].filter((_, k) => (k + 1) * top < 0.45 * rate);             // none that the sample rate cannot carry
-      const unit = Math.sqrt(tones.reduce((sum, a) => sum + a * a, 0) / 2);
-      let phase = 0;
-      for (let i = 0; i < length; i++) {
-        const [a, b, t] = between(i);
-        phase += 2 * Math.PI * (slices[a].hz * (1 - t) + slices[b].hz * t) / rate;
-        if (phase > 2 * Math.PI) phase -= 2 * Math.PI;
-        let v = 0;
-        for (let k = 0; k < tones.length; k++) v += tones[k] * Math.sin((k + 1) * phase);
-        out[start + i] = shape(i) * v / unit;
-      }
-    } else {
-      const raw = new Float32Array(length);
-      let kept = 0, last = 0, sum = 0;
-      for (let i = 0; i < length; i++) {
-        seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
-        const x = seed / 0x40000000 - 1, v = e.sign === 2 ? x - last : (kept = SMOOTH[e.sign] * kept + x);
-        last = x; raw[i] = v; sum += v * v;
-      }
-      const unit = Math.sqrt(sum / length) || 1;
-      for (let i = 0; i < length; i++) out[start + i] = Math.max(-1, Math.min(1, shape(i) * raw[i] / unit));
+
+  // a run of notes with no silence between: one voice
+  const sing = (a, b) => {
+    const n = b - a, length = n * per, start = (a - from) * per;
+    let high = 0;
+    for (let k = a; k < b; k++) high = Math.max(high, slices[k].hz);
+    const count = Math.max(1, Math.min(OVERTONES, Math.floor(0.4 * rate / high)));        // none that the sample rate cannot carry
+    const tones = FALL.map((fall) => { const list = Array.from({ length: count }, (_, k) => (k + 1) ** -fall), unit = Math.sqrt(list.reduce((sum, v) => sum + v * v, 0) / 2); return list.map((v) => v / unit); });
+    const move = SLICE / GLIDE;
+    let phase = 0;
+    for (let i = 0; i < length; i++) {
+      // between the middles of two slices: `t` is how far along
+      const pos = i / per - 0.5, k = Math.max(0, Math.min(n - 1, Math.floor(pos))), l = Math.min(n - 1, k + 1), one = slices[a + k], two = slices[a + l], t = limit(pos - k);
+      const u = one.note === two.note ? t : ease(limit((t - 0.5) * move + 0.5));       // inside a note the pitch slides as it was sung; to another note it moves quickly, where the two meet
+      phase += 2 * Math.PI * (one.hz + (two.hz - one.hz) * u) / rate;
+      if (phase > 2 * Math.PI) phase -= 2 * Math.PI;
+      // the note and its overtones: sin(k x) from the two before it
+      const first = Math.sin(phase), twice = 2 * Math.cos(phase), mine = tones[one.bright], next = tones[two.bright];
+      let before = 0, now = first, v = 0;
+      for (let h = 0; h < count; h++) { v += (mine[h] + (next[h] - mine[h]) * t) * now; const after = twice * now - before; before = now; now = after; }
+      out[start + i] = (strength[a + k] + (strength[a + l] - strength[a + k]) * t) * edges(i, length, 0.015, 0.04) * v;
     }
+  };
+  // a noise of one kind: it dies away if it is one slice long, and is held if it goes on
+  const hiss = (a, b) => {
+    const n = b - a, length = n * per, start = (a - from) * per, sign = slices[a].sign, keep = Math.cos(2 * Math.PI * NOISE_HZ[sign] / rate), slow = Math.cos(2 * Math.PI * 600 / rate);
+    const raw = new Float32Array(length);
+    let one = 0, two = 0, sum = 0;
+    for (let i = 0; i < length; i++) {
+      seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+      one = keep * one + (seed / 0x40000000 - 1);                 // noise that crosses zero about as often as its kind does
+      two = (sign === 0 ? keep : slow) * two + one;               // a rumble is smoothed once more; a hiss has what lies low taken out
+      const v = sign === 0 ? two : sign === 2 ? one - two * (1 - slow) : one;
+      raw[i] = v; sum += v * v;
+    }
+    const unit = Math.sqrt(sum / length) || 1, soft = 10 ** (NOISE_DB / 20);
+    for (let i = 0; i < length; i++) {
+      const pos = i / per - 0.5, k = Math.max(0, Math.min(n - 1, Math.floor(pos))), l = Math.min(n - 1, k + 1), t = limit(pos - k);
+      const shape = n === 1 ? 2.5 * ease(limit(i / (0.004 * rate))) * Math.exp(-i / (0.035 * rate)) * ease(limit((length - i) / (0.02 * rate))) : edges(i, length, 0.01, 0.04);
+      out[start + i] = Math.max(-1, Math.min(1, soft * (strength[a + k] + (strength[a + l] - strength[a + k]) * t) * shape * raw[i] / unit));
+    }
+  };
+  for (let a = Math.max(0, from); a < to;) {
+    const s = slices[a];
+    let b = a + 1;
+    if (s.kind === "note") { while (b < to && slices[b].kind === "note") b++; sing(a, b); }
+    else if (s.kind === "noise") { while (b < to && slices[b].kind === "noise" && slices[b].sign === s.sign) b++; hiss(a, b); }
+    a = b;
   }
   return out;
+}
+
+/** Samples as a sound file: 16-bit WAV, one channel. Returns an ArrayBuffer. A sound file is played by the browser's own player. */
+export function wavOf(samples, rate = PLAY_RATE) {
+  const data = new DataView(new ArrayBuffer(44 + samples.length * 2)), text = (at, word) => { for (let i = 0; i < word.length; i++) data.setUint8(at + i, word.charCodeAt(i)); };
+  text(0, "RIFF"); data.setUint32(4, 36 + samples.length * 2, true); text(8, "WAVEfmt "); data.setUint32(16, 16, true); data.setUint16(20, 1, true); data.setUint16(22, 1, true);
+  data.setUint32(24, rate, true); data.setUint32(28, rate * 2, true); data.setUint16(32, 2, true); data.setUint16(34, 16, true); text(36, "data"); data.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) data.setInt16(44 + i * 2, Math.round(Math.max(-1, Math.min(1, samples[i])) * 32767), true);
+  return data.buffer;
 }
 
 // ------------------------------------------------------------- a drawing as a link

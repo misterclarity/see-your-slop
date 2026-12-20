@@ -4,7 +4,7 @@
 import { ALPHABET, letterRows, glyphGrid } from '../site/pattern.js';
 import { SIGNS } from '../site/inside.js';
 import { SoundReader, readSound, drawSound, phrasesOf, eventsOf, levelsOf, medallion, saySlice, noteName, noteLetter, noteColours,
-  SLICE, LOW_NOTE, HIGH_NOTE, PHRASE_GAP, NOISE_SIGNS, MAX_SLICES, LAYOUT, LAYOUTS, LOOKS, synth, packSound, unpackSound, PLAY_RATE } from '../site/sound.js';
+  SLICE, LOW_NOTE, HIGH_NOTE, PHRASE_GAP, NOISE_SIGNS, MAX_SLICES, LAYOUT, LAYOUTS, LOOKS, synth, wavOf, packSound, unpackSound, PLAY_RATE } from '../site/sound.js';
 
 let fails = 0;
 const check = (ok, what, got) => { if (!ok) { fails++; console.log('FAIL', what, got === undefined ? '' : `\n   got ${JSON.stringify(got)}`); } };
@@ -475,41 +475,82 @@ const written = {};
       let junk = 'E';
       for (let k = 0; k < 4 + t % 60; k++) { seed2 = (Math.imul(seed2, 1103515245) + 12345) & 0x7fffffff; junk += 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[seed2 >> 8 & 63]; }
       const got = unpackSound(junk);
-      if (got) { drawSound(got.slices, { width: 60, look: got.look }); synth(got.slices, levelsOf(got.slices)); drawn++; }
+      if (got) { drawSound(got.slices, { width: 60, look: got.look }); synth(got.slices); drawn++; }
     }
     check(drawn >= 0, 'packed: made-up letters are refused or drawn, never an error');
   }
 
   // ---- playing back: the sound made from slices is read as the same slices
   {
-    const levels = levelsOf(piece), sound = synth(piece, levels), per = PLAY_RATE * SLICE;
+    const levels = levelsOf(piece), sound = synth(piece), per = PLAY_RATE * SLICE;
     check(PLAY_RATE * SLICE === Math.round(PLAY_RATE * SLICE) && sound.length === piece.length * per, 'played: an eighth of a second of sound for every slice', sound.length);
     let peak = 0, leak = 0;
     piece.forEach((one, i) => { for (let k = 0; k < per; k++) { const v = Math.abs(sound[i * per + k]); peak = Math.max(peak, v); if (one.kind === 'quiet' && v) leak++; } });
     check(peak > 0.2 && peak <= 1 && leak === 0, 'played: silence is silent and nothing is louder than a loudspeaker takes', [peak, leak]);
-    const heard = readSound(sound, PLAY_RATE), again = levelsOf(heard);
+    const heard = readSound(sound, PLAY_RATE);
     const same = (a, b) => a && b && a.kind === b.kind && (a.kind === 'quiet' || (a.kind === 'note' ? a.note === b.note : a.sign === b.sign));
-    const off = piece.filter((one, i) => !same(one, heard[i])).length, loud = piece.filter((one, i) => one.kind !== 'quiet' && same(one, heard[i]) && levels[i] !== again[i]).length;
-    check(heard.length === piece.length && off <= 1 && loud <= 2, 'played: listening to it gives the same notes, noises and silences, as loud as they were', [heard.length, off, loud]);
-    // the pitch that was heard is the pitch that is played, a wavering note included
+    const off = piece.filter((one, i) => !same(one, heard[i])).length;
+    check(heard.length === piece.length && off <= 1, 'played: listening to it gives the same notes, noises and silences', [heard.length, off]);
+    // a part of a drawing sounds as it does in the whole
+    // a part of a drawing sounds as it does in the whole: as loud slice by slice, and silent where the whole is silent
+    const part = synth(piece, { from: 16, to: 40 }), strength = (x, at) => { let sum = 0; for (let i = at * per; i < (at + 1) * per; i++) sum += x[i] * x[i]; return Math.sqrt(sum / per); };
+    const alike = Array.from({ length: 22 }, (_, k) => k + 1).every((k) => Math.abs(strength(part, k) - strength(sound, 16 + k)) < 0.002);
+    check(part.length === 24 * per && alike && strength(part, 15) === 0 && strength(part, 5) > 0.1, 'played: a part of a drawing sounds as it does in the whole', [strength(part, 5), strength(sound, 21)]);
+    check(synth([]).length === 0 && synth(piece, { from: 5, to: 5 }).length === 0, 'played: no slices, no sound');
+
+    // loudness: what was heard, measured against the whole sound, so a faint recording plays like a strong one
+    const held = (db, n = 6) => Array.from({ length: n }, () => ({ kind: 'note', note: 57, hz: 220, db, bright: 1 }));
+    const swell = [...held(-20), ...held(-26), ...held(-32), ...held(-20, 30)].map((one, index) => ({ ...one, index }));
+    const rms = (x, at) => { let sum = 0; for (let i = (at + 0.25) * per; i < (at + 0.75) * per; i++) sum += x[i] * x[i]; return 10 * Math.log10(sum / (per / 2)); };
+    const loud = synth(swell), faint = synth(swell.map((one) => ({ ...one, db: one.db - 30 })));
+    check(Math.abs(rms(loud, 3) - rms(loud, 9) - 6) < 0.5 && Math.abs(rms(loud, 9) - rms(loud, 15) - 6) < 0.5 && Math.abs(rms(loud, 3) - rms(loud, 30)) < 0.2, 'played: a note 6 decibels fainter is played 6 decibels fainter', [rms(loud, 3), rms(loud, 9), rms(loud, 15)]);
+    check(loud.every((v, i) => Math.abs(v - faint[i]) < 1e-6), 'played: a recording 30 decibels fainter plays the same');
+    check(Math.abs(rms(loud, 3) - 20 * Math.log10(0.25)) < 0.5, 'played: a loud note has a quarter of full strength', rms(loud, 3));
+    // from one loudness to the next there is no step: no sample differs from its neighbour by more than the wave itself asks
+    let jump = 0; for (let i = 1; i < loud.length; i++) jump = Math.max(jump, Math.abs(loud[i] - loud[i - 1]));
+    check(jump < 0.05, 'played: the sound has no steps or clicks in it', jump);
+
+    // pitch: what was heard, a wavering note included; from note to note in one breath
     const wavy = [0, 30, -30, 30, -30, 0].map((cents, index) => ({ kind: 'note', note: 57, hz: hzOf(57 + cents / 100), db: -20, bright: 0, index }));
-    const back = readSound(synth(wavy, levelsOf(wavy)), PLAY_RATE);
+    const back = readSound(synth(wavy), PLAY_RATE);
     check(back.length === 6 && back.every((one) => one.kind === 'note' && one.note === 57) && 1200 * Math.log2(back[1].hz / back[2].hz) > 30, 'played: a note that wavered is played wavering', back.map((one) => Math.round(one.hz)));
+    const tune2 = made(N(57, 3), N(60, 3), N(64, 3)), sung = synth(tune2);
+    let quietest = Infinity; for (let at = 2.5 * per; at < 6.5 * per; at += 240) { let sum = 0; for (let i = 0; i < 480; i++) sum += sung[at + i] ** 2; quietest = Math.min(quietest, Math.sqrt(sum / 480)); }
+    check(quietest > 0.2, 'played: notes that follow each other are sung in one breath, with no gap between them', quietest);
+    check(String(readSound(sung, PLAY_RATE).map((one) => one.note)) === '57,57,57,60,60,60,64,64,64', 'played: and each is still heard as its own note');
     // a bright note has more overtones than a dark one
-    const tilt = (bright) => { const x = synth([{ kind: 'note', note: 57, hz: 220, db: -20, bright, index: 0 }, { kind: 'note', note: 57, hz: 220, db: -20, bright, index: 1 }], [3, 3]); let a = 0, b = 0; for (let i = 1000; i < 5000; i++) { a += x[i] * x[i + 1]; b += x[i] * x[i]; } return Math.acos(a / b); };
+    const tilt = (bright) => { const x = synth([0, 1].map((index) => ({ kind: 'note', note: 57, hz: 220, db: -20, bright, index }))); let a = 0, b = 0; for (let i = 2000; i < 10000; i++) { a += x[i] * x[i + 1]; b += x[i] * x[i]; } return Math.acos(a / b); };
     check(tilt(0) < tilt(1) && tilt(1) < tilt(2), 'played: a bright sound is played brighter than a dark one', [tilt(0), tilt(1), tilt(2)]);
-    check(synth([], []).length === 0, 'played: no slices, no sound');
-    // many made-up sounds: nearly every slice is heard again as what it was
-    let seed3 = 5, tried = 0, other = 0, level = 0;
+
+    // noise: softer than a note as loud; a single one dies away, one that goes on is held
+    const mixed = made(N(57, 4), Q(2), X(1), Q(2), X(2, 4)), m = synth(mixed);
+    const power = (x, from, to) => { let sum = 0; for (let i = Math.round(from * per); i < to * per; i++) sum += x[i] * x[i]; return 10 * Math.log10(sum / ((to - from) * per) + 1e-12); };
+    check(power(m, 9.25, 12.75) < power(m, 0.5, 3.5) - 6, 'played: a sound with no note is played softer than a note', [power(m, 0.5, 3.5), power(m, 9.25, 12.75)]);
+    check(power(m, 6, 6.2) > power(m, 6.6, 7) + 12 && Math.abs(power(m, 9.5, 10.5) - power(m, 11, 12)) < 2, 'played: one tap dies away; a noise that goes on is held', [power(m, 6, 6.2), power(m, 6.6, 7), power(m, 9.5, 10.5), power(m, 11, 12)]);
+    check(String(readSound(m, PLAY_RATE).map((one) => (one.kind === 'noise' ? '=*#'[one.sign] : one.kind[0]))) === 'n,n,n,n,q,q,*,q,q,#,#,#,#', 'played: each noise is heard as its own kind', readSound(m, PLAY_RATE).map((one) => one.kind + (one.sign ?? '')));
+
+    // many made-up sounds: every note comes back as itself, and silence stays silent
+    let seed3 = 5; const count = { notes: 0, other: 0, quiet: 0, filled: 0, noise: 0, lost: 0 };
     const rnd = (n) => { seed3 = (Math.imul(seed3, 1103515245) + 12345) & 0x7fffffff; return seed3 % n; };
     for (let t = 0; t < 40; t++) {
       const list = [];
       while (list.length < 60) { const kind = rnd(10), len = 1 + rnd(kind < 2 ? 9 : 6), note = 40 + rnd(50), sign = rnd(3), db = -40 + rnd(30), bright = rnd(3), cents = rnd(61) - 30;
         for (let k = 0; k < len; k++) list.push(kind < 2 ? { kind: 'quiet' } : kind < 4 ? { kind: 'noise', sign, db: db + rnd(6) } : { kind: 'note', note, hz: hzOf(note + (cents + rnd(21) - 10) / 100), db: db + rnd(10), bright }); }
-      const made2 = list.slice(0, 60).map((one, index) => ({ ...one, index })), l2 = levelsOf(made2), h2 = readSound(synth(made2, l2), PLAY_RATE), hl = levelsOf(h2);
-      made2.forEach((one, i) => { tried++; if (!same(one, h2[i])) other++; else if (one.kind !== 'quiet' && l2[i] !== hl[i]) level++; });
+      const made2 = list.slice(0, 60).map((one, index) => ({ ...one, index })), l2 = levelsOf(made2), h2 = readSound(synth(made2), PLAY_RATE);
+      made2.forEach((one, i) => {
+        if (one.kind === 'note') { count.notes++; if (!same(one, h2[i])) count.other++; }
+        else if (one.kind === 'quiet') { count.quiet++; if (h2[i] && h2[i].kind !== 'quiet') count.filled++; }
+        else if (l2[i] >= 2) { count.noise++; if (!same(one, h2[i])) count.lost++; }
+      });
     }
-    check(other <= tried * 0.005 && level <= tried * 0.02, 'played: of 2,400 made-up slices, at most one in 200 is heard as another sound and one in 50 as another loudness', [tried, other, level]);
+    check(count.other <= count.notes * 0.002 && count.filled <= count.quiet * 0.01 && count.lost <= count.noise * 0.03, 'played: of 2,400 made-up slices nearly every note is heard as itself, silence stays silent, and a strong noise keeps its kind', count);
+
+    // the sound as a file for the browser's own player
+    const file = new DataView(wavOf(sound)), word = (at) => String.fromCharCode(file.getUint8(at), file.getUint8(at + 1), file.getUint8(at + 2), file.getUint8(at + 3));
+    check(file.byteLength === 44 + sound.length * 2 && word(0) === 'RIFF' && word(8) === 'WAVE' && word(36) === 'data' && file.getUint32(24, true) === PLAY_RATE && file.getUint16(22, true) === 1 && file.getUint16(34, true) === 16
+      && file.getUint32(40, true) === sound.length * 2 && file.getUint32(4, true) === file.byteLength - 8, 'played: the sound file is a 16-bit WAV of one channel at the rate the sound was made at');
+    const at = 3 * per + 777;
+    check(file.getInt16(44 + at * 2, true) === Math.round(sound[at] * 32767) && wavOf(new Float32Array([2, -2])).byteLength === 48 && new DataView(wavOf(new Float32Array([2, -2]))).getInt16(44, true) === 32767, 'played: its samples are the sound, kept within what the file can hold');
   }
 }
 {

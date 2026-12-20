@@ -617,6 +617,14 @@ with sync_playwright() as pw:
     ear = listener.new_context(viewport={"width": 390, "height": 844}, permissions=["microphone", "clipboard-read", "clipboard-write"]).new_page()
     ear.on("pageerror", lambda e: sound_errors.append("uncaught: " + str(e)[:300]))
     ear.on("console", lambda m: m.type == "error" and sound_errors.append("console: " + m.text[:300]))
+    # count how the page plays sound: through the browser's own player, or through Web Audio
+    COUNT = """(() => { window.__player = { asked: 0, started: 0, kinds: [], sources: 0 };
+      const play = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () { window.__player.asked++; if (window.__refuse) return Promise.reject(new DOMException('refused', 'NotSupportedError'));
+        const p = play.call(this); p.then(() => { window.__player.started++; fetch(this.src).then((r) => r.blob()).then((b) => window.__player.kinds.push(b.type + ' ' + b.size)); }, () => {}); return p; };
+      for (const C of [window.AudioContext, window.webkitAudioContext]) if (C) { const make = C.prototype.createBufferSource; C.prototype.createBufferSource = function () { window.__player.sources++; return make.call(this); }; }
+    })()"""
+    ear.context.add_init_script(COUNT)
     ear.goto(URL + "#sound")
     ear.wait_for_selector("#sound:not([hidden])", timeout=15000)
     shown = ear.evaluate("""() => ({ mode: document.querySelector('input[name=mode]:checked').value, read: document.getElementById('read').hidden, style: document.getElementById('opt-style').hidden,
@@ -722,6 +730,10 @@ with sync_playwright() as pw:
     ear.wait_for_selector("#pattern .mark.now", timeout=5000)
     part = ear.evaluate("() => ({ label: document.getElementById('tapped-play').textContent, whole: document.getElementById('play').textContent, marks: document.querySelectorAll('#pattern .mark.now').length, tapped: document.querySelectorAll('#pattern .mark:not(.now)').length })")
     check(part == {"label": "Stop", "whole": "Play", "marks": 1, "tapped": 1}, "play: the tapped sound plays, with a frame of its own beside the tapped one", part)
+    ear.wait_for_function("() => window.__player.kinds.length > 0", timeout=5000)
+    how = ear.evaluate("() => window.__player")
+    check(how["asked"] == 1 and how["started"] == 1 and how["sources"] == 0 and how["kinds"][0].startswith("audio/wav ") and int(how["kinds"][0].split()[1]) == 44 + 4 * 6000 * 2,
+          "play: the sound goes out as a sound file through the browser's own player, half a second for a note four slices long", how)
     ear.wait_for_function("() => document.getElementById('tapped-play').textContent === 'Play this' && !document.querySelector('#pattern .mark.now')", timeout=8000)
     ear.click("#tapped-close")
     ear.click("#play")
@@ -758,6 +770,16 @@ with sync_playwright() as pw:
     guest.wait_for_selector("#pattern .mark.now", timeout=5000)
     guest.click("#play")
     check(guest.locator("#pattern .mark.now").count() == 0, "share: a drawing opened from a link can be played")
+    # a browser whose player will not take the file: the sound goes out through Web Audio
+    guest.evaluate("() => { window.__refuse = true; window.__player.sources = 0; }")
+    guest.click("#play")
+    guest.wait_for_selector("#pattern .mark.now", timeout=5000)
+    first_at = guest.evaluate("() => document.querySelector('#pattern .mark.now').style.left")
+    guest.wait_for_function("(was) => { const m = document.querySelector('#pattern .mark.now'); return m && m.style.left !== was; }", arg=first_at, timeout=8000)
+    check(guest.evaluate("() => window.__player.sources") == 1 and guest.inner_text("#play") == "Stop", "play: where the player refuses the file, Web Audio plays it and the frame still moves")
+    guest.click("#play")
+    check(guest.inner_text("#play") == "Play" and guest.locator("#pattern .mark.now").count() == 0, "play: and Stop ends that too")
+    guest.evaluate("() => { window.__refuse = false; }")
     guest.set_input_files("#sound-file", str(tune))
     guest.wait_for_function("() => document.getElementById('sound-status').textContent.startsWith('Read ')", timeout=30000)
     check(guest.evaluate("() => location.hash") == "#sound", "share: once another sound is drawn, the address no longer holds the shared one")
