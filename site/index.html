@@ -539,6 +539,8 @@ dialog.box .end{justify-self:end}
     <hr>
     <p id="save-what"></p>
     <div class="row" id="save-parts"></div>
+    <p id="save-chart-what"></p>
+    <div class="row"><button type="button" id="save-chart">Save a chart to stitch</button></div>
     <p id="save-status" role="status"></p>
     <button type="button" class="end" id="save-close">Close</button>
   </div>
@@ -596,6 +598,7 @@ document.addEventListener("DOMContentLoaded", function () {
 <script type="module">
 import { buildPattern, boxAt, outline, saveParts, colourway, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, glyphGrid, letterGrid, squareGrid, ALPHABET } from "./pattern.js";
 import { thumbnail } from "./thumb.js";
+import { chartPdf, chartPlan, MAX_PAGES } from "./chart.js";
 import { partsAt, drawInside, shortCode, plainNumber } from "./inside.js";
 import { SoundReader, drawSound, medallion, sayAt, soundAround, withoutTaps, noteName, synth, wavOf, packSound, unpackSound, SLICE, LOW_NOTE, HIGH_NOTE, MAX_SLICES, PLAY_RATE } from "./sound.js";
 import { makeParsers, readCode, LANGUAGE_NAMES } from "./read.js";
@@ -1649,7 +1652,8 @@ if (window.claude?.hot?.ready) { window.claude.hot.ready(start); setTimeout(() =
 else start(window.claude?.hot?.data ?? {});
 
 // ---- saving ---------------------------------------------------------------
-// "Save image" opens a box that asks for a donation first and then offers the picture. The picture is drawn
+// "Save image" opens a box that asks for a donation first and then offers the picture, and the same pattern as a
+// chart to stitch (chart.js). The picture is drawn
 // again for saving, with larger cells than on screen, so it stays sharp when zoomed into; a long pattern is
 // saved as several images (saveParts in pattern.js). Inside Claude a page may not start a download, so the
 // host's own saving is used where it is offered. Anywhere else the browser downloads the file.
@@ -1687,6 +1691,26 @@ function openSave() {
     });
     return b;
   }));
+  // the same pattern as a chart to stitch: a PDF with a thread key, the finished size and the pattern on gridded pages
+  const chart = chartPlan(pattern), sheets = chart.pages.length + 1, chartBtn = $("save-chart");
+  chartBtn.hidden = sheets > MAX_PAGES + 1; chartBtn.disabled = false; chartBtn.textContent = "Save a chart to stitch";
+  $("save-chart-what").textContent = chartBtn.hidden
+    ? `A chart to stitch would need ${count(sheets)} pages, which is more than is made here. A shorter pattern, or a narrower page, gets one.`
+    : `Or a chart to stitch: a PDF of ${count(sheets)} pages to print, with a grid, a sign for each colour, the nearest threads and how many stitches of each, and the size it comes out at. ${count(pattern.w)} by ${count(pattern.h)} stitches.`;
+  chartBtn.onclick = async () => {
+    chartBtn.disabled = true; chartBtn.textContent = "Preparing…"; saveStatus.textContent = "";
+    try {
+      const title = mode === "sound" ? "Sound pattern" : "Code pattern";
+      const made = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+      const pdf = await chartPdf(pattern, { title, made });
+      await saveFile(new Blob([pdf], { type: "application/pdf" }), `${mode === "sound" ? "sound" : "code"}-pattern-chart.pdf`);
+      chartBtn.textContent = "Chart saved";
+    } catch (e) {
+      chartBtn.textContent = "Save a chart to stitch";
+      if (!(e && e.code === "declined")) saveStatus.textContent = "The chart could not be saved from here.";
+    }
+    chartBtn.disabled = false;
+  };
   if (saveBox.showModal) saveBox.showModal(); else { saveBox.classList.add("plain"); saveBox.setAttribute("open", ""); }
   $("h-save").focus();                                // the heading, so that Enter does not follow the first link by accident
 }

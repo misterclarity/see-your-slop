@@ -247,7 +247,7 @@ with sync_playwright() as pw:
         what: document.getElementById('save-what').textContent, words: d.innerText,
         inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight } }""")
     check(box["href"] == "https://ko-fi.com/misterclarity" and box["target"] == "_blank" and "noopener" in box["rel"], "save: the request links to the Ko-fi page", box)
-    check(box["order"] == ["Donate on Ko-fi", "Save the image", "Close"] and "donation" in box["words"], "save: the donation request comes before the save button", box["order"])
+    check(box["order"] == ["Donate on Ko-fi", "Save the image", "Save a chart to stitch", "Close"] and "donation" in box["words"], "save: the donation request comes before the save buttons", box["order"])
     check(box["modal"] and box["inside"], "save: the box is a dialog that fits the screen", box)
     with page.expect_download(timeout=20000) as got:
         page.click("#save-parts button")
@@ -263,6 +263,16 @@ with sync_playwright() as pw:
     check(not page.is_visible("#save-box"), "save: the box closes once the picture is saved")
     page.click("#save")
     page.wait_for_selector("#save-box[open]", timeout=5000)
+    # the same pattern as a chart to stitch: a PDF, and the box stays open
+    about = page.inner_text("#save-chart-what")
+    with page.expect_download(timeout=30000) as got_chart:
+        page.click("#save-chart")
+    chart_file = got_chart.value
+    chart_bytes = pathlib.Path(chart_file.path()).read_bytes()
+    check(chart_file.suggested_filename == "code-pattern-chart.pdf" and chart_bytes[:8] == b"%PDF-1.4" and chart_bytes.rstrip().endswith(b"%%EOF") and chart_bytes.count(b"/Type /Page ") >= 2,
+          "chart: the save box offers the pattern as a PDF chart to stitch", [chart_file.suggested_filename, len(chart_bytes)])
+    page.wait_for_function("() => document.getElementById('save-chart').textContent === 'Chart saved'", timeout=5000)
+    check("PDF of " in about and "stitches." in about and page.is_visible("#save-box"), "chart: the box says how many pages and stitches, and stays open", about)
     page.click("#save-close")
     check(not page.is_visible("#save-box"), "save: Close shuts the box without saving")
     check(page.is_visible("#linked button") and not page.is_visible("#linked-hint"), "links: files show without the Claude hint")
