@@ -162,6 +162,18 @@ Sound is the third way in, beside code and motifs. It is drawn with what the pat
 
 The first version drew one tile for every eighth of a second, coloured by loudness alone, over a black line. On a real microphone nearly every tile came out green: loudness was measured against a fixed level that a quiet microphone never reached. Loudness is now judged against the sound itself, and colour belongs to the note.
 
+**Layout.** A phrase is laid out as a paragraph is: its pieces, in the order heard, are broken into lines, the lines are placed between the margins, and only then is anything drawn (`drawSound`). The page offers the choices a word processor would, under Layout. The first of each is what a drawing has when nothing is asked for.
+
+| Choice | Values | What it does |
+| --- | --- | --- |
+| Teeth on each frame | top, all round | The toothed rail runs under the top of the frame, or along all four sides. All round, the teeth are counted from both ends of each side, so the four corners match and any odd tooth falls in the middle of a side. What is in the frame then starts 3 cells further in, the same for every phrase, so phrases with small and large teeth line up |
+| Alignment | left, centred, right, justified | Where each line sits between the margins. Silence at either end of a line is not counted, as a space at the end of a line of words is not |
+| Line spacing | 1, 1.5, 2 | The height of a line: 17, 26 or 34 rows. Nothing is added under the last line of a phrase |
+| Space between phrases | small, medium, large | 2, 6 or 12 empty rows between one frame and the next |
+| Margins | narrow, medium, wide | 0, 3 or 6 more empty cells between a frame and what is in it, on all four sides. A narrow page gives up margin before it gives up room for a medallion and a bead |
+
+A justified line is stretched only where one sound ends and the next begins, so beads stay beside their medallion and a line of the tune stays whole across the wider space. A line with no such place, the middle of one long note, is left as it is, like a line of one long word; so is the last line of each phrase. Justified is the one choice that changes what can be read: a stretched space no longer measures silence. Every other choice moves things and leaves their meaning alone.
+
 **Reading the sound** (`SoundReader`). The samples are looked at in windows of about 46 thousandths of a second, each a quarter of a window after the last.
 
 - **Loudness** is the root of the mean square of the window, in decibels.
@@ -182,7 +194,7 @@ These rules were fixed by trying made-up notes starting at every thousandth of a
 
 The same reader takes the microphone's samples as they arrive and a whole sound file. It gives the same slices whatever the size of the pieces the samples come in.
 
-**In the page.** Start listening asks for the microphone, with the browser's speech filters turned off so that any sound is heard as it is. A small script on the audio thread (`listen.js`) hands the samples to the page; a browser without that takes them on the page's own thread. While listening, a strip shows the newest rows. Stop draws the whole pattern in the usual sheet, where the page width, Save image and tapping work as for code: tapping a medallion or a bead names its note and says how loud and how bright it was, and tapping a star says how long its phrase is. Two minutes is the most that is drawn. A sound file is decoded by the browser and read the same way.
+**In the page.** Start listening asks for the microphone, with the browser's speech filters turned off so that any sound is heard as it is. A small script on the audio thread (`listen.js`) hands the samples to the page; a browser without that takes them on the page's own thread. While listening, a strip shows the newest rows. Stop draws the whole pattern in the usual sheet, where the page width, Save image and tapping work as for code, and Layout takes the place of Style: tapping a medallion or a bead names its note and says how loud and how bright it was, and tapping a star says how long its phrase is. Two minutes is the most that is drawn. A sound file is decoded by the browser and read the same way.
 
 **What stays private.** Samples are looked at and dropped. Nothing is recorded or sent, and the slices stay in memory only until the page is closed or another sound replaces them. Listening stops when the page is put in the background or another way in is chosen.
 
@@ -252,7 +264,7 @@ The pattern is always drawn from the Python that the program writes, through the
 
 ### What the page keeps
 
-The program is kept as a draft in the browser's local storage. Across a reload for a new version of the page, the host keeps the code box, the choices and the program.
+The program is kept as a draft in the browser's local storage, and with it the layout chosen for sound drawings. Across a reload for a new version of the page, the host keeps the code box, the choices and the program.
 
 ## Loading
 
