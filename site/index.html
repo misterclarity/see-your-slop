@@ -426,17 +426,18 @@ dialog.box .end{justify-self:end}
       </ul>
       <h3>How long, and the tune</h3>
       <ul>
-        <li class="wide"><canvas data-sound="beads"></canvas><span>Beads<small>the same sound going on, one bead for each eighth of a second; a bigger bead is louder</small></span></li>
-        <li class="wide"><canvas data-sound="wave"></canvas><span>Beads up and down<small>the note sung a little sharp or flat; a wavering note makes a wavy string</small></span></li>
+        <li class="wide"><canvas data-sound="beads"></canvas><span>Beads on a string<small>the same sound held: one bead for each further eighth of a second, on a string from its medallion. A medallion and its beads are one sound. A bigger bead is louder</small></span></li>
+        <li class="wide"><canvas data-sound="wave"></canvas><span>Beads above and below the string<small>the note sung a little sharp or a little flat; a wavering note goes up and down</small></span></li>
         <li class="wide"><canvas data-sound="tune"></canvas><span>The line below<small>the tune: it rises and falls with the notes</small></span></li>
         <li class="wide"><canvas data-sound="woven"></canvas><span>Woven look: the paper<small>the tune again, mirrored above and below. The paper is narrow around the highest note of a phrase, wide around the lowest and tight around a sound with no note. Its coloured line is the line below of the other look, and the ground has the colours of the note heard most</small></span></li>
       </ul>
       <p>An empty place is silence, as wide as a bead for each eighth of a second.</p>
       <h3>No note in it</h3>
+      <p>The sign says how high the sound lies. Whether it is short or goes on is seen from its beads.</p>
       <ul>
-        <li><canvas data-sound="rumble"></canvas><span>Two bars<small>a low rumble</small></span></li>
-        <li><canvas data-sound="noise"></canvas><span>Star<small>a noise, such as a clap or a breath</small></span></li>
-        <li><canvas data-sound="hiss"></canvas><span>Hash<small>a hiss</small></span></li>
+        <li><canvas data-sound="rumble"></canvas><span>Two bars<small>low: a thump, or a rumble if it goes on</small></span></li>
+        <li><canvas data-sound="noise"></canvas><span>Star<small>in between: a clap or a tap, or a breath if it goes on</small></span></li>
+        <li><canvas data-sound="hiss"></canvas><span>Hash<small>high: a snap or a click, or a hiss if it goes on</small></span></li>
       </ul>
       <h3>Phrases</h3>
       <ul>
@@ -596,7 +597,7 @@ document.addEventListener("DOMContentLoaded", function () {
 import { buildPattern, boxAt, outline, saveParts, colourway, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, glyphGrid, letterGrid, squareGrid, ALPHABET } from "./pattern.js";
 import { thumbnail } from "./thumb.js";
 import { partsAt, drawInside, shortCode, plainNumber } from "./inside.js";
-import { SoundReader, drawSound, medallion, saySlice, noteName, synth, wavOf, packSound, unpackSound, SLICE, LOW_NOTE, HIGH_NOTE, MAX_SLICES, PLAY_RATE } from "./sound.js";
+import { SoundReader, drawSound, medallion, sayAt, soundAround, withoutTaps, noteName, synth, wavOf, packSound, unpackSound, SLICE, LOW_NOTE, HIGH_NOTE, MAX_SLICES, PLAY_RATE } from "./sound.js";
 import { makeParsers, readCode, LANGUAGE_NAMES } from "./read.js";
 import { parseLink, listRepo, fetchFile, languageOf, LARGE } from "./github.js";
 import { SAMPLES } from "./samples.js";
@@ -768,7 +769,18 @@ const schedule = () => { clearTimeout(timer); timer = setTimeout(convert, 200); 
 function placeMarks() {
   for (const old of box.querySelectorAll(".mark:not(.now)")) old.remove();
   if (!tapped || !current) return;
-  const p = current.pattern, all = p.boxes.filter((b) => b.at === tapped.at);
+  const p = current.pattern;
+  if (mode === "sound" && tapped.at >= 0) {              // a sound is marked whole: its medallion and its beads, with one frame for each line they are on
+    const lines = new Map();
+    for (const b of p.boxes) {
+      if (b.glyph !== "sound" || b.at < tapped.from || b.at >= tapped.to) continue;
+      const y = b.h === 9 ? b.y : b.y - 2, line = lines.get(y);
+      if (line) { line.w = Math.max(line.x + line.w, b.x + b.w) - Math.min(line.x, b.x); line.x = Math.min(line.x, b.x); } else lines.set(y, { x: b.x, y, w: b.w, h: 9 });
+    }
+    for (const line of lines.values()) markBox(line, "mark");
+    return;
+  }
+  const all = p.boxes.filter((b) => b.at === tapped.at);
   const boxes = all.some((b) => !b.band) ? all.filter((b) => !b.band) : all;
   for (const b of boxes) markBox(b, "mark");
 }
@@ -827,9 +839,9 @@ function stepSelected(id) { hideBar(); if (mode === "write") markStep(id); }
 function choose(hit) {
   if (mode === "sound") {
     const one = hit.glyph === "sound" && slices[hit.at];
-    const [what, more] = one ? saySlice(one, current.pattern.levels[hit.at])
+    const [what, more] = one ? sayAt(slices, hit.at, current.pattern.levels)
       : ["A phrase", `${((hit.to - hit.from) * SLICE).toFixed(1).replace(/\.0$/, "")} seconds long. It starts ${(hit.from * SLICE).toFixed(1).replace(/\.0$/, "")} seconds in.`];
-    const [from, to] = one ? soundAround(hit.at) : [hit.from, hit.to];
+    const [from, to] = one ? soundAround(slices, hit.at) : [hit.from, hit.to];
     tapped = { at: hit.at, from, to };
     showBar(hit.glyph, more, false, what);
     placeMarks();
@@ -891,7 +903,7 @@ function convertSound() {
 }
 // While listening: the newest rows of the pattern, redrawn with every new slice.
 function paintLive() {
-  const p = drawSound(slices, { width: +picked("width"), ...layoutNow() }), rows = Math.min(p.h, 38), from = p.h - rows;
+  const p = drawSound(withoutTaps(slices, { end: false }), { width: +picked("width"), ...layoutNow() }), rows = Math.min(p.h, 38), from = p.h - rows;
   paint(liveCanvas, { w: p.w, h: rows, cells: p.cells.subarray(from * p.w, p.h * p.w) }, Math.max(6, Math.round(960 / p.w)), { grid: true });
 }
 function heard(fresh) {
@@ -954,6 +966,7 @@ function stopListening(why) {
   try { node.disconnect(); if (node.port) node.port.onmessage = null; else node.onaudioprocess = null; } catch { /* already gone */ }
   context.close().catch(() => {});
   for (const s of reader.finish()) slices.push(s);
+  slices = withoutTaps(slices);                          // the taps on Start and Stop are not part of the sound
   $("mic-start").hidden = false; $("mic-stop").hidden = true; $("live").hidden = true;
   soundStatus.textContent = typeof why === "string" ? why : slices.length ? `Heard ${seconds(slices.length)}.` : "";
   if (mode === "sound") { convert(); $("mic-start").focus(); }
@@ -1006,14 +1019,6 @@ let playing = null;       // { from, whole, at, frame, clock(), stop() }
 const sounding = () => slices.some((s) => s.kind !== "quiet");
 // What kind of sound the page is making, for iPads and iPhones: "playback" is heard on a silent device, and "auto" is what listening started from.
 function audioSession(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch { /* not every browser has it */ } }
-// the slices around `at` that are one sound: a note held, or a noise that goes on
-function soundAround(at) {
-  const s = slices[at], same = (o) => o && o.kind === s.kind && (s.kind === "note" ? o.note === s.note : o.sign === s.sign);
-  let from = at, to = at + 1;
-  while (from > 0 && same(slices[from - 1])) from--;
-  while (to < slices.length && same(slices[to])) to++;
-  return [from, to];
-}
 function soundButtons() {
   const ready = mode === "sound" && !ear && sounding();
   $("play").disabled = $("sound-share").disabled = !ready;
@@ -1360,7 +1365,7 @@ function setMode(next) {
   $("legend-code").hidden = mode === "sound";
   $("stats").setAttribute("aria-label", mode === "sound" ? "Counts for this sound" : "Counts for this code");
   $("read-hint").textContent = mode === "sound"
-    ? "Read each frame left to right, then down. Tap a tile to see its note. A long pattern is drawn in sections; on a phone, press and hold a section to keep it."
+    ? "Read each frame left to right, then down. Tap a medallion or a bead to see its note: a held note is marked whole, from its medallion to its last bead. A long pattern is drawn in sections; on a phone, press and hold a section to keep it."
     : READ_HINT;
   clearTapped();
   saveDraft();
