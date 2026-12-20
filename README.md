@@ -105,3 +105,13 @@ The page needs no backend. Keep the two copies in step: change files here, run t
 **Why the served copy is stamped.** GitHub Pages lets a browser keep a file for ten minutes. Right after an update, a browser could pair the new page with a script it had kept from before; the two did not fit and the page's script did not start. So `tools/stamp.mjs` writes a copy of `site/` in which every address of one of the page's own scripts ends in `?v=` and the build's id, and that copy is what is deployed. A new page then always asks for its own scripts. `site/` itself stays unstamped and works as it is. To look at the served copy locally: `npm run stamp`, then serve `_site/`.
 
 If the page's script still does not start, the page says so and offers to reload, and shows nothing that would not work.
+
+## Licence
+
+See Your Slop is under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). In short: you may use it, change it and pass it on for any purpose that is not commercial. Personal use, study, research, hobby projects, and use by charities, schools and universities, public research bodies and government are all allowed. Whoever gets a copy from you must also get the licence, or its address, and the notice below. The licence itself is what counts, not this summary.
+
+Required Notice: Copyright 2026 misterclarity (https://github.com/misterclarity/see-your-slop)
+
+For commercial use, ask first: open an issue on the repository.
+
+The parsers the page loads when it runs, [Lezer](https://lezer.codemirror.net/), are a separate work under the MIT licence.
