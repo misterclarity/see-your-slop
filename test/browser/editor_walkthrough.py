@@ -88,6 +88,25 @@ def write_tune(path, thump=False):
         out.writeframes(b"".join(struct.pack("<h", int(max(-1.0, min(1.0, v)) * 32767)) for v in samples))
 
 
+def write_chords(path):
+    """Chords that keep time as a WAV file: eight of them, two a second, three notes and then two; then one note alone."""
+    rate = 48000
+    def tone(notes, secs, amp=0.25):
+        n = int(secs * rate); out = [0.0] * n
+        for midi in notes:
+            hz = 440 * 2 ** ((midi - 69) / 12)
+            for i in range(n):
+                edge = min(1.0, i / 480, (n - i) / 1440)
+                out[i] += amp * edge * (math.sin(2 * math.pi * hz * i / rate) + 0.5 * math.sin(4 * math.pi * hz * i / rate) + 0.3 * math.sin(6 * math.pi * hz * i / rate)) / len(notes)
+        return out
+    samples = [0.0] * int(0.25 * rate)
+    for notes in ([60, 64, 67], [57, 60, 64], [53, 57, 60], [55, 59, 62], [60, 67], [57, 64], [53, 60], [55, 62]):
+        samples += tone(notes, 0.375) + [0.0] * int(0.125 * rate)
+    samples += tone([72], 0.5) + [0.0] * int(0.5 * rate)
+    with wave.open(str(path), "wb") as out:
+        out.setnchannels(1); out.setsampwidth(2); out.setframerate(rate)
+        out.writeframes(b"".join(struct.pack("<h", int(max(-1.0, min(1.0, v)) * 32767)) for v in samples))
+
 def look_inside(page):
     """Wait for the Look inside box and its picture, and say what it shows."""
     page.wait_for_selector("#inside-box[open]", timeout=5000)
@@ -859,6 +878,51 @@ with sync_playwright() as pw:
     filed_first = first_sound(knock)
     check(heard_first.startswith("The note A3") and filed_first in ("A thump", "A clap or a tap", "A snap or a click"),
           "taps: a knock at the very start is left out of a microphone recording, and kept when the same sound comes from a file", [heard_first, filed_first])
+
+    # ---- chords and the beat: notes that sound together are drawn as small tiles after the medallion, named when tapped, counted, and kept in a link
+    chords = tune.with_name("chords.wav")
+    write_chords(chords)
+    knock.set_input_files("#sound-file", str(chords))
+    knock.wait_for_function("() => document.getElementById('sound-status').textContent.startsWith('Read 5.3 seconds')", timeout=30000)
+    knock.wait_for_timeout(400)
+    knock.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0 && document.getElementById('drawing').hidden", timeout=20000)
+    stats = knock.evaluate("() => [...document.querySelectorAll('#stats li')].map((li) => li.textContent)")
+    check(stats == ["5.3seconds", "1phrase", "9notes", "F3 to C5lowest and highest note", "8chords", "120beats a minute"], "chords: the drawing counts its chords and its beat, and its lowest and highest notes take in every note", stats)
+    knock.evaluate("() => document.getElementById('pattern').scrollIntoView({ block: 'start' })")
+    box = knock.locator("#pattern img").first.bounding_box(); cell = box["width"] / 40
+    knock.mouse.click(box["x"] + cell * 26.5, box["y"] + cell * 7.5)        # the upper of the two small tiles after the first medallion
+    tile = knock.evaluate("() => ({ what: document.getElementById('tapped-what').textContent, text: document.getElementById('tapped-text').textContent, marks: [...document.querySelectorAll('#pattern .mark:not(.now)')].map((m) => [m.offsetWidth, m.offsetHeight]) })")
+    check(tile["what"] == "The notes C4, E4 and G4 together, held 0.38 seconds: its start" and tile["text"].startswith("The medallion is C4, about 262 Hz, ") and not tile["text"].endswith("…")
+          and len(tile["marks"]) == 2 and abs(tile["marks"][0][0] / cell - 19) < 1.5 and abs(tile["marks"][0][1] / cell - 11) < 1.5 and abs(tile["marks"][1][0] / cell - 3) < 1.5 and abs(tile["marks"][1][1] / cell - 9) < 1.5,
+          "chords: a tap on a small tile names all the notes, and the frame takes in the medallion, the tiles and the beads, on each line they are on", tile)
+    knock.click("#tapped-close")
+    knock.click("#play")
+    knock.wait_for_function("() => document.querySelector('#pattern .mark.now')", timeout=5000)
+    # the page follows the sound down the picture, and lets go as soon as the listener scrolls by hand: Stop stays within reach
+    knock.wait_for_function("() => scrollY > 300", timeout=5000)
+    knock.mouse.wheel(0, -200)
+    knock.evaluate("() => scrollTo(0, 0)")
+    knock.wait_for_timeout(700)
+    let_go = knock.evaluate("() => [scrollY, !!document.querySelector('#pattern .mark.now'), document.getElementById('play').textContent]")
+    check(let_go[0] < 50 and let_go[2] == "Stop", "play: once the listener scrolls, the page no longer pulls the view back to the sound that is playing", let_go)
+    knock.click("#play")
+    stopped = [knock.inner_text("#play"), knock.locator("#pattern .mark.now").count()]
+    check(stopped == ["Play", 0], "chords: a drawing with chords can be played and stopped", stopped)
+    knock.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    before = knock.evaluate(SEEN)
+    knock.click("#sound-share")
+    knock.wait_for_function("() => !document.getElementById('sound-shared').hidden", timeout=5000)
+    chord_link = knock.evaluate("() => navigator.clipboard.readText()")
+    visitor = knock.context.new_page()
+    visitor.on("pageerror", lambda e: sound_errors.append("uncaught: " + str(e)[:300]))
+    visitor.goto(chord_link)
+    visitor.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0 && document.getElementById('drawing').hidden", timeout=20000)
+    after = visitor.evaluate(SEEN)
+    visitor_stats = visitor.evaluate("() => [...document.querySelectorAll('#stats li')].map((li) => li.textContent)")
+    check(chord_link.startswith(URL + "#sound=") and after["hash"] == before["hash"] and visitor_stats[1:] == stats[1:], "chords: a link keeps the chords: opened elsewhere it is the same picture", [len(chord_link) - len(URL), visitor_stats])
+    guide = visitor.evaluate("() => ['chord', 'beat'].map((name) => { const c = document.querySelector(`canvas[data-sound=${name}]`); return c ? [c.width, c.height, c.closest('li').textContent.trim().slice(0, 40)] : null; })")
+    check(guide[0] and guide[1] and guide[0][0] > 0 and guide[1][0] > 0, "chords: the reading guide shows a chord and the beat mark", guide)
+    visitor.close()
     tapper.close()
     shutil.rmtree(tune.parent, ignore_errors=True)
 

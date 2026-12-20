@@ -154,6 +154,8 @@ Sound is the third way in, beside code and motifs. It is drawn with what the pat
 | how bright | the points outside the ring: none, four, eight. A dark sound is oo or a hum; a bright one is ee or a whistle |
 | how long | one bead after the medallion for each further eighth of a second, on a string from the medallion, so a held sound is seen as one thing. The size of a bead is the loudness of that moment |
 | a little sharp or flat | the bead sits a row above or below the string, so a wavering note goes up and down |
+| other notes sounding with it, a chord | small tiles right after the medallion, one for each other note, at most two. Each is the middle of that note's own medallion, in its colours. One sits on the string; two sit above and below it, the higher note above. The medallion and the line of the tune show the note that leads |
+| the beat | a dash, three cells wide, below whatever starts on a beat: black under the line of the tune, and in the woven look paper-coloured in the ground below. It is drawn only where the sounds keep time |
 | the tune | the line under the medallions: within a phrase the highest note is on its top row and the lowest on its bottom row, and it steps where the note changes |
 | sound with no note in it | a medallion with a black middle. Its sign says how high the sound lies: two bars for low, a star for in between, a hash for high. Whether it is short or goes on is seen from its beads, and it is named for both: a thump or a rumble, a clap or a breath, a snap or a hiss. It has a ring and no points |
 | silence | an empty place as wide as a bead, so the picture keeps time |
@@ -214,7 +216,7 @@ The same reader takes the microphone's samples as they arrive and a whole sound 
 
 Read by `SoundReader`, the played sound gives the same slices: of 2,400 made-up slices nearly every note comes back as itself and silence stays silent. A quiet noise may be too soft to be heard again.
 
-**Sharing by link** (`packSound`, `unpackSound`). Share link packs the slices and the look and layout into letters after the `#` of the page's address. A browser does not send that part to the server, so opening a link tells GitHub nothing about the drawing. There is no sound in a link: a note takes 18 bits (which note, how loud, how bright, how sharp or flat in hundredths of a semitone), a noise 6, and a run of silence 8, six bits to a letter. Ten seconds of singing is about 250 letters and the two minutes that can be drawn fit in under 3,000. Loudness is packed as its step, and unpacks to decibels that `levelsOf` reads as the same step, so the opened drawing is the same picture cell for cell. A string that is not a whole drawing unpacks to nothing and the page says so. Once another sound is drawn the address goes back to plain `#sound`. Inside Claude the link leads to the public site.
+**Sharing by link** (`packSound`, `unpackSound`). Share link packs the slices and the look and layout into letters after the `#` of the page's address. A browser does not send that part to the server, so opening a link tells GitHub nothing about the drawing. There is no sound in a link: a note takes 18 bits (which note, how loud, how bright, how sharp or flat in hundredths of a semitone), a noise 6, and a run of silence 8, six bits to a letter. A drawing with a chord in it is packed in a second form, in which each note is followed by how many other notes sound with it and six bits for each; a drawing without one is packed as before, and links made before there were chords open as they did. Ten seconds of singing is about 250 letters and the two minutes that can be drawn fit in under 3,000. Loudness is packed as its step, and unpacks to decibels that `levelsOf` reads as the same step, so the opened drawing is the same picture cell for cell. A string that is not a whole drawing unpacks to nothing and the page says so. Once another sound is drawn the address goes back to plain `#sound`. Inside Claude the link leads to the public site.
 
 **The taps on Start and Stop.** A finger on the glass is heard by the microphone. In a microphone recording, a sound with no note that is at most a quarter of a second long becomes silence if it begins in the first quarter second or ends in the last three slices (`withoutTaps`). A sound file is drawn as it is.
 
@@ -222,7 +224,25 @@ Read by `SoundReader`, the played sound gives the same slices: of 2,400 made-up 
 
 **Inside Claude** a page is not given the microphone, so the Start button is not shown and the page says so. A sound file works there.
 
-**Limits.** One note at a time: of several sounding together, the strongest is shown. Speech moves between notes quickly, so its tiles change more than a sung line's. A change shorter than an eighth of a second is not shown on its own.
+**Chords** (`notesIn`). YIN finds one period, and two or three notes together have none of their own, or a long one that belongs to none of them. So each slice is also looked at as a spectrum, where a note stands as a row of peaks: at its own frequency and at twice, three times, four times that.
+
+- **Clean peaks only.** A steady tone makes a peak of a known width with nothing left a little to either side. A noise, even in a narrow band, makes a crowd of peaks with as much between them as on them. Only clean peaks count, and a slice is searched for a chord only if most of its sound lies in a few of them. So a noise is never given notes.
+- **Which notes.** The note whose own peak and overtones gather the most is taken first and its peaks are set aside; then the next, up to three. A further note has to be at least a fifth as strong as the first.
+- **Which one leads.** The medallion shows the note YIN heard, if it is one of them. If it is none of them (a pitch between two notes, or the long period they share) the note that led the slice before goes on, and otherwise the lowest leads.
+- **Two slices running.** Another note counts only if it is heard in two slices in a row. Where a voice moves from one note to the next, both are in the same slice for a moment, and that is no chord. So a chord has to last through two slices, a quarter of a second, to be drawn as one.
+- **Playing.** The other notes of a chord sound with the first, a little softer and plainer, and a chord is made as loud as one note of the same strength.
+
+What it cannot tell apart, all from the same cause, that an eighth of a second is short:
+
+- A note an octave, or an octave and a fifth, above another lies exactly on that note's overtones and is not shown as a note of its own.
+- Low notes that lie close together give peaks that run into each other: two notes a tone apart below middle C, a minor third apart below about G3, and close chords of three notes below about G3. They come out as one note between them, or as a noise, as they did before chords were looked for.
+- More than three notes: the three that gather most are shown.
+
+Made-up tones were used to set this: every chord of two and three notes tried from C4 up is read exactly, whichever of its notes leads, and in 2,059 slices of single notes, played back and read again, none was given a second note. It has not been tried on a real instrument or on two voices.
+
+**The beat** (`beatOf`). The starts of the sounds are laid around a circle once for each length a beat could have, from a quarter of a second to a second and a half; if they keep that beat they all land at one place on the circle. A beat is called only with at least six starts that land closely enough together, so sounds at random are given none (1 in 1,000 in the trial, against 98 in 100 kept for a steady beat with small slips and a sound missing now and then). Where the sounds come faster than about 150 a minute they are taken as the notes between the beats, and the beat is the one on which the longer sounds start. The page shows the beat as beats a minute beside the other counts.
+
+**Limits.** At most three notes at a time, with the limits on chords above. Speech moves between notes quickly, so its tiles change more than a sung line's. A change shorter than an eighth of a second is not shown on its own.
 
 ### Saving a picture
 
@@ -233,6 +253,15 @@ The picture on screen is about 1,200 pixels wide whatever the page width, which 
 - **Long patterns.** A pattern that would need cells under 16 pixels is saved as several images at 16, in even shares. Each cut is made in an empty row between two panels where there is one near, and otherwise between two rows of motifs, so no motif is cut through. Each image ends with its own closing grid line.
 - **The donation request.** Save image opens a box that asks for a donation and links to the maker's Ko-fi page, and below that offers the picture. The site has no server, so it cannot know whether a donation was made; the save buttons are there from the start and work either way. The box says how large the picture is. In a browser without `CompressionStream` the picture goes through a canvas, and the limits are lower.
 - **Inside Claude** the picture is handed to the host to save, and the Ko-fi link is a plain link that the viewer opens outside the page.
+
+### A chart to stitch
+
+The save box also offers the pattern as a chart (`chart.js`): a PDF, written by the page itself with no library, since a chart is only squares, lines and a little text.
+
+- **The key page.** The size in stitches, the finished size on 14, 16 and 18 count cloth, each colour with its sign, the nearest DMC thread and the number of stitches of it, and the whole pattern small with the outline of each chart page on it.
+- **The chart pages.** Every cell is a square with a sign for its colour, so the chart can be followed in black and white too. A heavier line runs every ten squares and the squares are numbered every ten, as on a bought chart. A pattern up to 84 squares wide goes across one page; a wider one is cut into strips of equal width. Pages are cut on a multiple of ten rows.
+- **Thread colours** are the DMC shades judged closest to the five inks. They were picked without thread in hand and have not been checked against a real shade card, which the key page says too. They are a starting point.
+- **Size.** A chart of more than 150 pages is not offered; the picture can still be saved.
 
 ### Repeated code
 

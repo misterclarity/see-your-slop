@@ -426,6 +426,7 @@ dialog.box .end{justify-self:end}
       </ul>
       <h3>How long, and the tune</h3>
       <ul>
+        <li class="wide"><canvas data-sound="chord"></canvas><span>Small tiles after a medallion<small>a chord: the other notes that sound at the same time, one or two, each as the middle of its own medallion. One sits on the string, two sit above and below it. A note an octave above another is not told apart from it</small></span></li>
         <li class="wide"><canvas data-sound="beads"></canvas><span>Beads on a string<small>the same sound held: one bead for each further eighth of a second, on a string from its medallion. A medallion and its beads are one sound. A bigger bead is louder</small></span></li>
         <li class="wide"><canvas data-sound="wave"></canvas><span>Beads above and below the string<small>the note sung a little sharp or a little flat; a wavering note goes up and down</small></span></li>
         <li class="wide"><canvas data-sound="tune"></canvas><span>The line below<small>the tune: it rises and falls with the notes</small></span></li>
@@ -777,11 +778,12 @@ function placeMarks() {
   if (mode === "sound" && tapped.at >= 0) {              // a sound is marked whole: its medallion and its beads, with one frame for each line they are on
     const lines = new Map();
     for (const b of p.boxes) {
-      if (b.glyph !== "sound" || b.at < tapped.from || b.at >= tapped.to) continue;
-      const y = b.h === 9 ? b.y : b.y - 2, line = lines.get(y);
+      if ((b.glyph !== "sound" && b.glyph !== "chord") || b.at < tapped.from || b.at >= tapped.to) continue;
+      const y = b.glyph === "chord" ? b.y + 1 : b.h === 9 ? b.y : b.y - 2, line = lines.get(y);
       if (line) { line.w = Math.max(line.x + line.w, b.x + b.w) - Math.min(line.x, b.x); line.x = Math.min(line.x, b.x); } else lines.set(y, { x: b.x, y, w: b.w, h: 9 });
+      if (b.glyph === "chord") lines.get(y).tall = true;       // the tiles of a chord reach a row above and a row below
     }
-    for (const line of lines.values()) markBox(line, "mark");
+    for (const line of lines.values()) markBox(line.tall ? { ...line, y: line.y - 1, h: 11 } : line, "mark");
     return;
   }
   const all = p.boxes.filter((b) => b.at === tapped.at);
@@ -842,7 +844,7 @@ function stepSelected(id) { hideBar(); if (mode === "write") markStep(id); }
 // A motif or a panel was picked, by a tap or from the jump list: mark it and say what it is.
 function choose(hit) {
   if (mode === "sound") {
-    const one = hit.glyph === "sound" && slices[hit.at];
+    const one = (hit.glyph === "sound" || hit.glyph === "chord") && slices[hit.at];
     const [what, more] = one ? sayAt(slices, hit.at, current.pattern.levels)
       : ["A phrase", `${((hit.to - hit.from) * SLICE).toFixed(1).replace(/\.0$/, "")} seconds long. It starts ${(hit.from * SLICE).toFixed(1).replace(/\.0$/, "")} seconds in.`];
     const [from, to] = one ? soundAround(slices, hit.at) : [hit.from, hit.to];
@@ -902,6 +904,7 @@ function convertSound() {
     [s.phrases, s.phrases === 1 ? "phrase" : "phrases"],
     [s.notes, s.notes === 1 ? "note" : "notes"],
     [s.notes ? (s.lowest === s.highest ? noteName(s.lowest) : `${noteName(s.lowest)} to ${noteName(s.highest)}`) : "none", s.lowest === s.highest ? "the only note" : "lowest and highest note"],
+    ...(s.chords ? [[s.chords, s.chords === 1 ? "chord" : "chords"]] : []),
     ...(pattern.beat ? [[pattern.beat.bpm, "beats a minute"]] : []),
   ]);
   note.className = ""; note.textContent = `Drawn from your sound. ${pattern.w} by ${pattern.h} cells.`;
@@ -1088,13 +1091,15 @@ function follow() {
     playing.at = at;
     for (const m of box.querySelectorAll(".now")) m.remove();
     const b = current && current.pattern.boxes.find((one) => one.glyph === "sound" && one.at === at), m = b && markBox(b, "mark now");
-    if (m && playing.whole) {
+    if (m && playing.whole && !playing.free) {            // the page follows the sound, until the listener scrolls by hand
       const r = m.getBoundingClientRect();
       if (r.top < 60 || r.bottom > innerHeight - 140) m.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     }
   }
   playing.frame = requestAnimationFrame(follow);
 }
+// Someone who scrolls while a drawing plays wants to look elsewhere, or to reach Stop: the page lets go of them.
+for (const kind of ["wheel", "touchmove", "keydown"]) addEventListener(kind, (e) => { if (playing && (kind !== "keydown" || /^(Arrow|Page|Home|End| )/.test(e.key))) playing.free = true; }, { passive: true });
 $("play").addEventListener("click", () => {
   if (playing && playing.whole) { stopPlaying(); return; }
   let to = slices.length;
@@ -1162,7 +1167,8 @@ if (window.claude) {                                    // inside Claude a page 
     wave: () => piece(run([1, {}], [1, { hz: 226 }], [1, { hz: 214 }], [1, { hz: 226 }], [1, { hz: 214 }]), 48, 14, 5, 26, 9),
     tune: () => piece(run([1, { note: 57 }], [1, { note: 60, hz: 261.6 }], [1, { note: 64, hz: 329.6 }], [1, { note: 60, hz: 261.6 }]), 58, 14, 5, 40, 15),
     frame: () => piece(run([1, {}], [2, { note: 60, hz: 261.6 }]), 36, 0, 0, 36, 22),
-    beat: () => piece(run(...Array.from({ length: 8 }, () => [[2, {}], [2, { kind: "quiet" }]]).flat()), 120, 13, 12, 34, 10),
+    chord: () => piece(run([3, { also: [60, 64] }], [2, { note: 60, hz: 261.6, also: [65] }]), 62, 13, 4, 46, 11),
+    beat: () => piece(run(...Array.from({ length: 8 }, () => [[1, {}], [1, { kind: "quiet" }], [1, { note: 60, hz: 261.6 }], [1, { kind: "quiet" }]]).flat()), 120, 13, 4, 39, 17),
     woven: () => piece(run([1, { note: 57 }], [1, { note: 60, hz: 261.6 }], [1, { note: 64, hz: 329.6 }], [1, { note: 60, hz: 261.6 }]), 62, 14, 7, 46, 25, { look: "woven" }),
   };
   for (const c of document.querySelectorAll("canvas[data-sound]")) { const g = SWATCHES[c.dataset.sound](); paint(c, g, g.w > 9 ? 3 : 4, { grid: false }); }
