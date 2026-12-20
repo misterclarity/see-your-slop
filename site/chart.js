@@ -3,7 +3,7 @@
 // The patterns are cross-stitch charts already: one cell is one stitch. What a stitcher needs on top of
 // the picture is a grid with a heavier line every ten stitches, numbers along the edges, a sign in every
 // cell so that the chart still reads when printed in black and white, how many stitches there are of
-// each colour, which thread comes nearest to each, and how large the finished piece will be.
+// each colour, a thread close to each, and how large the finished piece will be.
 //
 // The file is written here, byte by byte, with no library: a PDF of vector shapes in the two fonts every
 // reader has built in. It is A4, which prints on Letter paper when "fit to page" is chosen.
@@ -11,7 +11,7 @@
 import { PALETTE } from "./pattern.js";
 
 /**
- * The thread nearest to each ink: DMC stranded cotton, by the colour values published for it. A printed
+ * A thread close to each ink: DMC stranded cotton. They were picked without thread in hand, and a printed
  * or shown colour is never quite the thread's, so the key says to check against a real shade card.
  * Ink 0 is the paper: those squares are left unstitched.
  */
@@ -113,7 +113,8 @@ function keyPage(pattern, plan, title, made) {
     out += text(EDGE, y -= 15, 10, `On ${count}-count fabric (${count} stitches to the inch): ${cm(w)} by ${cm(h)} cm, or ${inch(w)} by ${inch(h)} inches, before any border.`);
   }
   out += text(EDGE, y -= 30, 12, "Threads", true);
-  out += text(EDGE, y -= 15, 8.5, "Sign            Colour          Nearest thread                                                Stitches");
+  y -= 15;
+  out += text(EDGE, y, 8.5, "Sign") + text(EDGE + 62, y, 8.5, "Colour") + text(EDGE + 128, y, 8.5, "Thread") + text(EDGE + 356, y, 8.5, "Stitches");       // each heading over its column
   for (let ink = 1; ink <= 5; ink++) {
     if (!counts[ink]) continue;
     y -= 22;
@@ -124,7 +125,7 @@ function keyPage(pattern, plan, title, made) {
   }
   const stitched = counts.slice(1).reduce((sum, v) => sum + v, 0);
   out += text(EDGE, y -= 24, 10, `${stitched.toLocaleString("en-US")} stitches in all. Squares with no colour are left unstitched: ${counts[0].toLocaleString("en-US")} of them.`);
-  out += text(EDGE, y -= 22, 8.5, "The threads are the DMC stranded cottons whose published colours come nearest to the colours on screen.");
+  out += text(EDGE, y -= 22, 8.5, "The threads are DMC stranded cottons close to the colours on screen. They were picked without thread in hand.");
   out += text(EDGE, y -= 12, 8.5, "Thread, screen and printer never agree exactly, so check them against a real shade card before you buy.");
   out += text(EDGE, y -= 22, 8.5, "On the chart pages a heavy line runs every ten stitches, and the numbers along the top and the left count stitches");
   out += text(EDGE, y -= 12, 8.5, `from the first column and the first row of the whole pattern.${plan.cols < w ? " A wide pattern is cut into strips: pages follow left to right, then down." : " Pages follow one another from top to bottom."}`);

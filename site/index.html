@@ -1705,7 +1705,7 @@ function openSave() {
   chartBtn.hidden = sheets > MAX_PAGES + 1; chartBtn.disabled = false; chartBtn.textContent = "Save a chart to stitch";
   $("save-chart-what").textContent = chartBtn.hidden
     ? `A chart to stitch would need ${count(sheets)} pages, which is more than is made here. A shorter pattern, or a narrower page, gets one.`
-    : `Or a chart to stitch: a PDF of ${count(sheets)} pages to print, with a grid, a sign for each colour, the nearest threads and how many stitches of each, and the size it comes out at. ${count(pattern.w)} by ${count(pattern.h)} stitches.`;
+    : `Or a chart to stitch: a PDF of ${count(sheets)} pages to print, with a grid, a sign for each colour, a thread number for each and how many stitches of it, and the size it comes out at. ${count(pattern.w)} by ${count(pattern.h)} stitches.`;
   chartBtn.onclick = async () => {
     chartBtn.disabled = true; chartBtn.textContent = "Preparing…"; saveStatus.textContent = "";
     try {

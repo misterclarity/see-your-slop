@@ -258,7 +258,7 @@ The picture on screen is about 1,200 pixels wide whatever the page width, which 
 
 The save box also offers the pattern as a chart (`chart.js`): a PDF, written by the page itself with no library, since a chart is only squares, lines and a little text.
 
-- **The key page.** The size in stitches, the finished size on 14, 16 and 18 count cloth, each colour with its sign, the nearest DMC thread and the number of stitches of it, and the whole pattern small with the outline of each chart page on it.
+- **The key page.** The size in stitches, the finished size on 14, 16 and 18 count cloth, each colour with its sign, a DMC thread close to it and the number of stitches of it, and the whole pattern small with the outline of each chart page on it.
 - **The chart pages.** Every cell is a square with a sign for its colour, so the chart can be followed in black and white too. A heavier line runs every ten squares and the squares are numbered every ten, as on a bought chart. A pattern up to 84 squares wide goes across one page; a wider one is cut into strips of equal width. Pages are cut on a multiple of ten rows.
 - **Thread colours** are the DMC shades judged closest to the five inks. They were picked without thread in hand and have not been checked against a real shade card, which the key page says too. They are a starting point.
 - **Size.** A chart of more than 150 pages is not offered; the picture can still be saved.
