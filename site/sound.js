@@ -732,6 +732,29 @@ export function withoutTaps(slices, { start = true, end = true } = {}) {
   return out;
 }
 
+/** A short noise beside a note stays a noise only if it is at least this many decibels louder than the note. */
+export const OVER = 6;
+
+/**
+ * A line that is sung or spoken has consonants and breaths in it: an s, a sh, a t, a quick breath in. They have no
+ * note, and one that fills most of an eighth of a second is read as a noise, in the middle of the tune. Here such a
+ * noise is taken as the edge of the note it belongs to: the start of the note after it or, where none follows, the
+ * end of the note before it. That holds for a noise one slice long that touches a note with no silence between and
+ * is not clearly louder than the notes it touches. A clap or a tap that stands well over the voice stays a noise, and
+ * so does any noise that lasts longer or stands alone.
+ */
+export function withConsonants(slices) {
+  return slices.map((s, i) => {
+    if (s.kind !== "noise") return s;
+    const before = slices[i - 1], after = slices[i + 1];
+    if ((before && before.kind === "noise") || (after && after.kind === "noise")) return s;       // a longer noise is a sound of its own
+    const notes = [after, before].filter((o) => o && o.kind === "note");
+    if (!notes.length || s.db >= Math.max(...notes.map((o) => o.db)) + OVER) return s;
+    const { note, hz, db, bright, also } = notes[0];
+    return { kind: "note", index: s.index, note, hz, db, bright, ...(also ? { also: also.slice() } : {}) };
+  });
+}
+
 // ------------------------------------------------------------- playing back
 /** Samples a second of the sound that synth makes. An eighth of a second is a whole number of them, and it is the rate most loudspeakers run at, so the browser need not stretch it. */
 export const PLAY_RATE = 48000;

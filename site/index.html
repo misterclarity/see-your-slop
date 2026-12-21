@@ -408,7 +408,7 @@ dialog.box .end{justify-self:end}
         <li><canvas data-sound="middle"></canvas><span>The middle<small>which note; the colours are those of its name</small></span></li>
         <li><canvas data-sound="ring"></canvas><span>The ring<small>how loud</small></span></li>
         <li><canvas data-sound="points"></canvas><span>The points<small>how bright</small></span></li>
-        <li><canvas data-sound="black"></canvas><span>A black middle<small>a sound with no note in it</small></span></li>
+        <li><canvas data-sound="black"></canvas><span>A black middle<small>a sound with no note in it. A short one that runs into a sung note, such as an s, a t or a breath, is not drawn by itself: it is the start or the end of that note</small></span></li>
       </ul>
       <h3>How loud</h3>
       <ul>
@@ -602,7 +602,7 @@ import { buildPattern, boxAt, outline, saveParts, colourway, renderPixels, rende
 import { thumbnail } from "./thumb.js";
 import { chartPdf, chartPlan, MAX_PAGES } from "./chart.js";
 import { partsAt, drawInside, shortCode, plainNumber } from "./inside.js";
-import { SoundReader, drawSound, medallion, sayAt, soundAround, withoutTaps, noteName, synth, wavOf, packSound, unpackSound, SLICE, LOW_NOTE, HIGH_NOTE, MAX_SLICES, PLAY_RATE } from "./sound.js";
+import { SoundReader, drawSound, medallion, sayAt, soundAround, withoutTaps, withConsonants, noteName, synth, wavOf, packSound, unpackSound, SLICE, LOW_NOTE, HIGH_NOTE, MAX_SLICES, PLAY_RATE } from "./sound.js";
 import { makeParsers, readCode, LANGUAGE_NAMES } from "./read.js";
 import { parseLink, listRepo, fetchFile, languageOf, LARGE } from "./github.js";
 import { SAMPLES } from "./samples.js";
@@ -911,7 +911,7 @@ function convertSound() {
 }
 // While listening: the newest rows of the pattern, redrawn with every new slice.
 function paintLive() {
-  const p = drawSound(withoutTaps(slices, { end: false }), { width: +picked("width"), ...layoutNow() }), rows = Math.min(p.h, 38), from = p.h - rows;
+  const p = drawSound(withConsonants(withoutTaps(slices, { end: false })), { width: +picked("width"), ...layoutNow() }), rows = Math.min(p.h, 38), from = p.h - rows;
   paint(liveCanvas, { w: p.w, h: rows, cells: p.cells.subarray(from * p.w, p.h * p.w) }, Math.max(6, Math.round(960 / p.w)), { grid: true });
 }
 function heard(fresh) {
@@ -974,7 +974,7 @@ function stopListening(why) {
   try { node.disconnect(); if (node.port) node.port.onmessage = null; else node.onaudioprocess = null; } catch { /* already gone */ }
   context.close().catch(() => {});
   for (const s of reader.finish()) slices.push(s);
-  slices = withoutTaps(slices);                          // the taps on Start and Stop are not part of the sound
+  slices = withConsonants(withoutTaps(slices));          // the taps on Start and Stop are not part of the sound, and a consonant is part of its note
   $("mic-start").hidden = false; $("mic-stop").hidden = true; $("live").hidden = true;
   soundStatus.textContent = typeof why === "string" ? why : slices.length ? `Heard ${seconds(slices.length)}.` : "";
   if (mode === "sound") { convert(); $("mic-start").focus(); }
@@ -1003,7 +1003,7 @@ $("sound-file").addEventListener("change", async (e) => {
       await new Promise((go) => setTimeout(go));
     }
     got.push(...reader.finish());
-    slices = got.slice(0, MAX_SLICES);
+    slices = withConsonants(got.slice(0, MAX_SLICES));           // a consonant is part of its note
     forgetShared();
     soundStatus.textContent = `Read ${seconds(slices.length)} from ${file.name}.` + (audio.length > most ? " Only the first two minutes are drawn." : "");
     convert();
