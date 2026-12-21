@@ -65,6 +65,94 @@ const CLEAR = 0.15;          // YIN: a dip this low counts as a match
 const VOICED = 0.22;         // a window whose best dip is no lower than this has no note
 const DARK = 700, BRIGHT = 1500;       // brightness in Hz: below the first a sound is dark (oo, a hum), above the second bright (ee, a whistle)
 const BLOCK = 96;            // the sounding part of a window is found in blocks of this many samples: about 4 thousandths of a second
+const TONAL = 0.6;           // a slice is searched for a chord only if this much of it lies in a few peaks of its spectrum
+
+// ---- more than one note at a time ------------------------------------------------------------------
+// YIN finds the one period of a sound. Two or three notes together have no period of their own, or a
+// long one that belongs to none of them, so the notes of a chord are looked for another way: in the
+// spectrum of a whole slice, where each note stands as a row of peaks, at its own frequency and at
+// twice, three times, four times that.
+const PEAK = 0.04;           // a peak counts if it is at least this much of the strongest
+const NEAR = 0.04;           // a peak belongs to a note if it lies within this share of where the note or one of its overtones should be: two thirds of a semitone
+const SECOND = 0.22;         // a further note counts if it is at least this strong, against the first
+const CLEAN = 0.35;          // a peak is clean if, a little to either side of it, the spectrum is at most this much of it
+
+// The spectrum of real samples: magnitudes of the first half of a transform whose length is a power of two.
+function spectrum(samples, length) {
+  const re = new Float64Array(length), im = new Float64Array(length), n = Math.min(samples.length, length);
+  for (let i = 0; i < n; i++) re[i] = samples[i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1)));       // faded in and out, so that a peak stays narrow
+  for (let i = 1, j = 0; i < length; i++) {                // put the samples in the order the transform needs
+    let bit = length >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { const t = re[i]; re[i] = re[j]; re[j] = t; }
+  }
+  for (let size = 2; size <= length; size <<= 1) {
+    const half = size >> 1, turn = -2 * Math.PI / size;
+    for (let k = 0; k < half; k++) {
+      const wr = Math.cos(turn * k), wi = Math.sin(turn * k);
+      for (let i = k; i < length; i += size) {
+        const j = i + half, xr = re[j] * wr - im[j] * wi, xi = re[j] * wi + im[j] * wr;
+        re[j] = re[i] - xr; im[j] = im[i] - xi; re[i] += xr; im[i] += xi;
+      }
+    }
+  }
+  const out = new Float64Array(length >> 1);
+  for (let i = 0; i < out.length; i++) out[i] = Math.hypot(re[i], im[i]);
+  return out;
+}
+
+/**
+ * The notes that sound together in a piece of sound, strongest first: [{ hz, note, strength, own }], and how much
+ * of the sound they account for, as `clear` on the list (0 to 1: near 1 for notes, low for noise).
+ * `strength` is that of the note's own lowest peak, and `own` says whether an overtone of its own was found.
+ * A note an octave, or an octave and a fifth, above another is not told apart from that note's overtones, and is not listed.
+ */
+export function notesIn(samples, rate) {
+  const length = samples.length > 4096 ? 8192 : 4096, mags = spectrum(samples, length), hzOf = (bin) => bin * rate / length;
+  const top = Math.floor(Math.min(6000, rate * 0.45) * length / rate), low = Math.ceil(55 * length / rate);
+  let most = 0, all = 0;
+  for (let k = low; k < top; k++) { most = Math.max(most, mags[k]); all += mags[k] * mags[k]; }
+  const found = Object.assign([], { clear: 0 });
+  if (!(most > 0)) return found;
+  // A steady tone makes a peak of a known width, with nothing left a little way to either side of it. A noise, even
+  // one that lies in a narrow band, makes a crowd of peaks with as much between them as on them. Only clean peaks count.
+  const peaks = [], aside = Math.max(2, Math.round(2 * length / Math.min(samples.length, length)));
+  for (let k = Math.max(low + 1, aside); k < top - aside; k++) {
+    const a = mags[k - 1], b = mags[k], c = mags[k + 1];
+    if (b < PEAK * most || b < a || b <= c || Math.max(mags[k - aside], mags[k + aside]) > CLEAN * b) continue;
+    const bend = a - 2 * b + c, off = bend < 0 ? 0.5 * (a - c) / bend : 0;                 // the top of the peak lies between two bins
+    peaks.push({ hz: hzOf(k + off), mag: b - 0.25 * (a - c) * off, used: false });
+  }
+  const near = (hz) => { let best = null; for (const p of peaks) if (!p.used && Math.abs(p.hz - hz) <= NEAR * hz && (!best || p.mag > best.mag)) best = p; return best; };
+  const lowest = 440 * 2 ** ((LOW_NOTE - 69.5) / 12), highest = 440 * 2 ** ((HIGH_NOTE - 68.5) / 12);
+  // How much of the sound lies in its sixteen strongest peaks: nearly all of a note or a chord, little of a noise.
+  const strong = peaks.slice().sort((a, b) => b.mag - a.mag).slice(0, 16), counted = new Uint8Array(mags.length);
+  let held = 0;
+  for (const p of strong) { const k = Math.round(p.hz * length / rate); for (let j = k - 2; j <= k + 2; j++) if (j >= low && j < top && !counted[j]) { counted[j] = 1; held += mags[j] * mags[j]; } }
+  found.clear = all > 0 ? held / all : 0;
+  let first = 0;
+  while (found.length < 3) {
+    // the note that gathers most: its own peak and those of its overtones, the higher ones counting for less
+    let best = null;
+    for (const p of peaks) {
+      if (p.used || p.hz < lowest || p.hz > highest) continue;
+      let sum = p.mag, own = false;
+      for (let h = 2; h <= 8; h++) { const q = near(p.hz * h); if (q) { sum += q.mag * 0.85 ** (h - 1); if (h <= 4) own = true; } }
+      if (!best || sum > best.sum) best = { peak: p, sum, own };
+    }
+    if (!best) break;
+    if (!found.length) first = best.sum;
+    else if (best.sum < SECOND * first || best.peak.mag < SECOND * found[0].strength) break;
+    // a note that is an overtone of one already found, or the other way round, is not a note of its own
+    const kin = found.some((f) => [2, 3, 4].some((m) => Math.abs(best.peak.hz / f.hz / m - 1) < NEAR || Math.abs(f.hz / best.peak.hz / m - 1) < NEAR));
+    const hz = best.peak.hz;
+    for (let h = 1; h <= 16; h++) for (const p of peaks) if (!p.used && Math.abs(p.hz - hz * h) <= NEAR * hz * h) p.used = true;
+    if (kin) continue;
+    found.push({ hz, note: Math.max(LOW_NOTE, Math.min(HIGH_NOTE, Math.round(69 + 12 * Math.log2(hz / 440)))), strength: best.peak.mag, own: best.own });
+  }
+  return found;
+}
 
 export class SoundReader {
   constructor(sampleRate) {
@@ -91,6 +179,11 @@ export class SoundReader {
     this.owed = null;                        // a sound that ran out of the last slice without a tile: what kind it was
     this.ended = false;                      // whether the last slice ended in sound
     this.floor = null;                       // the level of the room when nothing is sounding
+    this.heard = 0;                          // samples taken so far
+    this.tapes = new Map();                  // the samples of each slice not yet closed, for the search for chords: { data, n }
+    this.held = null;                        // the last slice, kept back until the next one says whether its extra notes go on
+    this.mainBefore = null;                  // the note of the slice before, and the extra notes that were heard in it
+    this.alsoBefore = [];
   }
 
   /** Take more samples (a Float32Array, one channel). Returns the slices that are now complete. */
@@ -99,6 +192,10 @@ export class SoundReader {
     all.set(this.kept);
     for (let i = 0, k = this.kept.length; i < samples.length; i++, k++) {       // remove a standing offset and the deepest rumble
       const x = samples[i]; this.after = x - this.before + 0.995 * this.after; this.before = x; all[k] = this.after;
+      const slice = Math.floor(this.heard / this.sliceLength), place = Math.floor((this.heard - slice * this.sliceLength) / this.step);
+      let tape = this.tapes.get(slice);
+      if (!tape) this.tapes.set(slice, tape = { data: new Float32Array(Math.ceil(this.sliceLength / this.step)), n: 0 });
+      tape.data[place] += this.after / this.step; tape.n = place + 1; this.heard++;
       this.blockSum += this.after * this.after;
       if (++this.blockFill === this.blockLength) {
         this.blocks.push([Math.floor((this.blockStart + this.blockLength / 2) / this.sliceLength), 10 * Math.log10(this.blockSum / this.blockLength + 1e-12)]);
@@ -109,7 +206,7 @@ export class SoundReader {
     let at = 0;
     for (; at + this.size <= all.length; at += this.hop) {
       const centre = this.start + at + (this.size >> 1), number = Math.floor(centre / this.sliceLength);
-      while (number > this.slice) { out.push(this.close()); this.slice++; }
+      while (number > this.slice) { this.pass(this.close(), out); this.slice++; }
       this.frames.push(this.window(all, at));
     }
     this.kept = all.slice(at); this.start += at;
@@ -118,9 +215,29 @@ export class SoundReader {
 
   /** The sound has ended: the slice that was being gathered, if it holds anything. */
   finish() {
-    const out = this.frames.length ? [this.close()] : [];
+    const out = [];
+    if (this.frames.length) this.pass(this.close(), out);
     this.slice++;
+    this.pass(null, out);
     return out;
+  }
+
+  /**
+   * A slice is kept back until the one after it is known. An extra note counts only if it is heard in two slices
+   * running: where a voice moves from one note to the next, both are in the same slice for a moment, and that is no chord.
+   */
+  pass(slice, out) {
+    const held = this.held;
+    if (held) {
+      if (held.heard) {
+        const after = (slice && slice.heard) || [], also = held.heard.filter((n) => this.alsoBefore.includes(n) || after.includes(n));
+        this.alsoBefore = held.heard;
+        delete held.heard;
+        if (also.length) held.also = also;
+      } else this.alsoBefore = [];
+      out.push(held);
+    }
+    this.held = slice;
   }
 
   /** One window: { db, hz, clear, cross, tilt, unsure }. */
@@ -173,8 +290,16 @@ export class SoundReader {
 
   /** Put the windows of one slice together. */
   close() {
+    const slice = this.closed();
+    this.mainBefore = slice.kind === "note" ? slice.note : null;       // a silence or a noise ends what led before
+    return slice;
+  }
+
+  closed() {
     const frames = this.frames; this.frames = [];
     const index = this.count++, quiet = { kind: "quiet", index };
+    const tape = this.tapes.get(index);
+    this.tapes.delete(index);
     const mine = [];
     while (this.blocks.length && this.blocks[0][0] <= index) mine.push(this.blocks.shift()[1]);
     if (!frames.length) { this.owed = null; this.ended = false; return quiet; }
@@ -213,7 +338,26 @@ export class SoundReader {
     }
     if (!kind) { if (!carried) return quiet; ({ kind, hz, sign, bright } = owed); }
     const db = heard.length ? 10 * Math.log10(heard.reduce((sum, f) => sum + 10 ** (f.db / 10), 0) / heard.length) : Math.max(...mine);
-    if (kind === "note") return { kind, index, note: Math.max(LOW_NOTE, Math.min(HIGH_NOTE, Math.round(69 + 12 * Math.log2(hz / 440)))), hz, db, bright };
+    const noteOf = (f) => Math.max(LOW_NOTE, Math.min(HIGH_NOTE, Math.round(69 + 12 * Math.log2(f / 440))));
+    // More than one note? The spectrum of the whole slice is asked.
+    let more = [];
+    if (tape && tape.n > this.n / 2) {
+      const found = notesIn(tape.data.subarray(0, tape.n), this.rate / this.step);
+      if (found.length > 1 && found.clear >= TONAL) {
+        // The note that YIN heard stands if it is one of them. If it is none of them, it is no note that sounds: the long
+        // period that the notes of a chord share, or a pitch between two of them. And a chord with no period at all
+        // was taken for a noise. Then the note of the slice before goes on if it is among them, and otherwise the lowest leads.
+        const mine = kind === "note" ? noteOf(hz) : null, same = found.find((f) => f.note === mine && Math.abs(Math.log2(f.hz / hz)) < 1 / 24);
+        const lead = same || found.find((f) => f.note === this.mainBefore) || found.slice().sort((a, b) => a.note - b.note)[0];
+        if (!same) {
+          if (kind !== "note") { const tilts = heard.map((f) => f.tilt).sort((a, b) => a - b), tilt = tilts[tilts.length >> 1] || 0; bright = tilt < DARK ? 0 : tilt < BRIGHT ? 1 : 2; }
+          kind = "note"; hz = lead.hz;
+        }
+        // a peak a semitone from the leading note is more likely that note wavering than another note
+        more = found.filter((f) => f !== lead && Math.abs(f.note - noteOf(hz)) > 1).map((f) => f.note).slice(0, 2).sort((a, b) => a - b);
+      }
+    }
+    if (kind === "note") return { kind, index, note: noteOf(hz), hz, db, bright, heard: more };
     return { kind, index, sign, db };
   }
 }
@@ -261,8 +405,8 @@ export function eventsOf(slices, { from, to }) {
   const out = [];
   for (let i = from; i < to; i++) {
     const s = slices[i], last = out[out.length - 1];
-    const same = last && last.kind === s.kind && (s.kind === "quiet" || (s.kind === "note" ? last.note === s.note : last.sign === s.sign));
-    if (same) last.n++; else out.push({ kind: s.kind, at: i, n: 1, note: s.note, sign: s.sign });
+    const same = last && last.kind === s.kind && (s.kind === "quiet" || (s.kind === "note" ? last.note === s.note && last.also === String(s.also || "") : last.sign === s.sign));
+    if (same) last.n++; else out.push({ kind: s.kind, at: i, n: 1, note: s.note, sign: s.sign, also: String(s.also || "") });
   }
   return out;
 }
@@ -290,6 +434,56 @@ export function medallion(s, level) {
 }
 // A bead stands for each further eighth of a second of the same sound. Its size is the loudness of that moment.
 const BEADS = [["...", ".#.", "..."], [".#.", "###", ".#."], ["###", "#.#", "###"], ["###", "###", "###"]];
+
+// ------------------------------------------------------------- the beat
+/**
+ * A steady beat in the slices, or null: { period, bpm, steady, beats }.
+ *   period  slices from one beat to the next (it need not be a whole number)
+ *   bpm     beats a minute
+ *   steady  0 to 1: how closely the sounds keep to the grid the beat was found from
+ *   beats   the number of every slice that a beat falls in, from the first sound to the last
+ * The beat is found from where sounds start, which is known to an eighth of a second:
+ *   1. The grid. For every period from a quarter second to a second and a half, each start is a hand on a clock that
+ *      goes round once a period. If the starts keep time the hands point the same way; `steady` is how long the arrow
+ *      of all hands together is. The grid is the longest period that does nearly as well as the best. Starts that do
+ *      not keep time give a short arrow for every period, and then there is no beat: speech has none.
+ *   2. The beat. A grid faster than 150 a minute is the notes between the beats, so the beat is every second, third or
+ *      fourth line of it: whichever brings it between 75 and 150 a minute and has the longer sounds starting on it.
+ */
+export function beatOf(slices) {
+  const starts = [];
+  for (const phrase of phrasesOf(slices)) for (const e of eventsOf(slices, phrase)) if (e.kind !== "quiet") starts.push({ at: e.at, n: Math.min(e.n, 8) });
+  const count = starts.length;
+  if (count < 6) return null;
+  const arrow = (period, weighted) => {
+    let x = 0, y = 0, all = 0;
+    for (const s of starts) { const turn = 2 * Math.PI * s.at / period, w = weighted ? s.n : 1; x += w * Math.cos(turn); y += w * Math.sin(turn); all += w; }
+    return { length: Math.hypot(x, y) / all, phase: ((Math.atan2(y, x) / (2 * Math.PI) * period) % period + period) % period };
+  };
+  const tried = [];
+  for (let period = 2; period <= 12.001; period += 0.02) tried.push({ period, ...arrow(period) });
+  const best = Math.max(...tried.map((t) => t.length));
+  // Few starts can line up by chance: the arrow has to be long for how few they are.
+  if (best < 0.8 || count * best * best < 7) return null;
+  let grid = null;
+  tried.forEach((t, i) => { if (t.length >= 0.92 * best && t.length >= (tried[i - 1]?.length ?? 0) && t.length >= (tried[i + 1]?.length ?? 0)) grid = t; });
+  // from the grid to the beat
+  const onBeat = (period, phase) => starts.reduce((sum, s) => { const off = (((s.at - phase) % period) + period) % period; return sum + (Math.min(off, period - off) <= 0.5 ? s.n : 0); }, 0);
+  let chosen = { period: grid.period, phase: grid.phase, held: -1 };
+  if (grid.period < 3.2) {
+    for (let k = 2; k <= 4; k++) {
+      const period = grid.period * k;
+      if (period < 3.2 || period > 6.4) continue;
+      // of two that do as well, the one the first sound starts on
+      for (let j = 0; j < k; j++) { const phase = grid.phase + j * grid.period, off = (((starts[0].at - phase) % period) + period) % period, held = onBeat(period, phase) + (Math.min(off, period - off) <= 0.5 ? 0.01 : 0); if (held > chosen.held) chosen = { period, phase, held }; }
+    }
+  }
+  const first = starts[0].at, last = slices.reduce((end, s, i) => (s.kind === "quiet" ? end : i), 0), beats = [];
+  let t = chosen.phase;
+  while (t > first - 0.5) t -= chosen.period;
+  for (t += chosen.period; t <= last + 0.5; t += chosen.period) { const at = Math.round(t); if (at >= 0 && at < slices.length && beats[beats.length - 1] !== at) beats.push(at); }
+  return { period: +chosen.period.toFixed(2), bpm: Math.round(60 / (chosen.period * SLICE)), steady: +best.toFixed(2), beats };
+}
 
 // ------------------------------------------------------------- layout
 /**
@@ -325,9 +519,12 @@ const ground = (u, v, key) => {
  *   a frame      one phrase. Its rail has bigger teeth the more different notes the phrase holds, and
  *                its star is in the colours of the note heard most in it.
  *   a medallion  a sound as it starts: which note, how loud, how bright (see medallion)
+ *   small tiles  right after a medallion: the other notes of a chord, one or two, each the tile of its note in its
+ *                own colours. One sits on the string, two above and below it.
  *   beads        the same sound going on, one for each eighth of a second, on a string from its medallion.
  *                They sit above or below the string when the note is sung a little sharp or flat.
  *   an empty place  silence, as wide as a bead for each eighth of a second
+ *   a dash below    a beat falls here, if the sounds keep a steady beat (see beatOf)
  *   the tune     "line": a line below that rises and falls with the notes of the phrase.
  *                "woven": the sounds lie on paper with a black edge, on a ground in the colours of the
  *                phrase. The paper is the tune, mirrored above and below: narrow around the highest
@@ -340,11 +537,11 @@ export function drawSound(slices, { width = 80, look = "line", teeth = LAYOUT.te
   const woven = look === "woven", around = teeth === "around";
   // A line of the woven look reaches REACH rows above and below its medallions: the paper at its widest (an empty row, the steps of the tune, the coloured line), its edge, a row of ground.
   const BAND = 9, TUNE = 5, BODY = BAND + 1 + TUNE, REACH = TUNE + 3, LINE = Math.round((woven ? REACH + BAND + REACH : BODY + 2) * spacing);
-  const rows = [], boxes = [], levels = levelsOf(slices), phrases = phrasesOf(slices);
+  const rows = [], boxes = [], levels = levelsOf(slices), phrases = phrasesOf(slices), beat = beatOf(slices), onBeat = new Set(beat ? beat.beats : []);
   const put = (x, y, ink) => { while (rows.length <= y) rows.push(new Uint8Array(width)); if (x >= 0 && x < width) rows[y][x] = ink; };
   const set = (x, y, ink) => { if (ink) put(x, y, ink); else while (rows.length <= y) rows.push(new Uint8Array(width)); };
   const stamp = (grid, gx, gy, w, h, off = 0) => { for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) set(gx + dx, gy + dy, grid[dy + off][dx + off]); };
-  let y = 1, end = 0, notes = 0, noises = 0, lowest = Infinity, highest = -Infinity;
+  let y = 1, end = 0, notes = 0, noises = 0, chords = 0, lowest = Infinity, highest = -Infinity;
   phrases.forEach((phrase, number) => {
     const events = eventsOf(slices, phrase), sung = events.filter((e) => e.kind === "note");
     const low = Math.min(...sung.map((e) => e.note)), high = Math.max(...sung.map((e) => e.note));
@@ -365,12 +562,16 @@ export function drawSound(slices, { width = 80, look = "line", teeth = LAYOUT.te
 
     // 1. the pieces, in the order they are heard: the star that opens the phrase, then a medallion and its beads for each sound
     const pieces = [{ kind: "star", w: BAND, gap: woven ? 3 : 1 }];                    // woven: room for the edge between the star's paper and the next
-    for (const e of events) for (let k = 0; k < e.n; k++) pieces.push(e.kind === "quiet" ? { kind: "quiet", w: 3, gap: 1 } : { kind: k ? "bead" : "medal", w: k ? 3 : BAND, gap: 1, e, k });
-    // 2. the lines: a piece that does not fit starts the next one
+    for (const e of events) for (let k = 0; k < e.n; k++) {
+      pieces.push(e.kind === "quiet" ? { kind: "quiet", w: 3, gap: 1, at: e.at + k } : { kind: k ? "bead" : "medal", w: k ? 3 : BAND, gap: 1, e, k, at: e.at + k });
+      if (!k && e.kind === "note" && e.also) pieces.push({ kind: "chord", w: 5, gap: 1, e, k: 0, at: e.at, notes: e.also.split(",").map(Number).sort((a, b) => b - a) });       // the other notes of a chord, the highest first
+    }
+    // 2. the lines: a piece that does not fit starts the next one. A medallion takes the other notes of its chord with it.
     const lines = [[]];
     let x = INSET;
-    for (const p of pieces) {
-      if (x + p.w > right && x > INSET) { lines.push([]); x = INSET; }
+    for (const [i, p] of pieces.entries()) {
+      const chord = pieces[i + 1] && pieces[i + 1].kind === "chord" ? p.gap + pieces[i + 1].w : 0;
+      if (x + p.w + chord > right && x > INSET) { lines.push([]); x = INSET; }
       p.x = x; x += p.w + p.gap; lines[lines.length - 1].push(p);
     }
     // 3. alignment. Silence at either end of a line is not counted, as a space is not in a line of words.
@@ -420,6 +621,8 @@ export function drawSound(slices, { width = 80, look = "line", teeth = LAYOUT.te
       const ly = first + line * LINE, ty = ly + BAND + 1;
       let before = null;                                     // the last piece of the tune, to join the next one to
       ps.forEach((p, i) => {
+        // the beat: a dash under whatever is sounding, or not sounding, when a beat falls. Black under the line of the tune; on the ground of the woven look, the colour of paper.
+        if (onBeat.has(p.at) && p.kind !== "chord") for (let dx = -1; dx <= 1; dx++) { if (woven) put(p.x + (p.w >> 1) + dx, ly + BAND + REACH - 1, 0); else set(p.x + (p.w >> 1) + dx, ly + BODY, 1); }
         if (p.kind === "star") {
           const star = glyphGrid("fn", key), rowsOfStar = Array.from({ length: 11 }, (_, r) => star.cells.subarray(r * 11, r * 11 + 11));
           stamp(rowsOfStar, p.x, ly, BAND, BAND, 1);
@@ -432,15 +635,25 @@ export function drawSound(slices, { width = 80, look = "line", teeth = LAYOUT.te
           stamp(medallion(s, levels[at]), p.x, ly, BAND, BAND);
           boxes.push({ at, glyph: "sound", x: p.x, y: ly, w: BAND, h: BAND });
           if (isNote) { notes++; lowest = Math.min(lowest, p.e.note); highest = Math.max(highest, p.e.note); } else noises++;
+        } else if (p.kind === "chord") {
+          // The other notes that sound with this one: for each the middle of a medallion, the tile of the note in its own colours.
+          // One sits on the string; two sit above and below it, the higher note above.
+          p.notes.forEach((note, n) => {
+            const tile = medallion({ kind: "note", note, bright: 0 }, 0), top = p.notes.length === 1 ? ly + 2 : ly - 1 + n * 6;
+            for (let dy = 0; dy < 5; dy++) for (let dx = 0; dx < 5; dx++) set(p.x + dx, top + dy, tile[dy + 2][dx + 2]);
+          });
+          boxes.push({ at, glyph: "chord", x: p.x, y: ly - 1, w: 5, h: 11 });
+          chords++; lowest = Math.min(lowest, ...p.notes); highest = Math.max(highest, ...p.notes);
+          if (p.notes.length > 1) for (let sx = p.x; sx < p.x + p.w; sx++) set(sx, ly + 4, inks[0]);
         } else {
           // a little sharp sits a row higher, a little flat a row lower
           const off = isNote ? 12 * Math.log2(s.hz / 440) + 69 - p.e.note : 0, lift = off > 0.2 ? -1 : off < -0.2 ? 1 : 0;
           BEADS[levels[at]].forEach((r, dy) => { for (let dx = 0; dx < 3; dx++) if (r[dx] === "#") set(p.x + dx, ly + 3 + lift + dy, inks[0]); });
           boxes.push({ at, glyph: "sound", x: p.x, y: ly + 2, w: 3, h: 5 });
-          // the string: a bead hangs on the medallion or the bead before it, so a held sound is seen as one thing
-          const held = ps[i - 1];
-          if (held && held.e === p.e) for (let sx = held.x + held.w; sx < p.x; sx++) set(sx, ly + 4, inks[0]);
         }
+        // the string: what follows a medallion hangs on it, so a held sound and the notes of a chord are seen as one thing
+        const held = ps[i - 1];
+        if (p.kind !== "medal" && held && held.e === p.e) for (let sx = held.x + held.w; sx < p.x; sx++) set(sx, ly + 4, inks[0]);
         if (!isNote || woven) { before = null; return; }
         // the line of the tune under a note. It runs on to the next piece when the tune goes on there.
         const next = ps[i + 1], on = next && next.e && next.e.kind === "note", reach = on ? next.x - p.x : p.w, step = stepOf(p.e.note);
@@ -469,12 +682,12 @@ export function drawSound(slices, { width = 80, look = "line", teeth = LAYOUT.te
   });
   const h = Math.max(end, 12), cells = new Uint8Array(width * h);
   rows.forEach((line, r) => { if (r < h) cells.set(line, r * width); });
-  return { w: width, h, cells, boxes, levels, stats: { slices: slices.length, phrases: phrases.length, notes, noises, lowest, highest } };
+  return { w: width, h, cells, boxes, levels, beat, stats: { slices: slices.length, phrases: phrases.length, notes, noises, chords, lowest, highest } };
 }
 
 /** The slices around `at` that are one sound, [from, to): a note that is held, or a noise of one kind that goes on. */
 export function soundAround(slices, at) {
-  const s = slices[at], same = (o) => o && o.kind === s.kind && (s.kind === "note" ? o.note === s.note : s.kind === "noise" ? o.sign === s.sign : true);
+  const s = slices[at], same = (o) => o && o.kind === s.kind && (s.kind === "note" ? o.note === s.note && String(o.also || "") === String(s.also || "") : s.kind === "noise" ? o.sign === s.sign : true);
   let from = at, to = at + 1;
   while (from > 0 && same(slices[from - 1])) from--;
   while (to < slices.length && same(slices[to])) to++;
@@ -495,7 +708,9 @@ export function sayAt(slices, at, levels) {
   if (s.kind === "noise") return [(n === 1 ? SHORT_NOISE : HELD_NOISE)[s.sign] + part, `${n === 1 ? "A short sound" : "A sound"} with no note in it, ${LEVEL_WORDS[levels[at]]}. ${when}.`];
   // a bead shows how loud that moment was, and whether the note was sung a little sharp or flat; brightness is drawn on the medallion only
   const off = 12 * Math.log2(s.hz / 440) + 69 - s.note, tuned = off > 0.2 ? "a little sharp, " : off < -0.2 ? "a little flat, " : "";
-  return [`The note ${noteName(s.note)}${part}`, at === from ? `About ${Math.round(s.hz)} Hz, ${LEVEL_WORDS[levels[at]]}, ${BRIGHT_WORDS[s.bright]}. ${when}.` : `About ${Math.round(s.hz)} Hz, ${tuned}${LEVEL_WORDS[levels[at]]}. ${when}.`];
+  const all = [s.note, ...(s.also || [])].sort((a, b) => a - b).map(noteName), named = all.length > 1 ? `The notes ${all.slice(0, -1).join(", ")} and ${all.at(-1)} together` : `The note ${all[0]}`;
+  const first = `${all.length > 1 ? `The medallion is ${noteName(s.note)}, about` : "About"} ${Math.round(s.hz)} Hz, ${LEVEL_WORDS[levels[at]]}, ${BRIGHT_WORDS[s.bright]}. ${when}.`;
+  return [`${named}${part}`, at === from ? first : `About ${Math.round(s.hz)} Hz, ${tuned}${LEVEL_WORDS[levels[at]]}. ${when}.`];
 }
 
 /**
@@ -531,6 +746,7 @@ const NOISE_HZ = [400, 3000, 7500];
 
 /**
  * The slices `from` to `to` as sound again: one channel of samples, `rate` a second, an eighth of a second for each slice.
+ *   chords    The other notes of a chord sound with the first, a little softer and plainer, and the whole is as loud as one note.
  *   notes     Sounds that follow each other with no silence between are sung in one breath: the pitch is the pitch that was
  *             heard, sliding from slice to slice inside a note, so a wavering note wavers, and moving quickly from one note to
  *             the next. A brighter sound has stronger overtones.
@@ -555,7 +771,7 @@ export function synth(slices, { from = 0, to = slices.length, rate = PLAY_RATE }
     for (let k = a; k < b; k++) high = Math.max(high, slices[k].hz);
     const count = Math.max(1, Math.min(OVERTONES, Math.floor(0.4 * rate / high)));        // none that the sample rate cannot carry
     const tones = FALL.map((fall) => { const list = Array.from({ length: count }, (_, k) => (k + 1) ** -fall), unit = Math.sqrt(list.reduce((sum, v) => sum + v * v, 0) / 2); return list.map((v) => v / unit); });
-    const move = SLICE / GLIDE;
+    const move = SLICE / GLIDE, turns = new Map(), CHORD = 0.7;          // each other note of a chord is this strong, against the first
     let phase = 0;
     for (let i = 0; i < length; i++) {
       // between the middles of two slices: `t` is how far along
@@ -567,7 +783,16 @@ export function synth(slices, { from = 0, to = slices.length, rate = PLAY_RATE }
       const first = Math.sin(phase), twice = 2 * Math.cos(phase), mine = tones[one.bright], next = tones[two.bright];
       let before = 0, now = first, v = 0;
       for (let h = 0; h < count; h++) { v += (mine[h] + (next[h] - mine[h]) * t) * now; const after = twice * now - before; before = now; now = after; }
-      out[start + i] = (strength[a + k] + (strength[a + l] - strength[a + k]) * t) * edges(i, length, 0.015, 0.04) * v;
+      // the other notes of a chord: plainer voices, fading in and out where the chord changes
+      let extra = 0;
+      if (one.also || two.also) for (const note of new Set([...(one.also || []), ...(two.also || [])])) {
+        const share = ((one.also || []).includes(note) ? 1 - t : 0) + ((two.also || []).includes(note) ? t : 0);
+        const turn = ((turns.get(note) || 0) + 2 * Math.PI * 440 * 2 ** ((note - 69) / 12) / rate) % (2 * Math.PI);
+        turns.set(note, turn);
+        v += CHORD * share * (Math.sin(turn) + 0.4 * Math.sin(2 * turn) + 0.2 * Math.sin(3 * turn)) / 0.775;
+        extra += CHORD * CHORD * share;
+      }
+      out[start + i] = Math.max(-1, Math.min(1, (strength[a + k] + (strength[a + l] - strength[a + k]) * t) * edges(i, length, 0.015, 0.04) * v / Math.sqrt(1 + extra)));
     }
   };
   // a noise of one kind: it dies away if it is one slice long, and is held if it goes on
@@ -611,11 +836,12 @@ export function wavOf(samples, rate = PLAY_RATE) {
 // ------------------------------------------------------------- a drawing as a link
 // A drawing packed into letters that can stand in a link: what was read from the sound, and how it is laid out.
 // There is no sound in it. Bits, six to a letter:
-//   4 the version (1) · 1 the look · 1 teeth · 2 alignment · 2 line spacing · 2 space between phrases · 2 margins · 10 how many slices
-//   then each slice:  1, 6 the note, 2 how loud, 2 how bright, 7 how sharp or flat in hundredths of a semitone
+//   4 the version (1, or 2 if there is a chord) · 1 the look · 1 teeth · 2 alignment · 2 line spacing · 2 space between phrases · 2 margins · 10 how many slices
+//   then each slice:  1, 6 the note, 2 how loud, 2 how bright, 7 how sharp or flat in hundredths of a semitone,
+//                     and in version 2: 2 how many other notes sound with it, 6 for each of them
 //                     0 1, 2 the kind of noise, 2 how loud
 //                     0 0, 6 one less than how many slices of silence follow each other
-const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", PACKED = 1;
+const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 // Loudness as it is unpacked: a level stands for these decibels, which levelsOf reads as the same level again.
 const LEVEL_DB = [-17, -11, -5, 0];
 
@@ -624,7 +850,8 @@ export function packSound(slices, { look = "line", teeth = LAYOUT.teeth, align =
   const list = slices.slice(0, MAX_SLICES), levels = levelsOf(list), bits = [];
   const add = (value, n) => { for (let k = n - 1; k >= 0; k--) bits.push((value >> k) & 1); };
   const place = (values, value) => Math.max(0, values.indexOf(value));
-  add(PACKED, 4); add(place(LOOKS, look), 1); add(place(LAYOUTS.teeth, teeth), 1); add(place(LAYOUTS.align, align), 2);
+  const version = list.some((s) => s.also && s.also.length) ? 2 : 1;
+  add(version, 4); add(place(LOOKS, look), 1); add(place(LAYOUTS.teeth, teeth), 1); add(place(LAYOUTS.align, align), 2);
   add(place(LAYOUTS.spacing, spacing), 2); add(place(LAYOUTS.between, between), 2); add(place(LAYOUTS.margin, margin), 2); add(list.length, 10);
   for (let i = 0; i < list.length; i++) {
     const s = list[i];
@@ -633,6 +860,7 @@ export function packSound(slices, { look = "line", teeth = LAYOUT.teeth, align =
       const off = 12 * Math.log2(s.hz / 440) + 69 - s.note, sign = off < 0 ? -1 : 1, cents = Math.round(Math.abs(off) * 100);
       add(1, 1); add(Math.max(0, Math.min(62, s.note - LOW_NOTE)), 6); add(levels[i], 2); add(s.bright, 2);
       add(64 + sign * (Math.abs(off) > 0.2 ? Math.max(21, Math.min(63, cents)) : Math.min(19, cents)), 7);
+      if (version === 2) { const also = (s.also || []).slice(0, 2); add(also.length, 2); for (const note of also) add(Math.max(0, Math.min(62, note - LOW_NOTE)), 6); }
     } else if (s.kind === "noise") { add(1, 2); add(s.sign, 2); add(levels[i], 2); }
     else { let n = 1; while (n < 64 && i + 1 < list.length && list[i + 1].kind === "quiet") { n++; i++; } add(0, 2); add(n - 1, 6); }
   }
@@ -649,7 +877,8 @@ export function unpackSound(text) {
   for (const letter of text) { const v = LETTERS.indexOf(letter); if (v < 0) return null; for (let k = 5; k >= 0; k--) bits.push((v >> k) & 1); }
   let at = 0, short = false;
   const take = (n) => { let v = 0; for (let k = 0; k < n; k++) { if (at >= bits.length) short = true; v = v * 2 + (bits[at++] || 0); } return v; };
-  if (take(4) !== PACKED) return null;
+  const version = take(4);
+  if (version !== 1 && version !== 2) return null;
   const look = LOOKS[take(1)], teeth = LAYOUTS.teeth[take(1)], align = LAYOUTS.align[take(2)], spacing = LAYOUTS.spacing[take(2)], between = LAYOUTS.between[take(2)], margin = LAYOUTS.margin[take(2)];
   const count = take(10), slices = [];
   if (spacing === undefined || between === undefined || margin === undefined || count > MAX_SLICES) return null;
@@ -657,7 +886,10 @@ export function unpackSound(text) {
     if (take(1)) {
       const note = LOW_NOTE + take(6), level = take(2), bright = take(2), cents = take(7) - 64;
       if (note > HIGH_NOTE || bright > 2) return null;
-      slices.push({ kind: "note", index: slices.length, note, hz: 440 * 2 ** ((note + cents / 100 - 69) / 12), db: LEVEL_DB[level], bright });
+      const also = [];
+      if (version === 2) for (let n = take(2); n > 0; n--) also.push(LOW_NOTE + take(6));
+      if (also.length > 2 || also.some((other) => other > HIGH_NOTE)) return null;
+      slices.push({ kind: "note", index: slices.length, note, hz: 440 * 2 ** ((note + cents / 100 - 69) / 12), db: LEVEL_DB[level], bright, ...(also.length ? { also } : {}) });
     } else if (take(1)) {
       const sign = take(2), level = take(2);
       if (sign > 2) return null;

@@ -3,8 +3,8 @@
 // Run from the repository root.
 import { ALPHABET, letterRows, glyphGrid } from '../site/pattern.js';
 import { SIGNS } from '../site/inside.js';
-import { SoundReader, readSound, drawSound, phrasesOf, eventsOf, levelsOf, medallion, sayAt, soundAround, withoutTaps, noteName, noteLetter, noteColours,
-  SLICE, LOW_NOTE, HIGH_NOTE, PHRASE_GAP, NOISE_SIGNS, MAX_SLICES, LAYOUT, LAYOUTS, LOOKS, synth, wavOf, packSound, unpackSound, PLAY_RATE } from '../site/sound.js';
+import { SoundReader, readSound, drawSound, phrasesOf, eventsOf, levelsOf, medallion, sayAt, soundAround, withoutTaps, beatOf, noteName, noteLetter, noteColours,
+  SLICE, LOW_NOTE, HIGH_NOTE, PHRASE_GAP, NOISE_SIGNS, MAX_SLICES, LAYOUT, LAYOUTS, LOOKS, synth, wavOf, packSound, unpackSound, PLAY_RATE, notesIn } from '../site/sound.js';
 
 let fails = 0;
 const check = (ok, what, got) => { if (!ok) { fails++; console.log('FAIL', what, got === undefined ? '' : `\n   got ${JSON.stringify(got)}`); } };
@@ -167,7 +167,7 @@ const inked = (rows, keep) => { let n = 0; rows.forEach((r, y) => r.forEach((ink
 for (const width of [40, 60, 80, 120]) {
   const p = drawSound(slices, { width }), levels = levelsOf(slices);
   const sounds = p.boxes.filter((b) => b.glyph === 'sound'), stars = p.boxes.filter((b) => b.glyph === 'phrase' && !b.band), bands = p.boxes.filter((b) => b.band);
-  check(p.w === width && p.cells.length === p.w * p.h && JSON.stringify(p.stats) === JSON.stringify({ slices: 28, phrases: 2, notes: 3, noises: 1, lowest: 57, highest: 69 }), `${width}: size and counts`, p.stats);
+  check(p.w === width && p.cells.length === p.w * p.h && JSON.stringify(p.stats) === JSON.stringify({ slices: 28, phrases: 2, notes: 3, noises: 1, chords: 0, lowest: 57, highest: 69 }), `${width}: size and counts`, p.stats);
   check(String(p.levels) === String(levels), `${width}: the drawing says how loud each slice was`);
   check(sounds.length === 14 && sounds.every((b) => slices[b.at].kind !== 'quiet') && new Set(sounds.map((b) => b.at)).size === 14, `${width}: one box for every slice with sound in it`, sounds.length);
   const firsts = sounds.filter((b) => b.w === 9), beads = sounds.filter((b) => b.w === 3);
@@ -243,7 +243,7 @@ const written = {};
   Object.assign(written, { piece, N, Q, X, made, DEEP });
   const linesOf = (p, band) => {                           // the boxes of one phrase, line by line, left to right
     const by = new Map();
-    for (const b of p.boxes) if (!b.band && b.y > band.y && b.y < band.y + band.h) { const ly = b.h === 9 ? b.y : b.y - 2; if (!by.has(ly)) by.set(ly, []); by.get(ly).push(b); }
+    for (const b of p.boxes) if (!b.band && b.y > band.y && b.y < band.y + band.h) { const ly = b.glyph === 'chord' ? b.y + 1 : b.h === 9 ? b.y : b.y - 2; if (!by.has(ly)) by.set(ly, []); by.get(ly).push(b); }
     return [...by].sort((a, b) => a[0] - b[0]).map(([ly, list]) => ({ ly, list: list.sort((a, b) => a.x - b.x) }));
   };
   written.linesOf = linesOf;
@@ -467,12 +467,12 @@ const written = {};
     check(lifted(unpackSound(packSound(edge)).slices) === lifted(edge), 'packed: a bead that sat higher or lower still does');
     const long = Array.from({ length: MAX_SLICES + 40 }, (_, index) => ({ kind: 'note', note: 40 + index % 50, hz: hzOf(40 + index % 50), db: -20 - index % 9, bright: index % 3, index }));
     check(packSound(long).length <= 2900 && unpackSound(packSound(long)).slices.length === MAX_SLICES, 'packed: two minutes fit in a link of under three thousand letters', packSound(long).length);
-    check(unpackSound('') === null && unpackSound(null) === null && unpackSound('not a drawing!') === null && unpackSound(text.slice(0, text.length >> 1)) === null && unpackSound('I' + text.slice(1)) === null
+    check(unpackSound('') === null && unpackSound(null) === null && unpackSound('not a drawing!') === null && unpackSound(text.slice(0, text.length >> 1)) === null && unpackSound('M' + text.slice(1)) === null
       && unpackSound('A'.repeat(5000)) === null && unpackSound(packSound([])).slices.length === 0, 'packed: a string that is not a whole drawing unpacks to nothing');
     // made-up letters never throw, and whatever unpacks can be drawn
     let seed2 = 3, drawn = 0;
     for (let t = 0; t < 400; t++) {
-      let junk = 'E';
+      let junk = t % 2 ? 'I' : 'E';
       for (let k = 0; k < 4 + t % 60; k++) { seed2 = (Math.imul(seed2, 1103515245) + 12345) & 0x7fffffff; junk += 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[seed2 >> 8 & 63]; }
       const got = unpackSound(junk);
       if (got) { drawSound(got.slices, { width: 60, look: got.look }); synth(got.slices); drawn++; }
@@ -602,6 +602,213 @@ const written = {};
   check(kinds(withoutTaps(tapped, { end: false })) === '.nnnn..*.' && kinds(withoutTaps(tapped, { start: false })) === '=nnnn....', 'taps: the start alone, or the end alone');
   check(kinds(withoutTaps(made(N(57, 2), Q(3), N(60, 2)))) === 'nn...nn' && kinds(withoutTaps([])) === '' && kinds(withoutTaps(made(X(1)))) === '.', 'taps: notes at the start and at the end are kept');
   check(drawSound(withoutTaps(tapped), { width: 80 }).stats.noises === 0 && drawSound(tapped, { width: 80 }).stats.noises === 2, 'taps: without them, no black medallion is drawn');
+}
+
+// ---- the beat: found from where sounds start, and marked under the drawing
+{
+  const { linesOf } = written;
+  let seed4 = 7; const rnd = (n) => { seed4 = (Math.imul(seed4, 1103515245) + 12345) & 0x7fffffff; return seed4 % n; };
+  // sounds that start at the given times, in slices (they need not be whole); each is held `hold` of the way to the next
+  const from = (times, hold = 0.6) => {
+    const list = Array.from({ length: Math.ceil(times.at(-1)) + 4 }, () => ({ kind: 'quiet' }));
+    times.forEach((t, i) => { const a = Math.floor(t), b = i + 1 < times.length ? Math.floor(times[i + 1]) : a + 2, n = Math.max(1, Math.round((b - a) * hold)), note = 55 + (i * 5) % 12; for (let k = 0; k < n && a + k < b; k++) list[a + k] = { kind: 'note', note, hz: hzOf(note), db: -20, bright: 1 }; });
+    return list.map((one, index) => ({ ...one, index }));
+  };
+  const every = (period, n, start = 2) => Array.from({ length: n }, (_, i) => start + i * period);
+  for (const [period, bpm] of [[4, 120], [5, 96], [6, 80], [8, 60], [4.8, 100], [3.43, 140], [6.86, 70]]) {
+    const times = every(period, 12), b = beatOf(from(times));
+    check(b && Math.abs(b.bpm - bpm) <= 1 && b.beats.length === 12 && b.beats.every((at, i) => Math.abs(at - times[i]) <= 1), `beat: a sound every ${period} slices is ${bpm} beats a minute, with a beat where each starts`, b);
+  }
+  {
+    const fast = beatOf(from(every(2, 16))), long = beatOf(from(Array.from({ length: 8 }, (_, i) => [2 + i * 8, 6 + i * 8, 8 + i * 8]).flat()));
+    check(fast && fast.bpm === 120 && fast.period === 4, 'beat: sounds four times a second are the notes between the beats: 120 a minute, not 240', fast);
+    check(long && long.bpm === 120 && long.beats.includes(2) && long.beats.includes(10) && !long.beats.includes(8), 'beat: long, short, short: the beat is where the long sounds start', long && long.beats.slice(0, 6));
+  }
+  check(beatOf(from(every(4, 5))) === null && beatOf(from(every(4, 7))) !== null && beatOf([]) === null && beatOf(from([3])) === null, 'beat: five sounds are too few to call a beat, seven that keep time are enough');
+  {
+    // starts at random: no beat; steady with small slips and a start missing now and then: a beat
+    let found = 0, kept = 0;
+    for (let t = 0; t < 300; t++) { const times = [], many = 7 + rnd(20); let at = 2; for (let i = 0; i < many; i++) { times.push(at); at += 1 + rnd(9); } if (beatOf(from(times))) found++; }
+    for (let t = 0; t < 150; t++) { const period = 4 + rnd(30) / 10, b = beatOf(from(every(period, 14).map((v) => v + (rnd(100) / 100 - 0.5) * 0.6).filter(() => rnd(10) > 0))); if (b && Math.abs(b.period - period) < 0.25) kept++; }
+    check(found <= 6 && kept >= 135, 'beat: sounds at random have no beat, and a beat survives small slips and a missing sound', [found, kept]);
+    check(beatOf(slices) === null, 'beat: the made-up sound of the reading tests keeps no beat');
+  }
+  // the marks: a dash under whatever a beat falls on, in both looks, and nowhere else
+  const steady = from(every(4, 12), 0.5), b = beatOf(steady);
+  for (const look of LOOKS) for (const width of [40, 80]) {
+    const p = drawSound(steady, { width, look }), plain = drawSound(steady.map((one, i) => (i > 20 ? { kind: 'quiet', index: i } : one)), { width, look });
+    check(p.beat && p.beat.bpm === 120 && String(p.beat.beats) === String(b.beats) && plain.beat === null, `${look} ${width}: a drawing knows its beat, and has none when there are too few sounds`);
+    let under = 0, elsewhere = 0;
+    p.boxes.filter((f) => f.band).forEach((band) => linesOf(p, band).forEach(({ ly, list }) => {
+      const row = look === 'woven' ? ly + 16 : ly + 15, ink = look === 'woven' ? 0 : 1, marked = new Set();
+      for (const piece of list) if (piece.glyph === 'sound' && b.beats.includes(piece.at)) { const cx = piece.x + (piece.w >> 1); if ([-1, 0, 1].every((dx) => p.cells[row * p.w + cx + dx] === ink)) under++; [-1, 0, 1].forEach((dx) => marked.add(cx + dx)); }
+      for (let x = band.x + 2; x < band.x + band.w - 2; x++) if (!marked.has(x) && (look === 'woven' ? p.cells[row * p.w + x] === 0 : p.cells[row * p.w + x] !== 0)) elsewhere++;
+    }));
+    check(under === 12 && elsewhere === 0, `${look} ${width}: a dash under each of the twelve sounds that start on a beat, and nowhere else`, [under, elsewhere]);
+  }
+  {
+    // a beat in a silence is marked too: the dash sits under the empty place
+    const gapped = from([2, 6, 10, 14, 22, 26, 30, 34, 38], 0.5), bb = beatOf(gapped), p = drawSound(gapped, { width: 120 }), band = p.boxes.find((f) => f.band);
+    let alone = 0;
+    linesOf(p, band).forEach(({ ly, list }) => { for (let x = band.x + 2; x < band.x + band.w - 2; x++) if (p.cells[(ly + 15) * p.w + x] === 1 && !list.some((piece) => x >= piece.x && x < piece.x + piece.w)) alone++; });
+    check(bb && bb.beats.includes(18) && gapped[18].kind === 'quiet' && alone === 3, 'beat: a beat that falls in a silence is marked under the empty place', [bb && bb.beats, alone]);
+  }
+}
+
+// ---- chords: more than one note at a time
+{
+  const RICH = [1, 0.5, 0.33, 0.25, 0.2];
+  // notes sounding together, each with its overtones, faded in and out so that the joins do not click
+  const sung = (notes, secs, harmonics = RICH, amp = 0.25, rate = RATE, wobble = 0) => {
+    const n = Math.round(secs * rate), out = new Float32Array(n);
+    notes.forEach((m, j) => { let turn = j; for (let i = 0; i < n; i++) { turn += 2 * Math.PI * hzOf(m) * (1 + wobble * Math.sin(2 * Math.PI * 5.5 * i / rate)) / rate; const edge = Math.min(1, i / (rate / 100), (n - i) / (rate / 50)); for (let h = 0; h < harmonics.length; h++) out[i] += amp * edge * harmonics[h] * Math.sin((h + 1) * turn) / notes.length; } });
+    return out;
+  };
+  const names = (list) => list.map((s) => (s.kind === 'note' ? [s.note, ...(s.also || [])].sort((a, b) => a - b).map(noteName).join('+') : s.kind === 'noise' ? NOISE_SIGNS[s.sign] : '.')).join(' ');
+  const heard = (notes, how = {}) => names(readSound(join(quiet(0.25), sung(notes, 0.75, how.harmonics, how.amp, how.rate, how.wobble), quiet(0.25)), how.rate || RATE));
+  const six = (name) => `. . ${Array(6).fill(name).join(' ')} . .`;
+
+  // reading
+  const triad = readSound(join(quiet(0.25), sung([60, 64, 67], 0.75), quiet(0.25)), RATE);
+  check(names(triad) === six('C4+E4+G4') && triad.slice(2, 8).every((s) => s.note === 60 && String(s.also) === '64,67'), 'chord: C, E and G together are read as those three notes, the lowest leading', names(triad));
+  for (const [notes, name] of [[[60, 67], 'C4+G4'], [[57, 60], 'A3+C4'], [[60, 65], 'C4+F4'], [[60, 66], 'C4+F♯4'], [[55, 64], 'G3+E4'], [[52, 56, 59], 'E3+G♯3+B3'], [[72, 76, 79], 'C5+E5+G5'], [[65, 69, 72], 'F4+A4+C5']])
+    check(heard(notes) === six(name), `chord: ${name} is heard as itself`, heard(notes));
+  check(heard([72, 76], { harmonics: [1] }) === six('C5+E5') && heard([60, 64, 67], { rate: 44100 }).split(' ').filter((one) => one === 'C4+E4+G4').length >= 5 && heard([60, 67], { amp: 0.02 }) === six('C4+G4'),
+    'chord: plain tones with no overtones, another sample rate and a quiet chord are heard too', [heard([72, 76], { harmonics: [1] }), heard([60, 64, 67], { rate: 44100 }), heard([60, 67], { amp: 0.02 })]);
+  check(heard([60, 72]) === six('C4') && heard([60, 79]) === six('C4'), 'chord: a note an octave, or an octave and a fifth, above another is not told apart from its overtones', [heard([60, 72]), heard([60, 79])]);
+  // one note at a time stays one note
+  const voice = Array.from({ length: 20 }, (_, k) => Math.exp(-((((k + 1) * 220 - 800) / 180) ** 2)) + 0.6 * Math.exp(-((((k + 1) * 220 - 1200) / 250) ** 2)) + 0.05 / (k + 1));
+  const single = {
+    plain: heard([57], { harmonics: [1] }), rich: heard([57], { harmonics: [1, 0.8, 0.6, 0.5, 0.3, 0.2] }), 'weak lowest part': heard([45], { harmonics: [0.2, 1, 0.8, 0.6] }), 'with a wobble': heard([57], { wobble: 0.02 }),
+    'voice-like': heard([57], { harmonics: voice }), 'voice-like with a wobble': heard([57], { harmonics: voice, wobble: 0.015 }), high: heard([84]), low: heard([40]),
+  };
+  check(Object.entries(single).every(([, got]) => !got.includes('+')) && single.plain === six('A3') && single['voice-like'] === six('A3') && single['weak lowest part'] === six('A2'), 'chord: one note at a time has no other note beside it, whatever its overtones', single);
+  {
+    const tune = names(readSound(join(quiet(0.25), sung([57], 0.375), sung([60], 0.375), sung([64], 0.375), sung([69], 0.125), sung([67], 0.125), sung([64], 0.25), quiet(0.25)), RATE));
+    const slide = new Float32Array(RATE); let turn = 0;
+    for (let i = 0; i < RATE; i++) { turn += 2 * Math.PI * hzOf(57 + 7 * i / RATE) / RATE; RICH.forEach((a, h) => { slide[i] += 0.2 * a * Math.sin((h + 1) * turn); }); }
+    const slid = names(readSound(slide, RATE));
+    check(!tune.includes('+') && tune.startsWith('. . A3 A3 A3 C4 C4 C4 E4 E4 E4 A4 G4 E4 E4') && !slid.includes('+'), 'chord: a tune of joined notes and a slide have no chords: where one note turns into the next, both are heard only for a moment', [tune, slid]);
+    check(slices.every((s) => !s.also) && [150, 1000, 6000].every((hz) => readSound(noise(hz, 1), RATE).every((s) => s.kind === 'noise' && !s.also)) && readSound(join(tone(220, 0.5), noise(1000, 0.5, 0.1)), RATE).every((s) => !s.also),
+      'chord: a noise is no chord, and neither are the sounds of the reading tests');
+  }
+  {
+    const flat = new Float32Array(3000); let s3 = 5;
+    for (let i = 0; i < flat.length; i++) { s3 = (Math.imul(s3, 1103515245) + 12345) & 0x7fffffff; flat[i] = s3 / 0x7fffffff - 0.5; }
+    const inNoise = notesIn(flat, 24000), inChord = notesIn(sung([60, 64, 67], 0.125, RICH, 0.25, 24000), 24000), inOne = notesIn(sung([57], 0.125, RICH, 0.25, 24000), 24000);
+    check(inNoise.clear < 0.4 && inChord.clear > 0.9 && String(inChord.map((f) => f.note).sort()) === '60,64,67' && inOne.length === 1 && inOne[0].note === 57 && inOne.clear > 0.9 && notesIn(new Float32Array(3000), 24000).length === 0,
+      'chord: the spectrum of a slice tells notes from noise, and finds the notes', [inNoise.clear, inChord.clear, inChord.map((f) => f.note), inOne.map((f) => f.note)]);
+  }
+  {
+    // played by the page and heard again, whichever of its notes leads; also notes a tone and a minor third apart
+    const again = [[[72, 74], 74], [[60, 62], 60], [[57, 60], 60], [[55, 65], 55], [[64, 67, 71], 67], [[53, 57, 60], 60]].map(([notes, lead]) => {
+      const part = Array.from({ length: 6 }, (_, index) => (index === 0 || index === 5 ? { kind: 'quiet', index } : { kind: 'note', note: lead, hz: hzOf(lead), db: -15, bright: 1, also: notes.filter((n) => n !== lead), index }));
+      return [names(readSound(synth(part), PLAY_RATE)), `. ${Array(4).fill(notes.map(noteName).join('+')).join(' ')} .`];
+    });
+    check(again.every(([got, want]) => got === want), 'chord: notes a tone, a minor third or a seventh apart are told apart, whichever of them the medallion shows', again);
+  }
+  // a second note that joins, a chord that changes, and one too short to count
+  const joins = names(readSound(join(quiet(0.25), sung([57], 0.5), sung([57, 64], 0.5), quiet(0.25)), RATE));
+  const moves = readSound(join(quiet(0.25), sung([60, 64, 67], 0.5), sung([57, 60, 64], 0.5), sung([55, 59, 62], 0.5), quiet(0.25)), RATE);
+  check(joins === '. . A3 A3 A3 A3 A3+E4 A3+E4 A3+E4 A3+E4 . .', 'chord: a second note that joins a held one is drawn from where it joins', joins);
+  check(names(moves) === `. . ${Array(4).fill('C4+E4+G4').join(' ')} ${Array(4).fill('A3+C4+E4').join(' ')} ${Array(4).fill('G3+B3+D4').join(' ')} . .` && moves.slice(2, 10).every((s) => s.note === 60) && moves[10].note === 55,
+    'chord: when the chord changes, a note that goes on keeps the medallion, and where none goes on the lowest takes it', [names(moves), moves.map((s) => s.note)]);
+  check(names(readSound(join(quiet(0.25), sung([60, 64, 67], 0.125), quiet(0.25)), RATE)) === '. . C4 . .', 'chord: notes together for a single slice are not called a chord');
+  {
+    // fed in small pieces, as the microphone does it, the slices are the same
+    const sound = join(quiet(0.25), sung([60, 64, 67], 0.5), sung([57], 0.25), sung([57, 64], 0.5), quiet(0.25)), reader = new SoundReader(RATE), got = [];
+    for (let at = 0; at < sound.length; at += 1000) got.push(...reader.push(sound.subarray(at, at + 1000)));
+    got.push(...reader.finish());
+    check(JSON.stringify(got) === JSON.stringify(readSound(sound, RATE)) && names(got).includes('C4+E4+G4') && names(got).includes('A3+E4') && got.every((s, i) => s.index === i && !('heard' in s)), 'chord: fed in small pieces the reader gives the same slices, in order', names(got));
+  }
+
+  // sounds, words
+  const C = (note, also, n = 1) => Array.from({ length: n }, () => ({ kind: 'note', note, hz: hzOf(note), db: -20, bright: 1, ...(also ? { also } : {}) }));
+  const made = (...parts) => parts.flat().map((one, index) => ({ ...one, index }));
+  const list = made(C(60, [64, 67], 4), C(60, [57, 64], 4), [{ kind: 'quiet' }, { kind: 'quiet' }], C(60, [67], 3), C(60, null, 3), C(72, [76], 2));
+  const events = eventsOf(list, { from: 0, to: list.length }).map((e) => [e.kind, e.at, e.n]);
+  check(JSON.stringify(events) === '[["note",0,4],["note",4,4],["quiet",8,2],["note",10,3],["note",13,3],["note",16,2]]' && String(soundAround(list, 5)) === '4,8' && String(soundAround(list, 14)) === '13,16',
+    'chord: the same note with other notes beside it is another sound', events);
+  {
+    const levels = levelsOf(list), say = (at) => sayAt(list, at, levels);
+    check(say(0)[0] === 'The notes C4, E4 and G4 together, held 0.5 seconds: its start' && say(5)[0] === 'The notes A3, C4 and E4 together, held 0.5 seconds: bead 1 of 3' && say(10)[0] === 'The notes C4 and G4 together, held 0.38 seconds: its start'
+      && say(13)[0] === 'The note C4, held 0.38 seconds: its start' && say(0)[1].startsWith('The medallion is C4, about 262 Hz, ') && say(13)[1].startsWith('About 262 Hz'), 'chord: the words name every note, from the lowest up', [say(0), say(5), say(10), say(13)]);
+  }
+
+  // drawing
+  const tileOf = (note) => medallion({ kind: 'note', note, bright: 0 }, 0).slice(2, 7).map((row) => row.slice(2, 7));
+  for (const look of LOOKS) {
+    const p = drawSound(list, { width: 120, look }), chords = p.boxes.filter((b) => b.glyph === 'chord'), medals = p.boxes.filter((b) => b.glyph === 'sound' && b.h === 9);
+    const cell = (x, y) => p.cells[y * p.w + x], paper = 0;
+    let wrong = 0;
+    for (const c of chords) {
+      const s = list[c.at], medal = medals.find((m) => m.at === c.at), high = s.also.slice().sort((a, b) => b - a);
+      if (!medal || c.x !== medal.x + 10 || c.y !== medal.y - 1 || c.w !== 5 || c.h !== 11) { wrong++; continue; }
+      const tops = high.length === 1 ? [3] : [0, 6];
+      high.forEach((note, n) => tileOf(note).forEach((row, dy) => row.forEach((ink, dx) => { if (cell(c.x + dx, c.y + tops[n] + dy) !== ink) wrong++; })));
+      // the string runs between two tiles, in the first colour of the medallion's note, and from the medallion to the tiles
+      if (high.length === 2) for (let dx = -1; dx < 5; dx++) if (cell(c.x + dx, c.y + 5) !== noteColours(s.note)[0]) wrong++;
+      if (high.length === 1) for (const dy of [0, 1, 2, 8, 9, 10]) for (let dx = 0; dx < 5; dx++) if (cell(c.x + dx, c.y + dy) !== paper) wrong++;
+    }
+    const without = drawSound(list.map(({ also, ...rest }) => rest), { width: 120, look });
+    check(p.stats.chords === 4 && p.stats.notes === 5 && p.stats.lowest === 57 && p.stats.highest === 76 && without.stats.chords === 0 && without.stats.lowest === 60 && without.stats.highest === 72, `chord ${look}: the drawing counts its chords, and its lowest and highest notes take in every note of a chord`, [p.stats, without.stats]);
+    check(chords.length === 4 && String(chords.map((c) => c.at)) === '0,4,10,16' && wrong === 0 && medals.length === 5, `chord ${look}: after the medallion, the tile of each other note in its own colours, the higher above; one tile sits on the string`, [chords, wrong]);
+    check(without.boxes.every((b) => b.glyph !== 'chord') && without.boxes.filter((b) => b.glyph === 'sound' && b.h === 9).length === 3 && p.boxes.filter((b) => b.glyph === 'sound').length === list.filter((s) => s.kind === 'note').length,
+      `chord ${look}: every slice still has its medallion or bead, and without the other notes there are no tiles`);
+  }
+  {
+    // every layout: the tiles stay on the line of their medallion, inside the frame, touching nothing
+    let mixes = 0, apart = 0, wrong = 0;
+    const busy = made(...Array.from({ length: 14 }, (_, r) => [C(55 + r, r % 3 === 2 ? null : r % 2 ? [59 + r, 62 + r] : [62 + r], 1 + r % 3), r % 5 === 4 ? [{ kind: 'quiet' }] : []]).flat());
+    for (const width of [60, 80, 120]) for (const look of LOOKS) for (const teeth of LAYOUTS.teeth) for (const align of LAYOUTS.align) for (const margin of LAYOUTS.margin) {
+      const p = drawSound(busy, { width, look, teeth, align, margin });
+      mixes++;
+      p.boxes.filter((b) => b.band).forEach((band) => written.linesOf(p, band).forEach(({ list: line }) => line.forEach((b, i) => {
+        if (b.glyph === 'chord' && !(i && line[i - 1].at === b.at && line[i - 1].h === 9 && line[i - 1].x === b.x - 10)) apart++;
+        if (b.x < band.x + 3 || b.x + b.w > band.x + band.w - 3 || (i && b.x < line[i - 1].x + line[i - 1].w + 1)) wrong++;
+      })));
+      if (p.boxes.filter((b) => b.glyph === 'chord').length !== eventsOf(busy, { from: 0, to: busy.length }).filter((e) => e.also).length) wrong++;
+    }
+    check(mixes === 144 && apart === 0 && wrong === 0, 'chord: in every mix of the layout options the tiles follow their medallion on the same line, inside the frame', [mixes, apart, wrong]);
+    const narrow = drawSound(busy, { width: 40, look: 'woven', teeth: 'around', margin: 6 });
+    check(narrow.boxes.filter((b) => b.glyph === 'chord').every((b) => b.x >= 0 && b.x + b.w <= narrow.w), 'chord: where a line is too narrow for both, the tiles go to the next line and stay inside');
+  }
+  {
+    // a beat of chords: the dash sits under the medallion, not under the tiles
+    const steady = made(...Array.from({ length: 12 }, (_, i) => [C(60 + (i % 4), [67 + (i % 4)], 2), [{ kind: 'quiet' }, { kind: 'quiet' }]]).flat()), p = drawSound(steady, { width: 120 });
+    let under = 0, below = 0;
+    for (const b of p.boxes) { if (b.glyph === 'sound' && b.h === 9 && [-1, 0, 1].every((dx) => p.cells[(b.y + 15) * p.w + b.x + 4 + dx] === 1)) under++; if (b.glyph === 'chord') for (let dx = 1; dx < 5; dx++) if (p.cells[(b.y + 16) * p.w + b.x + dx] === 1) below++; }
+    check(p.beat && p.beat.bpm === 120 && under === 12 && below === 0, 'chord: chords that keep time have their beat, marked under the medallion', [p.beat && p.beat.bpm, under, below]);
+  }
+
+  // playing
+  {
+    const sound = synth(list), back = readSound(sound, PLAY_RATE), per = PLAY_RATE * SLICE;
+    const strength = (at) => { let sum = 0; for (let i = at * per; i < (at + 1) * per; i++) sum += sound[i] * sound[i]; return 10 * Math.log10(sum / per); };
+    let peak = 0; for (const v of sound) peak = Math.max(peak, Math.abs(v));
+    check(names(back) === names(list), 'chord, played: listening to it gives the same notes together', [names(back), names(list)]);
+    check(peak < 0.9 && Math.abs(strength(1) - strength(14)) < 2 && Math.abs(strength(11) - strength(14)) < 2, 'chord, played: a chord is about as loud as one note of the same strength, and nothing is cut off', [peak, strength(1), strength(11), strength(14)]);
+    const part = synth(list, { from: 4, to: 8 });
+    check(part.length === 4 * per && names(readSound(part, PLAY_RATE)) === Array(4).fill('A3+C4+E4').join(' '), 'chord, played: a part of it sounds as its notes', names(readSound(part, PLAY_RATE)));
+  }
+
+  // links
+  {
+    const how = { look: 'woven', teeth: 'around', align: 'centre', spacing: 1.5, between: 6, margin: 3 };
+    const text = packSound(list, how), back = unpackSound(text), { slices: got, ...kept } = back || {};
+    check(back && JSON.stringify(kept) === JSON.stringify(how) && got.every((one, i) => one.kind === list[i].kind && one.note === list[i].note && String(one.also || '') === String(list[i].also || '')) && packSound(got, kept) === text && /^[A-Za-z0-9_-]+$/.test(text),
+      'chord, packed: the other notes come back from a link, and packing again gives the same letters', text);
+    const a = drawSound(list, { width: 80, ...how }), b = back ? drawSound(got, { width: 80, ...kept }) : { cells: [], boxes: [] };
+    check(String(a.cells) === String(b.cells) && JSON.stringify(a.boxes) === JSON.stringify(b.boxes), 'chord, packed: the unpacked drawing is the same picture');
+    check(text.length <= list.length * 6 + 5 && packSound(made(C(98, [36, 98], 3))).length <= 3 * 6 + 5 && String(unpackSound(packSound(made(C(98, [36, 98], 3)))).slices[2].also) === '36,98', 'chord, packed: at most six letters a slice, the lowest and highest notes included', text.length);
+    // links made before there were chords still open, and a drawing without chords still makes the same link as before
+    const old = [[57, -6, 1, 0], [57, -6, 1, 0], [60, -12, 0, 12], [64, -3, 2, -30], null, null, ['noise', 2, -9], [69, -20, 1, 0]].map((one, index) => (one === null ? { kind: 'quiet', index } : one[0] === 'noise' ? { kind: 'noise', sign: one[1], db: one[2], index } : { kind: 'note', note: one[0], hz: hzOf(one[0] + one[3] / 100), db: one[1], bright: one[2], index }));
+    const first = unpackSound('HVQIq7Aq7AsRMuciAW8KwA'), second = unpackSound('EAAIq7Aq7AsRMuciAW8KwA');
+    check(packSound(old, how) === 'HVQIq7Aq7AsRMuciAW8KwA' && packSound(old, {}) === 'EAAIq7Aq7AsRMuciAW8KwA', 'chord, packed: a drawing with no chord makes the same link as it did before', [packSound(old, how), packSound(old, {})]);
+    check(first && second && first.look === 'woven' && first.teeth === 'around' && second.look === 'line' && [first, second].every((one) => one.slices.length === 8 && one.slices.every((s, i) => s.kind === old[i].kind && s.note === old[i].note && s.sign === old[i].sign && !s.also)),
+      'chord, packed: a link made before there were chords opens as it did');
+    check(text[0] !== 'H' && unpackSound(text.slice(0, -2)) === null, 'chord, packed: a link with chords says so in its first letter, and half a link is refused');
+  }
 }
 
 console.log(fails ? `sound: ${fails} FAILED` : 'sound: all passed');
