@@ -10,6 +10,7 @@
     "serve": "python3 -m http.server 8765 --directory site"
   },
   "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
   "devDependencies": {
     "@lezer/common": "^1.5.7",
     "@lezer/javascript": "1.5.1",
