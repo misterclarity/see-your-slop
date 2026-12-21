@@ -218,7 +218,17 @@ Read by `SoundReader`, the played sound gives the same slices: of 2,400 made-up 
 
 **Sharing by link** (`packSound`, `unpackSound`). Share link packs the slices and the look and layout into letters after the `#` of the page's address. A browser does not send that part to the server, so opening a link tells GitHub nothing about the drawing. There is no sound in a link: a note takes 18 bits (which note, how loud, how bright, how sharp or flat in hundredths of a semitone), a noise 6, and a run of silence 8, six bits to a letter. A drawing with a chord in it is packed in a second form, in which each note is followed by how many other notes sound with it and six bits for each; a drawing without one is packed as before, and links made before there were chords open as they did. Ten seconds of singing is about 250 letters and the two minutes that can be drawn fit in under 3,000. Loudness is packed as its step, and unpacks to decibels that `levelsOf` reads as the same step, so the opened drawing is the same picture cell for cell. A string that is not a whole drawing unpacks to nothing and the page says so. Once another sound is drawn the address goes back to plain `#sound`. Inside Claude the link leads to the public site.
 
-**The taps on Start and Stop.** A finger on the glass is heard by the microphone. In a microphone recording, a sound with no note that is at most a quarter of a second long becomes silence if it begins in the first quarter second or ends in the last three slices (`withoutTaps`). A sound file is drawn as it is.
+**The taps on Start and Stop.** A finger on the glass is heard by the microphone. In a microphone recording, a sound with no note that is at most a quarter of a second long becomes silence if it begins in the first quarter second or ends in the last three slices (`withoutTaps`). A sound file keeps such sounds.
+
+**Consonants and breaths** (`withConsonants`). A line that is sung or spoken has sounds with no note in it: an s, a sh, a t, a quick breath. One that fills most of an eighth of a second is read as a noise, and stood in the middle of the tune as a black tile named a clap. So a noise is taken as the edge of a note when all of this holds:
+
+- it lasts one slice;
+- it touches a note, with no silence between;
+- it is less than 6 decibels louder than the louder of the notes it touches.
+
+It becomes the start of the note after it or, where none follows, the end of the note before it, with that note's pitch, strength and chord. A noise of two slices or more, a noise alone in silence, and a noise that stands well over the voice are drawn as noises. This is done for the microphone and for sound files, after the reading, so the reader itself still reports what it heard.
+
+Tried on made-up sounds only, a voice-like vowel with noise in three bands for s, sh and a breath: 60 to 150 thousandths of a second long and from 12 decibels under the voice to 6 over it, all 66 that were read as a noise ended as part of a note. Claps with a tail, as in a room, stay a noise when their strike stands 16 decibels or more over the voice, and are taken into the note at 12 or less. A short dry strike that falls inside a sung note was never read as a noise in the first place: the note fills more of the slice.
 
 **What stays private.** Samples are looked at and dropped. Nothing is recorded or sent, and the slices stay in memory only until the page is closed or another sound replaces them. They leave the page only when Share link is used, and then as the notes in the link, which goes where the person sends it. Listening stops when the page is put in the background or another way in is chosen.
 

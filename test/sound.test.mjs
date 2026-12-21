@@ -4,7 +4,7 @@
 import { ALPHABET, letterRows, glyphGrid } from '../site/pattern.js';
 import { SIGNS } from '../site/inside.js';
 import { SoundReader, readSound, drawSound, phrasesOf, eventsOf, levelsOf, medallion, sayAt, soundAround, withoutTaps, beatOf, noteName, noteLetter, noteColours,
-  SLICE, LOW_NOTE, HIGH_NOTE, PHRASE_GAP, NOISE_SIGNS, MAX_SLICES, LAYOUT, LAYOUTS, LOOKS, synth, wavOf, packSound, unpackSound, PLAY_RATE, notesIn } from '../site/sound.js';
+  SLICE, LOW_NOTE, HIGH_NOTE, PHRASE_GAP, NOISE_SIGNS, MAX_SLICES, LAYOUT, LAYOUTS, LOOKS, synth, wavOf, packSound, unpackSound, PLAY_RATE, notesIn, withConsonants, OVER } from '../site/sound.js';
 
 let fails = 0;
 const check = (ok, what, got) => { if (!ok) { fails++; console.log('FAIL', what, got === undefined ? '' : `\n   got ${JSON.stringify(got)}`); } };
@@ -808,6 +808,73 @@ const written = {};
     check(first && second && first.look === 'woven' && first.teeth === 'around' && second.look === 'line' && [first, second].every((one) => one.slices.length === 8 && one.slices.every((s, i) => s.kind === old[i].kind && s.note === old[i].note && s.sign === old[i].sign && !s.also)),
       'chord, packed: a link made before there were chords opens as it did');
     check(text[0] !== 'H' && unpackSound(text.slice(0, -2)) === null, 'chord, packed: a link with chords says so in its first letter, and half a link is refused');
+  }
+}
+
+// ---- consonants and breaths in a sung line: a short noise that touches a note is the edge of that note
+{
+  let seed = 7;
+  const rnd = () => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return seed / 0x40000000 - 1; };
+  // a voice-like vowel: overtones shaped by formants, with a slow wobble
+  const vowel = (midi, secs, amp = 0.2) => {
+    const n = Math.round(secs * RATE), out = new Float32Array(n); let turn = 0;
+    for (let i = 0; i < n; i++) {
+      const hz = hzOf(midi) * (1 + 0.006 * Math.sin(2 * Math.PI * 5.5 * i / RATE)), edge = Math.min(1, i / 480, (n - i) / 960);
+      turn += 2 * Math.PI * hz / RATE;
+      for (let k = 1; k * hz < 6000; k++) { const f = k * hz; out[i] += amp * edge * (Math.exp(-(((f - 700) / 220) ** 2)) + 0.5 * Math.exp(-(((f - 1200) / 300) ** 2)) + 0.12 * Math.exp(-(((f - 2700) / 400) ** 2)) + 0.03 / k) * Math.sin(k * turn); }
+    }
+    return out;
+  };
+  const strength = (x) => Math.sqrt(x.reduce((sum, v) => sum + v * v, 0) / x.length), V = strength(vowel(64, 0.3));
+  // noise around a centre: steady, as an s or a sh is, or (with `tail`, in seconds) a strike that dies away, as a clap in a room does
+  const hiss = (centre, secs, amp, tail = 0) => {
+    const n = Math.round(secs * RATE), out = new Float32Array(n), w = 2 * Math.PI * centre / RATE, r = 0.9; let y1 = 0, y2 = 0;
+    for (let i = 0; i < n; i++) { const y = rnd() + 2 * r * Math.cos(w) * y1 - r * r * y2; y2 = y1; y1 = y; out[i] = y; }
+    const first = tail ? Math.round(0.005 * RATE) : n, level = strength(out.subarray(0, first));
+    for (let i = 0; i < n; i++) out[i] *= amp / level * (tail ? Math.exp(-i / RATE / tail) : Math.min(1, i / 240, (n - i) / 240));
+    return out;
+  };
+  const names = (list) => list.map((s) => (s.kind === 'note' ? noteName(s.note) : s.kind === 'noise' ? NOISE_SIGNS[s.sign] : '.')).join(' ');
+  const lead = () => join(quiet(0.25), vowel(67, 0.25), vowel(64, 0.25));
+
+  // what the reader hears, and what is made of it
+  const sung = readSound(join(lead(), hiss(3200, 0.1, V), vowel(60, 0.375), quiet(0.25)), RATE), mended = withConsonants(sung);
+  check(names(sung).replace(/[=*#]/, 'x') === '. . G4 G4 E4 E4 x C4 C4 C4 . .' && sung[6].kind === 'noise', 'consonant: a sh as strong as the voice, between two sung notes, is read as a noise with no note', names(sung));
+  check(names(mended) === '. . G4 G4 E4 E4 C4 C4 C4 C4 . .' && mended[6].note === 60 && mended[6].index === 6 && mended[6].db === sung[7].db && mended[6].hz === sung[7].hz && mended[6].bright === sung[7].bright,
+    'consonant: it is taken as the start of the note after it, with that note\'s pitch and strength', names(mended));
+  {
+    let read = 0, left = 0;
+    for (const centre of [6500, 3200, 1800]) for (const ms of [60, 90, 120, 150]) for (const rel of [-12, -6, 0, 3]) {
+      const raw = readSound(join(lead(), hiss(centre, ms / 1000, V * 10 ** (rel / 20)), vowel(60, 0.375), quiet(0.25)), RATE);
+      if (raw.some((one) => one.kind === 'noise')) { read++; if (withConsonants(raw).some((one) => one.kind === 'noise')) left++; }
+    }
+    check(read >= 20 && left === 0, 'consonant: an s, a sh or a breath, short or long, soft or as strong as the voice: none is left as a noise in the tune', [read, left]);
+    const ends = readSound(join(quiet(0.25), hiss(6500, 0.1, V * 0.7), vowel(64, 0.375), quiet(0.25), vowel(62, 0.3), hiss(4000, 0.11, V * 0.6), quiet(0.25)), RATE);
+    check(names(ends).replace(/[=*#]/g, 'x') === '. . x E4 E4 E4 . . D4 D4 x . .' && names(withConsonants(ends)) === '. . E4 E4 E4 E4 . . D4 D4 D4 . .', 'consonant: one before the first note is its start, one after the last note is its end', [names(ends), names(withConsonants(ends))]);
+    // what stays a noise
+    const clap = readSound(join(lead(), hiss(2500, 0.125, V * 10, 0.06), vowel(60, 0.375), quiet(0.25)), RATE), long = readSound(join(lead(), hiss(3200, 0.3, V * 0.7), vowel(60, 0.375), quiet(0.25)), RATE);
+    const alone = readSound(join(quiet(0.25), hiss(3200, 0.1, V), quiet(0.5), vowel(60, 0.375), quiet(0.25)), RATE);
+    check(clap[6].kind === 'noise' && clap[6].db >= clap[5].db + OVER && names(withConsonants(clap)) === names(clap), 'consonant: a clap that stands well over the voice stays a noise', [names(clap), clap[5].db, clap[6].db]);
+    check(long.filter((one) => one.kind === 'noise').length === 2 && names(withConsonants(long)) === names(long) && alone[2].kind === 'noise' && names(withConsonants(alone)) === names(alone), 'consonant: a noise that lasts longer, or stands alone in silence, stays a noise', [names(long), names(alone)]);
+  }
+  // the rule itself, on made-up slices
+  const N = (note, db = -20, more = {}) => ({ kind: 'note', note, hz: hzOf(note), db, bright: 1, ...more }), X = (db = -20, sign = 1) => ({ kind: 'noise', sign, db }), Q = () => ({ kind: 'quiet' });
+  const made = (...list) => list.map((one, index) => ({ ...one, index })), after = (...list) => withConsonants(made(...list));
+  const told = (list) => list.map((s) => (s.kind === 'note' ? `${s.note}${s.also ? '+' + s.also : ''}` : s.kind === 'noise' ? 'x' : '.')).join(' ');
+  check(told(after(N(64), X(), N(60))) === '64 60 60' && told(after(N(64), X(), Q())) === '64 64 .' && told(after(Q(), X(), N(60))) === '. 60 60' && told(after(X(), N(60))) === '60 60' && told(after(N(60), X())) === '60 60',
+    'consonant, the rule: the note after it takes it, and where none follows the note before it');
+  check(told(after(Q(), X(), Q())) === '. x .' && told(after(N(64), X(), X(), N(60))) === '64 x x 60' && told(after(X(), X(), N(60))) === 'x x 60' && told(after(X())) === 'x' && told(after()) === '',
+    'consonant, the rule: a noise alone in silence and a noise of two slices are left as they are');
+  check(told(after(N(64, -20), X(-20 + OVER), N(60, -30))) === '64 x 60' && told(after(N(64, -20), X(-20 + OVER - 0.1), N(60, -30))) === '64 60 60' && told(after(N(64, -30), X(-20), N(60, -24.5))) === '64 60 60' && told(after(N(64, -30), X(-20), Q())) === '64 x .',
+    `consonant, the rule: a noise ${OVER} decibels over the louder of the notes it touches stays a noise`);
+  {
+    const list = made(N(64), X(-22, 2), N(60, -18, { also: [64, 67], bright: 2 }), X(), N(62), Q(), X()), copy = JSON.stringify(list), out = withConsonants(list);
+    check(JSON.stringify(list) === copy && out[0] === list[0] && out[2] === list[2] && out[5] === list[5] && out[6] === list[6], 'consonant, the rule: the slices given are not changed, and every other slice is passed on as it is');
+    check(JSON.stringify(out[1]) === JSON.stringify({ kind: 'note', index: 1, note: 60, hz: hzOf(60), db: -18, bright: 2, also: [64, 67] }) && out[1].also !== list[2].also && told(out) === '64 60+64,67 60+64,67 62 62 . x' && out.every((one, i) => one.index === i),
+      'consonant, the rule: it takes all of its note, a chord included, and keeps its own place', told(out));
+    check(JSON.stringify(withConsonants(out)) === JSON.stringify(out) && JSON.stringify(withConsonants(slices)) === JSON.stringify(slices), 'consonant, the rule: done twice it changes nothing more, and the tune of the reading tests is left as it is');
+    const p = drawSound(out, { width: 120 }), q = drawSound(list, { width: 120 });
+    check(p.stats.noises === 1 && q.stats.noises === 3 && eventsOf(out, { from: 0, to: 5 }).length === 3, 'consonant, the rule: in the drawing the consonant is the medallion of its note', [p.stats, q.stats]);
   }
 }
 

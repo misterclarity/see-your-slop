@@ -797,6 +797,10 @@ with sync_playwright() as pw:
     ear.wait_for_function("() => !document.getElementById('sound-shared').hidden", timeout=5000)
     link = ear.evaluate("() => navigator.clipboard.readText()")
     check(ear.inner_text("#sound-shared").startswith("Link copied.") and link.startswith(URL + "#sound=") and 20 < len(link) - len(URL) < 400, "share: the link is copied, and it is short", [ear.inner_text("#sound-shared"), len(link)])
+    # the tune has a long hiss, a pause, and then a short hiss that runs straight into its last note: the long one is drawn as a noise,
+    # the short one is taken as the start of that note, as a consonant is
+    kinds = ear.evaluate("async (text) => { const { unpackSound } = await import('./sound.js'); return unpackSound(text).slices.map((s) => (s.kind === 'note' ? s.note : s.kind === 'noise' ? 'x' : '.')).join(' '); }", link.split("#sound=")[1])
+    check(kinds.count("x") == 2 and "x x . 57 57 57 57 57 57 57 ." in kinds, "sound: a short noise that runs into a sung note is drawn as the start of the note, and a longer one as a noise", kinds)
     guest = ear.context.new_page()
     guest.on("pageerror", lambda e: sound_errors.append("uncaught: " + str(e)[:300]))
     guest.goto(link)
@@ -904,7 +908,8 @@ with sync_playwright() as pw:
     knock.evaluate("() => scrollTo(0, 0)")
     knock.wait_for_timeout(700)
     let_go = knock.evaluate("() => [scrollY, !!document.querySelector('#pattern .mark.now'), document.getElementById('play').textContent]")
-    check(let_go[0] < 50 and let_go[2] == "Stop", "play: once the listener scrolls, the page no longer pulls the view back to the sound that is playing", let_go)
+    # (a smooth scroll that was under way when the wheel turned may still move the page a little; pulled back, it would be past 1,000)
+    check(let_go[0] < 200 and let_go[2] == "Stop", "play: once the listener scrolls, the page no longer pulls the view back to the sound that is playing", let_go)
     knock.click("#play")
     stopped = [knock.inner_text("#play"), knock.locator("#pattern .mark.now").count()]
     check(stopped == ["Play", 0], "chords: a drawing with chords can be played and stopped", stopped)
