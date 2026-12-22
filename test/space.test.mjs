@@ -4,7 +4,7 @@
 // Run from the repository root.
 import { ALPHABET } from '../site/pattern.js';
 import { drawSound, levelsOf, noteColours, PHRASE_GAP, MAX_SLICES } from '../site/sound.js';
-import { EYE, FARTHEST, NEAR, Path, STEPS, STITCH, aim, distanceOf, eyeOf, pathOf, roomOf, strokesOf, wander } from '../site/brush.js';
+import { EYE, FARTHEST, NEAR, Path, ROAM, STEPS, STITCH, aim, distanceOf, eyeOf, pathOf, roomOf, standOf, strokesOf, wander } from '../site/brush.js';
 import { SOLIDS, TOGETHER, partsOf } from '../site/solid.js';
 import { Go, MOST, REST, blank, inLook, join, packPainting, takeBack, trimmed, unpackPainting } from '../site/painting.js';
 import { glbOf, sizeOf, stlOf, zipOf } from '../site/model.js';
@@ -186,6 +186,21 @@ SOLIDS.forEach((name, look) => {
   check(partsOf(stroke(0), levels).every((one, i) => one.key === partsOf(stroke(0), levels, { thread: false })[i].key), 'ribbon: it has no thread, so nothing is built again');
 }
 
+// ---- a stroke painted from elsewhere
+{
+  const away = [-40, 7, ROAM], slices = tune(20, { chords: 0.3, noises: 0.2, rests: 0 }), eyes = eyesOf(slices, GAZES['turning steadily']);
+  let off = 0, alike = 0;
+  for (const look of [0, 1, 2]) {
+    const looks = slices.map(() => look), here = parts({ slices, eyes, looks }), there = parts({ slices, eyes: eyes.map((e) => [...e, ...away]), looks });
+    here.forEach((one, i) => {
+      if (one.key === there[i].key) alike++;
+      for (const what of ['build', 'cast']) { const a = one[what](), b = there[i][what](); if (a.at.some((v, n) => Math.abs(v + away[n % 3] * STITCH - b.at[n]) > 1e-5) || !same([...a.ink], [...b.ink]) || !same([...a.faces], [...b.faces])) off++; }
+    });
+  }
+  check(off === 0 && alike === 0, 'painted from elsewhere: a stroke has the same shape, set down around the place where the painter stood', [off, alike]);
+  check(same(standOf([3, 4]), [0, 0, 0]) && same(standOf([3, 4, 5, -6, 7]), [5, -6, 7]) && same(standOf(undefined), [0, 0, 0]), 'painted from elsewhere: without a place it is the start');
+}
+
 // ---- painting
 {
   const eye = (k) => [(k * 3) % STEPS, 0], told = (p) => p.slices.map((s) => (s.kind === 'note' ? s.note : s.kind === 'noise' ? 'x' : '.')).join(' ');
@@ -203,6 +218,15 @@ SOLIDS.forEach((name, look) => {
   check(same(f.looks.filter((_, k) => f.slices[k].kind !== 'quiet'), [1, 1, 1, 1, 1, 1, 2, 2]), 'painting: a stroke keeps the pattern it was begun in', f.looks);
   const open = go([...many(3, note(60)), [noise(1)]], { stop: false }), then = go([...many(3, note(60)), [noise(1)], [note(62)]], { stop: false });
   check(told(open) === '60 60 60' && told(then) === '60 60 60 62 62', 'painting by ear: a noise waits for the next slice, which says whether it is the start of a note', [told(open), told(then)]);
+  // walking: the brush is up meanwhile, and what is painted next is painted from the new place
+  const walk = new Go({ byEar: true }), place = [0, 0, -40];
+  for (let k = 0; k < 14; k++) walk.add(note(k < 9 ? 60 : 64), k < 5 ? [k, 0] : k < 9 ? [k, 0, 0, 0, -k] : [k, 0, 0, 0, -40 - (k > 11)], { down: k < 5 || k > 8 });
+  walk.stop(); const w = walk.painted(), [near, far] = strokesOf(w);
+  check(strokesOf(w).length === 2 && same(near.stand, [0, 0, 0]) && same(near.eyes, times(5, (k) => [k, 0])) && same(far.stand, place) && same(far.eyes, times(5, (k) => [k + 9, 0, ...place])), 'painting: whoever walks lifts the brush, and the next stroke is painted from one place, the one it was begun at', strokesOf(w).map((s) => [s.stand, s.eyes]));
+  // a finger that comes down on the glass is heard. The page knows when it did.
+  const touch = (list, at, byEar = true) => { const g = new Go({ byEar }); list.forEach((s, k) => g.add(s, eye(k), { touched: at.includes(k) })); g.stop(); return told(g.painted()); }, long = [...times(4, () => note(60)), ...times(3, quiet), noise(1), ...times(5, quiet), note(62), note(62)];
+  check(touch(long, [7]) === `60 60 60 60 ${times(9, () => '.').join(' ')} 62 62` && touch(long, []).includes('x') && touch(long, [12]).includes('x') && touch(long, [7], false).includes('x'), 'painting by ear: a finger that comes down on the glass is left out, wherever it is; another noise is not', [touch(long, [7]), touch(long, [])]);
+  check(touch([note(60), note(60), noise(1, 0), ...times(4, () => note(60))], [2]) === '60 60 60 60 60 60 60' && touch([note(60), note(60), noise(1, 0), ...times(4, () => note(60))], []) === '60 60 x 60 60 60 60' && touch([note(60), ...times(4, () => noise(1)), note(60)], [1]) === '60 x x x x 60', 'painting by ear: a finger that comes down while a note is held does not break the note, and a longer noise is no finger');
   check(go([]).slices.length === 0 && go(many(20, quiet)).slices.length === 0 && go(many(6, note(60), false)).slices.length === 0, 'painting: nothing heard, or nothing pressed, is nothing painted');
   // one after another, and back
   const both = join(b, e), three = join(both, c);
@@ -218,18 +242,19 @@ SOLIDS.forEach((name, look) => {
 {
   const seenOf = (p) => { const levels = levelsOf(p.slices); return p.slices.map((s, k) => (s.kind === 'quiet' ? '.' : s.kind === 'noise' ? `x${s.sign}${levels[k]}` : `${s.note}${levels[k]}${s.bright}${(s.also || []).join('+')}`)).join(' '); };
   const eyesSeen = (p) => strokesOf(p).map((s) => s.eyes), looksSeen = (p) => strokesOf(p).map((s) => s.look);
-  let wrong = 0, most = 0;
+  let wrong = 0, most = 0, walked = 0;
   for (let n = 0; n < 150; n++) {
     const list = [];
     for (let k = 1 + pick(4); k > 0; k--) list.push(...tune(1 + pick(60), { chords: n % 3 ? 0 : 0.3, noises: 0.15, rests: 0.3 }), ...times(PHRASE_GAP + pick(7), quiet));
     while (list.length && list[list.length - 1].kind === 'quiet') list.pop();
     const slices = made(list), gaze = Object.values(GAZES)[n % 6], p = { slices, eyes: slices.map((_, k) => (n % 5 ? facing(...gaze(k / 8)) : [pick(STEPS), pick(361) - 180])), looks: slices.map(() => 0) };
-    for (const s of strokesOf(p)) { const look = pick(3); for (let k = s.from; k < s.to; k++) p.looks[k] = look; }
+    for (const s of strokesOf(p)) { const look = pick(3), place = n % 4 && pick(3) ? times(3, () => pick(2 * ROAM + 1) - ROAM) : [0, 0, 0]; for (let k = s.from; k < s.to; k++) { p.looks[k] = look; if (place.some((v) => v)) p.eyes[k] = [...p.eyes[k], ...place]; } }
+    walked += strokesOf(p).some((s) => s.stand.some((v) => v));
     const text = packPainting(p), back = unpackPainting(text);
     if (!back || !/^[\w-]+$/.test(text) || seenOf(back) !== seenOf(p) || !same(eyesSeen(back), eyesSeen(p)) || !same(looksSeen(back), looksSeen(p)) || packPainting(back) !== text) wrong++;
     most = Math.max(most, text.length / slices.length);
   }
-  check(wrong === 0, 'link: the notes, where each was laid and the pattern of each stroke come back as they were', wrong);
+  check(wrong === 0 && walked > 80 && walked < 120, 'link: the notes, where each was laid and from where, and the pattern of each stroke come back as they were', [wrong, walked]);
   const full = paint(tune(960, { chords: 0.3, noises: 0.1 }), GAZES['turning fast']), letters = packPainting(full).length;
   check(letters < 7000 && unpackPainting(packPainting(full)).slices.length === 960, 'link: two minutes fit into a link', letters);
   // the same shapes on the other side
@@ -242,13 +267,16 @@ SOLIDS.forEach((name, look) => {
   // without the black thread: the link says so, and one that has it is written as before
   const bare = packPainting(old, { thread: false }), opened2 = unpackPainting(bare);
   check(kept.thread === true && opened2 && opened2.thread === false && seenOf(opened2) === seenOf(old) && same(eyesSeen(opened2), eyesSeen(old)) && packPainting(opened2, { thread: opened2.thread }) === bare && bare.length <= OLD_LINK.length + 1, 'link: a painting without the thread opens without it', bare);
+  // painted from two places, without the thread or with it
+  const apart = { ...old, eyes: old.eyes.map((e, k) => (k < 10 ? e : [...e, 12, 0, -255])) }, both = [true, false].map((thread) => unpackPainting(packPainting(apart, { thread })));
+  check(both.every((p, i) => p && p.thread === !i && same(eyesSeen(p), eyesSeen(apart)) && same(strokesOf(p).map((s) => s.stand), [[0, 0, 0], [12, 0, -255]])) && packPainting(apart).length <= OLD_LINK.length + 7, 'link: a painting made from two places opens as one, with the thread or without', packPainting(apart));
   check(unpackPainting('L' + bare.slice(1)) === null && unpackPainting('M' + OLD_LINK.slice(1)) === null, 'link: one that asks for what is not known yet opens nothing');
   // what is not a painting
   let opened = 0, threw = 0;
   const good = packPainting(p);
   for (const text of ['', 'E', 'EA', '!!!', good.slice(0, good.length >> 1), good + '*', 'A'.repeat(13000), null, undefined, 7]) { try { if (unpackPainting(text)) opened++; } catch { threw++; } }
   check(opened === 0 && threw === 0, 'link: one that is cut short or is none opens nothing, and breaks nothing', [opened, threw]);
-  for (let n = 0; n < 3000; n++) { const text = (n % 3 ? 'E' : pick(2) ? 'IA' : 'IQ') + times(pick(60), () => ALPHABET[pick(62)] || 'a').join(''); try { const got = unpackPainting(text); if (got) { const list = parts(got); if (list.some((one) => one.build().at.some((v) => !Number.isFinite(v)))) threw++; } } catch { threw++; } }
+  for (let n = 0; n < 3000; n++) { const text = (n % 3 ? 'E' : ['IA', 'IQ', 'JA', 'JQ'][pick(4)]) + times(pick(60), () => ALPHABET[pick(62)] || 'a').join(''); try { const got = unpackPainting(text); if (got) { const list = parts(got); if (list.some((one) => one.build().at.some((v) => !Number.isFinite(v)))) threw++; } } catch { threw++; } }
   check(threw === 0, 'link: whatever letters it holds, it opens as a painting that can be drawn, or not at all', threw);
 }
 

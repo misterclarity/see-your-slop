@@ -600,6 +600,8 @@ const written = {};
   check(kinds(withoutTaps(made(N(57, 3), Q(1), X(1), Q(2)))) === 'nnn....' && kinds(withoutTaps(made(N(57, 3), X(1), Q(3)))) === 'nnn*...' && kinds(withoutTaps(made(Q(3), N(57, 3), X(0), X(2)))) === '...nnn..',
     'taps: a short noise that ends in the last three slices is left out; one that ended earlier is kept');
   check(kinds(withoutTaps(tapped, { end: false })) === '.nnnn..*.' && kinds(withoutTaps(tapped, { start: false })) === '=nnnn....', 'taps: the start alone, or the end alone');
+  check(kinds(withoutTaps(made(N(57, 3), Q(3), X(1), Q(5)), { at: [6] })) === 'nnn.........' && kinds(withoutTaps(made(N(57, 3), Q(3), X(1), Q(5)), { at: [5] })) === 'nnn...*.....' && kinds(withoutTaps(made(N(57, 3), X(1), N(57, 3), Q(4)), { at: [3] })) === 'nnnnnnn....' && kinds(withoutTaps(made(N(57, 3), Q(3), X(1, 3), Q(5)), { at: [7] })) === 'nnn...***.....', 'taps: a finger known to have come down is left out wherever it is, and is no gap in a note; a noise that goes on is none',
+    [kinds(withoutTaps(made(N(57, 3), Q(3), X(1), Q(5)), { at: [6] })), kinds(withoutTaps(made(N(57, 3), X(1), N(57, 3), Q(4)), { at: [3] }))]);
   check(kinds(withoutTaps(made(N(57, 2), Q(3), N(60, 2)))) === 'nn...nn' && kinds(withoutTaps([])) === '' && kinds(withoutTaps(made(X(1)))) === '.', 'taps: notes at the start and at the end are kept');
   check(drawSound(withoutTaps(tapped), { width: 80 }).stats.noises === 0 && drawSound(tapped, { width: 80 }).stats.noises === 2, 'taps: without them, no black medallion is drawn');
 }

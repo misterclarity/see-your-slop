@@ -864,16 +864,22 @@ export function sayAt(slices, at, levels) {
  * A recording from the microphone without the taps that started and stopped it. A sound with no note, at most a
  * quarter of a second long, becomes silence if it begins in the first quarter second (`start`) or ends in the last
  * (`end`). The last slice of a recording is seldom a whole one, so the end is taken as the last three slices.
+ *
+ * `at` lists the slices in which a finger is known to have come down on the glass. Such a sound in one of them is the
+ * finger, wherever it is. Beside a note it is taken as more of that note, which went on under it.
  */
-export function withoutTaps(slices, { start = true, end = true } = {}) {
+export function withoutTaps(slices, { start = true, end = true, at = [] } = {}) {
   const out = slices.slice(), tap = 2;
-  const drop = (i) => {
+  const drop = (i, known = false) => {
     if (i < 0 || i >= out.length || out[i].kind !== "noise") return;
     let from = i, to = i + 1;
     while (from > 0 && out[from - 1].kind === "noise") from--;
     while (to < out.length && out[to].kind === "noise") to++;
-    if (to - from <= tap) for (let k = from; k < to; k++) out[k] = { kind: "quiet", index: out[k].index };
+    if (to - from > tap) return;
+    const note = known && [out[from - 1], out[to]].find((s) => s && s.kind === "note");
+    for (let k = from; k < to; k++) out[k] = { ...(note || { kind: "quiet" }), index: out[k].index };
   };
+  for (const i of at) drop(i, true);
   if (start) for (let i = 0; i < tap; i++) drop(i);
   if (end) for (let i = out.length - tap - 1; i < out.length; i++) drop(i);
   return out;

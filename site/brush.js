@@ -14,6 +14,9 @@
 //
 // Everything here depends only on the slices and on where the eye was at each of them, a slice at a time and never
 // on what comes later. So a stroke does not move once it is laid, and a link that holds the two draws it again.
+//
+// The painter can walk through the space, but not while the brush is down: a stroke is painted from one place. So its
+// path is worked out as if that place were the start, and the whole stroke is then set down where the painter stood.
 
 import { eventsOf, phrasesOf } from "./sound.js";
 
@@ -22,6 +25,7 @@ export const FAR = 5;                         // middle C is laid this far from 
 export const NEAR = 2.6, FARTHEST = 6.6;      // nothing is laid nearer or further than this
 export const EYE = [0, 1.6, 0];               // where the painter's eye is, in metres; the floor is at 0
 export const STEPS = 720;                     // the eye's direction is kept in half degrees
+export const ROAM = 255;                      // how far the painter can go from the start each way, in stitches: nearly 13 metres
 
 const ROUND = 17;                             // a rosette: how many stitches from its middle to the line the patterns lie on
 const PETALS = 5;                             // ruffles in one round of a rosette
@@ -57,6 +61,9 @@ export function eyeOf(d) {
   const yaw = Math.round(Math.atan2(x, -z) * 360 / Math.PI), pitch = Math.round(Math.asin(clamp(y, -1, 1)) * 360 / Math.PI);
   return [((yaw % STEPS) + STEPS) % STEPS, pitch];
 }
+
+/** Where the painter stood, from what is kept with a slice, [yaw, pitch] or [yaw, pitch, x, y, z]: so many stitches to the right of the start, above it, and behind it. */
+export const standOf = (eye) => (eye && eye.length > 2 ? eye.slice(2) : [0, 0, 0]);
 
 /** How far away a note is laid, in metres: a stitch nearer for each semitone up. */
 export const distanceOf = (note) => clamp(FAR - (note - 60) * STITCH * 1.5, NEAR, FARTHEST);
@@ -212,9 +219,9 @@ export function roomOf(slices) {
   return need;
 }
 
-/** The strokes of a painting: its phrases, each with its own slices, the eye at each of them, and the look it was painted in. */
+/** The strokes of a painting: its phrases, each with its own slices, the eye at each of them, the look it was painted in, and where the painter stood. */
 export function strokesOf({ slices, eyes, looks }) {
-  return phrasesOf(slices).map(({ from, to }, nth) => ({ from, to, nth, look: looks[from] || 0, slices: slices.slice(from, to), eyes: eyes.slice(from, to) }));
+  return phrasesOf(slices).map(({ from, to }, nth) => ({ from, to, nth, look: looks[from] || 0, stand: standOf(eyes[from]), slices: slices.slice(from, to), eyes: eyes.slice(from, to) }));
 }
 
 /**

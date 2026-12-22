@@ -263,11 +263,11 @@ Made-up tones were used to set this: every chord of two and three notes tried fr
 
 ### Sound in 3D
 
-The same sound, painted into the air around the listener. It is read by the same `SoundReader` into the same slices; what is new is that every slice also has a direction, the one the eye had while it was heard. A painting is those two lists and a pattern for each stroke. All else is worked out from them, so a painting is small enough for a link, and opened from one it has the same shape to the last block.
+The same sound, painted into the air around the listener. It is read by the same `SoundReader` into the same slices; what is new is that every slice also has a direction, the one the eye had while it was heard. A painting is those two lists and, for each stroke, a pattern and the place it was painted from. All else is worked out from them, so a painting is small enough for a link, and opened from one it has the same shape to the last block.
 
 | In the painting | What it says |
 | --- | --- |
-| where a sound lies | where the eye was during that eighth of a second |
+| where a sound lies | where the eye looked during that eighth of a second, from the place where the painter stood |
 | how far away | the note: middle C lies five metres from the eye, each semitone up a stitch and a half nearer |
 | how far its blocks stand out | how loud it is |
 | the shape of the path | how fast the eye moved: stretched, ruffled or wound up |
@@ -296,24 +296,29 @@ The ribbon needed care in bends. Each row of it goes the way the path goes, take
 **The stage** (`stage.js`) is an A-Frame scene with four components of its own: the eye, the painting, the needle and a room of chart paper. A-Frame 1.8.0 is loaded from jsDelivr the first time a sound is drawn in 3D, and the browser checks that the file is the one that was tested. It is not loaded for code.
 
 - **The eye.** On a phone or tablet the view follows the sensors of the device, whichever way it is held. An iPad or iPhone asks the person first, and only in a tap, so it is asked on Paint in 3D. For the picture to stand upright the page has to know how it is shown turned on the device, and browsers say that in ways that do not agree: Safari counts the angle of an iPad's screen from landscape, while the iPad's sensors count from portrait. So two values are compared, and where they differ or one is missing, gravity says which side is up. Without sensors, or if they are refused, a finger turns the view. With a mouse, dragging turns it, and a click hands the mouse over so that it steers without being held. The arrow keys work too. In a headset the view is that of the head.
-- **From outside** the camera goes round the painting, near enough to fill the view from every side.
+- **Moving.** Two fingers take the painter through the space, along the middle of the view: brought twice as far apart, they go two metres forward, so that one wide pinch reaches a pattern five metres away, and brought together again they go back. How far they go does not depend on what lies ahead, so one can come close to a pattern and also pass through it. A hand is never quite still, so the fingers have to move ten pixels before they count, and while there are two they do not turn the view. Of more than two the last two count, because a thumb that holds the tablet may lie on the glass. The mouse wheel, a pinch on a trackpad and the plus and minus keys do the same. The painter can go nearly 13 metres from the start each way; the room is large enough for what is painted from there.
+- **From outside** the camera goes round the painting, near enough to fill the view from every side. The same fingers and wheel bring it nearer.
 - **The needle** is the ring in the middle of the view. It grows with the sound and has the colour of the note, and a thread runs from it to the last stitch.
 - **In the page** the stage stands still while it is out of sight.
 
 **Painting** (`studio.js`, `painting.js`). The brush goes by one of two things. By the sound: whatever is heard is laid, and a pause of three quarters of a second ends a stroke, as it ends a phrase in the flat drawing. Or by a press, of a finger, the mouse button, the space bar or a headset's trigger: what sounds while it is held for at least half of a slice is laid, and letting go ends the stroke. Silence before the first sound is not kept, and a rest between strokes is cut to a second and a half. The taps on Start and Stop and the consonants of a sung line are treated as in the flat drawing. A noise that has just been heard waits for the next slice, which says whether it was the start of a note.
 
+A stroke is painted from one place. Its path is worked out around the painter, and one who walked while it is laid would pull it apart. So the brush is up while the painter moves, by whatever they paint, and the next stroke is laid around the new place. To the stroke it makes no difference where that is: it is laid as if from the start and then set down there. Played from inside, the view goes to where each stroke was painted from.
+
+Two fingers on the glass are also heard by the microphone. The page knows when a finger comes down, on the view or on a button. A sound with no note in that moment, at most a quarter of a second long, is taken for the finger and left out, wherever in the painting it is; beside a note it becomes more of that note. The first finger of a pinch is no press of the brush either, if the second follows within four tenths of a second.
+
 The time of a slice has to be right for it to land where the eye was. Pieces of sound reach the page late by differing amounts, but never early, so of all the pieces the one that came soonest after it was heard sets the clock.
 
 A sound file can be painted with as it plays. A sound nobody has painted, from a file or a flat drawing, is laid in a wave around the place where the listener would stand.
 
-**A painting as a link** (`packPainting`). As for a flat drawing, with the pattern of each stroke, the direction it starts in, and for each slice how far the eye moved since the last. Directions are kept to half a degree. A minute comes to about 2,300 letters, and more with chords.
+**A painting as a link** (`packPainting`). As for a flat drawing, with the pattern of each stroke, the direction it starts in, and for each slice how far the eye moved since the last. Directions are kept to half a degree. If the painter walked, the place of each stroke is in it too, to a stitch; a painting made from the start has the same letters as before that was possible. A minute comes to about 2,300 letters, and more with chords.
 
 **3D files** (`model.js`), written in the page:
 
 - **GLB**, glTF 2.0 in one file: the painting in its six inks, as large as it was around the listener.
 - **STL**, for a printer: one millimetre for each stitch, without colours. The blocks reach into each other, the ribbon is a slab one stitch thick, and what floats in an ornament is held by rods, so that a stroke is closed all round and in one piece. Strokes that do not touch are separate pieces.
 
-**What was tried.** The turning of a tablet was tried with made-up angles, worked out from the web's definition of them apart from the page's own code: held upright and on either side, the view goes where it points to within a degree and a half. A tune played into a made-up microphone while the tablet turned was laid, on average, within three hundredths of a degree a slice of the speed it turned at. The headset was an emulator, and GLB files were read without a complaint by the Khronos validator. On a real iPad Pro the first version drew the world turned by a quarter, because of the screen's angle described above; what Safari says on an iPad, held each of four ways, is now part of the walk-through. Not tried: a real iPhone, Android device or headset, and a real print.
+**What was tried.** The turning of a tablet was tried with made-up angles, worked out from the web's definition of them apart from the page's own code: held upright and on either side, the view goes where it points to within a degree and a half. A tune played into a made-up microphone while the tablet turned was laid, on average, within three hundredths of a degree a slice of the speed it turned at. The headset was an emulator, and GLB files were read without a complaint by the Khronos validator. On a real iPad Pro the first version drew the world turned by a quarter, because of the screen's angle described above; what Safari says on an iPad, held each of four ways, is now part of the walk-through, and on the iPad the view goes the right way. Pinches were tried with made-up fingers on the made-up tablet: they go as far as they should, and what is painted before and after lies around its own place. Not tried: a pinch on a real device, a real iPhone, Android device or headset, and a real print.
 
 ### Saving a picture
 

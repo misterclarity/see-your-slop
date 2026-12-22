@@ -291,6 +291,8 @@ function ornament(shape, path, p, key) {
  */
 export function partsOf(stroke, levels, { beats = new Set(), closed = true, thread = true, path = pathOf(stroke.slices, stroke.eyes, stroke.nth, { closed }) } = {}) {
   const pieces = piecesOf(stroke, path, levels, beats), key = keyOf(stroke), many = stroke.slices.length, look = SOLIDS[stroke.look] || SOLIDS[0], woven = look === "ribbon", parts = [];
+  // The path is laid as if the painter had stood at the start. The finished shape is set down where they did.
+  const stand = (stroke.stand || []).map((v) => v * STITCH), moved = stand.some((v) => v !== 0), there = (shape) => { if (moved) for (let i = 0; i < shape.at.length; i++) shape.at[i] += stand[i % 3]; return shape; };
   // all that can be seen of one slice, as a number
   const seen = stroke.slices.map((s, k) => {
     const kind = s.kind === "note" ? 2 : s.kind === "noise" ? 1 : 0, off = kind === 2 ? 12 * Math.log2(s.hz / 440) + 69 - s.note : 0;
@@ -302,7 +304,7 @@ export function partsOf(stroke, levels, { beats = new Set(), closed = true, thre
     let sum = path.sums[Math.min(many, end + reach) - 1];
     for (let j = Math.max(0, k - reach); j < Math.min(many, end + reach); j++) sum = Math.imul(sum ^ seen[j], 16777619);
     parts.push({
-      nth: stroke.nth, from: stroke.from + k, to: stroke.from + end, key: `${look}${woven || thread ? "" : " unthreaded"} ${from} ${to} ${many - end < reach ? `${path.n} ${closed}` : ""} ${key} ${sum >>> 0}`,
+      nth: stroke.nth, from: stroke.from + k, to: stroke.from + end, key: `${look}${woven || thread ? "" : " unthreaded"}${moved ? ` from ${stroke.stand}` : ""} ${from} ${to} ${many - end < reach ? `${path.n} ${closed}` : ""} ${key} ${sum >>> 0}`,
       build() {
         const shape = new Shape(woven ? (to - from) * 27 * 5 : 2048, woven ? (to - from) * 27 * 4 : 3072), marks = [], cloth = woven ? ribbon(pieces, path.n, key, { from, to, end: closed }) : null, points = woven ? sheet(path, from, to) : null;
         for (let one = k; one < end; one++) {              // a slice at a time, noting how many triangles there are after each
@@ -318,18 +320,18 @@ export function partsOf(stroke, levels, { beats = new Set(), closed = true, thre
           }
           marks.push(shape.triangles);
         }
-        return { ...shape.done(), marks };
+        return { ...there(shape.done()), marks };
       },
       /** The same part for a 3D printer: closed solids that reach into each other, so that the stroke is one piece. The thread is in it whether it is shown or not: it holds the pieces together. */
       cast: () => forPrint(() => {
         const shape = new Shape();
-        if (woven) { const a = Math.max(0, from - 1), b = Math.min(path.n, to + 1); cast(shape, sheet(path, from, to), ribbon(pieces, path.n, key, { from: a, to: b, end: closed }), from, to, b); return shape.done(); }
+        if (woven) { const a = Math.max(0, from - 1), b = Math.min(path.n, to + 1); cast(shape, sheet(path, from, to), ribbon(pieces, path.n, key, { from: a, to: b, end: closed }), from, to, b); return there(shape.done()); }
         for (const [p, i] of mine) {
           (look === "stitches" ? stitch : ornament)(shape, path, p, key);
           const before = pieces[i - 1];
           string(shape, path, before ? before.x + before.w : p.x, p.x + p.w, p.inks ? p.inks[0] : BLACK, 0.45);      // the string runs on through every piece
         }
-        return shape.done();
+        return there(shape.done());
       }),
     });
   }

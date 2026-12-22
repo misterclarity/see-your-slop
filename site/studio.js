@@ -1,12 +1,13 @@
 // The studio: painting in 3D, from the first tap to the finished painting.
 //
 // It listens, asks the stage where the eye was at each eighth of a second, and lays the sound there (painting.js,
-// brush.js, solid.js); the stage shows it (stage.js). The page around it is index.html: it has the buttons, reads
-// sound files, and says what to do with the painting: draw it flat, count what is in it, share it, save it.
+// brush.js, solid.js); the stage shows it (stage.js). While the painter walks the brush is up, so that each stroke is
+// painted from one place. The page around it is index.html: it has the buttons, reads sound files, and says what to do
+// with the painting: draw it flat, count what is in it, share it, save it.
 
 import { PHRASE_GAP, SLICE, SoundReader, beatOf, levelsOf, noteColours, synth } from "./sound.js";
 import { openEar, playSound } from "./audio.js";
-import { EYE, Path, strokesOf, wander } from "./brush.js";
+import { EYE, Path, standOf, strokesOf, wander } from "./brush.js";
 import { SOLIDS, partsOf } from "./solid.js";
 import { Go, MOST, blank, inLook, join, packPainting, takeBack, trimmed, unpackPainting } from "./painting.js";
 import { allows, askSensors, createStage } from "./stage.js";
@@ -120,10 +121,10 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
   // What to do next, in words.
   function hint() {
     if (!stage || !full) return;
-    if (!stage.inside) { say("Drag to go round the painting."); return; }
-    if (doing && doing.kind === "play") { say(""); return; }
     const touch = matchMedia("(pointer: coarse)").matches, steers = document.pointerLockElement === hand;
-    const looking = stage.byTurning ? "Turn to look around." : steers ? "The mouse steers. Escape lets it go." : touch ? "Drag to look around." : "Drag to look around, or click once and the mouse steers.";
+    if (!stage.inside) { say(`Drag to go round the painting, ${touch ? "pinch" : "scroll"} to go nearer or further.`); return; }
+    if (doing && doing.kind === "play") { say(""); return; }
+    const looking = `${stage.byTurning ? "Turn to look around." : steers ? "The mouse steers. Escape lets it go." : touch ? "Drag to look around." : "Drag to look around, or click once and the mouse steers."} ${touch ? "Pinch" : "Scroll"} to go forward or back.`;
     if (!doing) { say(!empty() && !laid ? looking : window.claude && !source ? `${looking} To paint, press Done and choose a sound file.` : `${looking} Then start painting.`); return; }
     say(`${byPress() ? (touch ? "Hold a finger down to paint." : "Hold the mouse button or the space bar to paint.") : doing.kind === "ear" ? "Listening. Each sound is laid where you look." : "The sound is laid where you look."} ${looking}`, { passing: true });
   }
@@ -199,7 +200,7 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
   }
   function put(mine, slice) {
     const from = mine.start + mine.count++ * SLICE * 1000, to = from + SLICE * 1000;
-    mine.go.add(slice, stage.eyeAt(from, to), { down: !byPress() || stage.downAt(from, to) >= 0.5, look: look() });
+    mine.go.add(slice, stage.eyeAt(from, to), { down: (!byPress() || stage.downAt(from, to) >= 0.5) && !stage.walkedIn(from, to), look: look(), touched: stage.touchedIn(from, to) });
   }
   // How loud it is at this moment, for the needle: against the loudest of the last while.
   function loudness(mine, db) { mine.peak = Math.max(db, mine.peak - 0.15); stage.needle.loud = db > -58 ? Math.max(0, Math.min(1, 1 + (db - mine.peak) / 26)) : 0; }
@@ -226,7 +227,7 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
     if (empty()) laid = false;
     settled("painted"); hint(); idle();
   }
-  function clear() { stop(); base = blank(); laid = false; source = null; settled("painted"); hint(); idle(); }
+  function clear() { stop(); base = blank(); laid = false; source = null; if (stage) stage.standAt(null); settled("painted"); hint(); idle(); }
 
   // ------------------------------------------------------------- playing it again
   /** Play the painting, and let it grow as it was painted. Call it in a tap. */
@@ -247,7 +248,13 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
     if (mine.kind === "play") {
       const at = Math.max(0, Math.floor(mine.sound.clock() / SLICE));
       if (at !== mine.at) { mine.at = at; stage.painting.reveal(at); }
-      if (stage.inside && base.slices[at] && base.slices[at].kind !== "quiet") stage.follow(base.eyes[at]);      // the view goes along with the brush
+      // The view goes along with the brush. In the rest before a stroke it goes to where that was painted from.
+      let next = at;
+      while (base.slices[next] && base.slices[next].kind === "quiet") next++;
+      if (!stage.inside || !base.slices[next]) return;
+      const stand = standOf(base.eyes[next]).join();
+      if (stand !== mine.stand) { mine.stand = stand; stage.standAt(base.eyes[next]); }
+      if (next === at) stage.follow(base.eyes[at]);
       return;
     }
     if (mine.kind === "file" && mine.sound) {
