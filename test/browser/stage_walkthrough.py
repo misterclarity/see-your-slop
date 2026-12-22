@@ -86,14 +86,28 @@ class Tablet:
     def turn(self, heading, pitch=0, roll=0):
         self.cdp.send("DeviceOrientation.setDeviceOrientationOverride", angles(heading, pitch, self.screen, roll))
 
+    def fingers(self, kind, *points):
+        """Fingers come down, move or are lifted: [(which, x, y), ...]. touchEnd lifts the ones it names, or all."""
+        self.cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": x, "y": y, "id": n} for n, x, y in points]})
+
+    def pinch(self, start, end, at=(190, 260), rest=()):
+        """Two fingers come down one after the other, `start` pixels apart, move until they are `end` apart, and are lifted. `rest`: fingers that lie on the glass meanwhile."""
+        pair = lambda d: (*rest, (1, at[0] - d / 2, at[1]), (2, at[0] + d / 2, at[1]))
+        self.fingers("touchStart", *pair(start)[:-1]); time.sleep(0.04); self.fingers("touchStart", *pair(start))
+        for n in range(1, 13):
+            self.fingers("touchMove", *pair(start + (end - start) * n / 12)); time.sleep(0.016)
+        first, second = pair(end)[-2:]; self.fingers("touchEnd", second); time.sleep(0.02)
+        slipped = (1, first[1] - 12, first[2] + 9); self.fingers("touchMove", *rest, slipped); self.fingers("touchEnd", slipped)      # the last finger slips a little as it is lifted
+
 
 EYE = "document.querySelector('[slop-eye]').components['slop-eye']"
 PAINTING = "document.querySelector('[slop-painting]').components['slop-painting']"
 VIEW = f"""() => {{ const e = {EYE}, T = AFRAME.THREE, v = new T.Vector3(); e.el.sceneEl.camera.getWorldDirection(v); const q = e.el.object3D.quaternion, right = new T.Vector3(1, 0, 0).applyQuaternion(q), up = new T.Vector3(0, 1, 0).applyQuaternion(q);
   return [Math.atan2(v.x, -v.z) * 180 / Math.PI, Math.asin(v.y) * 180 / Math.PI, Math.atan2(right.y, up.y) * 180 / Math.PI]; }}"""      # to the right, up, and how far the picture is tilted""
+PLACE = f"() => {{ const e = {EYE}, v = new AFRAME.THREE.Vector3(); e.el.sceneEl.camera.getWorldPosition(v); return [v.x, v.y - 1.6, v.z]; }}"      # where the view is seen from: so far to the right of the start, above it and behind it
 SHAPES = f"() => {{ const p = {PAINTING}; p.finish(); return [...p.parts.entries()].map(([id, m]) => id + ' ' + m.userData.key).sort().join('|'); }}"
 READ = """async (text) => { const { unpackPainting } = await import('./painting.js'), { strokesOf } = await import('./brush.js'); const p = unpackPainting(text); if (!p) return null;
-  return { notes: p.slices.map((s) => (s.kind === 'note' ? s.note : s.kind === 'noise' ? 'x' : '.')), yaw: p.eyes.map((e) => e[0] / 2), pitch: p.eyes.map((e) => e[1] / 2), strokes: strokesOf(p).map((s) => [s.from, s.to]), looks: strokesOf(p).map((s) => s.look) }; }"""
+  return { notes: p.slices.map((s) => (s.kind === 'note' ? s.note : s.kind === 'noise' ? 'x' : '.')), yaw: p.eyes.map((e) => e[0] / 2), pitch: p.eyes.map((e) => e[1] / 2), strokes: strokesOf(p).map((s) => [s.from, s.to]), looks: strokesOf(p).map((s) => s.look), stands: strokesOf(p).map((s) => s.stand.map((v) => v / 20)) }; }"""
 MAKER = "window.navigator.share = undefined;"                   # so that Share link copies the link, on every kind of browser
 stats = lambda page: page.evaluate("[...document.querySelectorAll('#stats li')].map((li) => li.textContent)")
 words = lambda page: page.evaluate("document.getElementById('stage-say').hidden ? '' : document.getElementById('stage-say').textContent")
@@ -148,6 +162,7 @@ with sync_playwright() as pw:
     check(phone.evaluate("document.documentElement.scrollWidth") == 320, "the page fits the narrowest phone", phone.evaluate("document.documentElement.scrollWidth"))
     # on its side, More has room for everything
     phone.set_viewport_size({"width": 780, "height": 360}); phone.click("#stage-open"); phone.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000); phone.click("#st-more")
+    phone.click("label[for='solid-stitches']"); check(phone.is_visible("#st-thread-tick"), "the black thread: stitches have one, so the switch for it is there")
     cut = phone.evaluate("() => { const over = (e) => { const r = e.getBoundingClientRect(); return !r.width || r.left < 0 || r.right > innerWidth || r.top < 56 || r.bottom > innerHeight; }, set = document.getElementById('st-set'); return [[...document.querySelectorAll('#st-main > button:not([hidden]), #st-set > .row')].filter(over).map((e) => e.id || e.textContent.trim().slice(0, 20)), set.scrollHeight - set.clientHeight]; }")
     check(cut == [[], 0], "a phone on its side: More shows all of the controls", cut)
 
@@ -159,11 +174,61 @@ with sync_playwright() as pw:
         page.goto(URL + "#sound"); ready(page)
         page.click("#stage-open")
         page.wait_for_function(f"() => {EYE}.byTurning && !{EYE}.move", timeout=15000); page.wait_for_timeout(300)
-        check(words(page) == "Turn to look around. Then start painting.", f"tablet {name}: it says that turning looks around", words(page))
+        check(words(page) == "Turn to look around. Pinch to go forward or back. Then start painting.", f"tablet {name}: it says how to look around and to move", words(page))
         for turned, pitch, roll in [(0, 0, 0), (75, 0, 0), (-40, 35, 0), (160, -30, 0), (20, 10, 15)]:
             tablet.turn(200 + turned, pitch, roll); page.wait_for_timeout(700)
             yaw, up, tilt = page.evaluate(VIEW)
             check(abs((yaw - turned + 540) % 360 - 180) < 1.5 and abs(up - pitch) < 1.5 and abs(tilt - roll) < 1.5, f"tablet {name}: turned {turned} to the right, {pitch} up and tilted {roll}, the view goes along", [yaw, up, tilt])
+        if screen == 0:
+            # two fingers: forward and back, the way the view points
+            tablet.turn(230, 20); page.wait_for_timeout(700); view = page.evaluate(VIEW)
+            away = lambda: (page.wait_for_timeout(600), page.evaluate(PLACE))[1]
+            ahead = lambda v: v[0] * math.sin(math.radians(30)) * math.cos(math.radians(20)) + v[1] * math.sin(math.radians(20)) - v[2] * math.cos(math.radians(30)) * math.cos(math.radians(20))
+            tablet.pinch(100, 220); there = away(); after = page.evaluate(VIEW)
+            check(abs(ahead(there) - 1.95) < 0.12 and math.hypot(*there) - ahead(there) < 0.03, "two fingers: twice as far apart, they take the painter two metres forward, the way the view points", there)
+            check(max(abs(a - b) for a, b in zip(view, after)) < 0.6, "two fingers: they do not turn the view, nor does the one that is lifted last", [view, after])
+            tablet.pinch(220, 100); back = away()
+            check(math.hypot(*back) < 0.35, "two fingers: brought together again, they take the painter back", back)
+            tablet.fingers("touchStart", (1, 100, 260)); tablet.fingers("touchStart", (1, 100, 260), (2, 200, 260)); [(tablet.fingers("touchMove", (1, 100 + 8 * n, 260 - 5 * n), (2, 200 + 8 * n, 260 - 5 * n)), time.sleep(0.016)) for n in range(12)]; tablet.fingers("touchEnd"); same = away()
+            check(max(abs(a - b) for a, b in zip(back, same)) < 0.02, "two fingers: moved side by side they change nothing", [back, same])
+            tablet.fingers("touchStart", (7, 6, 400)); tablet.pinch(100, 220, rest=((7, 6, 400),)); tablet.fingers("touchEnd", (7, 6, 400)); held = away()
+            check(abs(ahead(held) - ahead(same) - 1.95) < 0.12, "two fingers: a thumb that lies on the glass does not disturb them", [same, held])
+            for _ in range(3):
+                tablet.pinch(360, 45)
+            edge = away()
+            check(abs(max(abs(v) for v in edge) - 12.75) < 0.01, "two fingers: the painter stays in the room", edge)
+            # paint, walk, and go on painting: the sound goes on, the brush is up on the way
+            page.click("#stage-close"); page.wait_for_timeout(300); tablet.turn(200); page.click("#stage-open"); page.wait_for_function(f"() => {EYE}.byTurning && {EYE}.inside && !{EYE}.move", timeout=15000)
+            check(math.hypot(*page.evaluate(PLACE)) < 0.01, "stepping in again begins at the start", page.evaluate(PLACE))
+            page.click("#st-go"); page.wait_for_function("() => document.getElementById('stage-say').textContent.startsWith('Listening')", timeout=15000); began = time.time()
+            while time.time() - began < 3.1:
+                tablet.turn(200 + 9 * (time.time() - began)); time.sleep(0.02)
+            tablet.pinch(80, 320); walked = time.time() - began
+            while time.time() - began < 7.6:
+                tablet.turn(200 + 9 * (time.time() - began)); time.sleep(0.02)
+            needle = page.evaluate(f"() => {{ const v = document.querySelector('[slop-needle]').components['slop-needle'].group.position.clone().project({EYE}.el.sceneEl.camera); return [v.x, v.y]; }}")
+            check(max(abs(v) for v in needle) < 0.02, "the needle stays in the middle of the view wherever the painter is", needle)
+            page.click("#st-go"); page.wait_for_timeout(500); place = page.evaluate(PLACE)
+            link, got = painted(page)
+            check(got and len(got["strokes"]) == 2 and got["stands"][0] == [0, 0, 0] and max(abs(a - b) for a, b in zip(got["stands"][1], place)) < 0.03 and math.hypot(*place) > 3, "whoever walks while painting: the stroke ends, and the next one is painted from the new place", got and [got["strokes"], got["stands"], place])
+            check(got and runs(got["notes"])[:3] == list(TUNE[:3]) and runs(got["notes"])[-3:] == list(TUNE[-3:]), "whoever walks while painting: what is heard before and after is painted", got and got["notes"])
+            FROM = f"(stands) => {{ const p = {PAINTING}; p.finish(); return stands.map((s, n) => [...p.parts.entries()].filter(([id]) => id.startsWith(n + ' ')).map(([, m]) => {{ const c = m.geometry.boundingSphere.center; return Math.hypot(c.x - s[0], c.y - 1.6 - s[1], c.z - s[2]); }})); }}"
+            far = page.evaluate(FROM, got["stands"]) if got else []
+            check(far and all(3.8 < d < 6 for one in far for d in one), "whoever walks while painting: each stroke lies around the place it was painted from", far)
+            here = page.evaluate(SHAPES); shared, friend = new(400, 360); friend.goto(link); ready(friend); friend.wait_for_timeout(300)
+            check(friend.evaluate(SHAPES) == here and here.count(" from ") >= 1, "a painting made from two places: its link opens the same painting", here)
+            shared.close()
+            # played again, the view goes where each stroke was painted from
+            page.click("#st-more") if not page.is_visible("#st-play") else None
+            page.click("#st-play"); page.wait_for_timeout(1500); first = page.evaluate(PLACE)
+            page.wait_for_function(f"(at) => {PAINTING}.upTo > at", arg=got["strokes"][1][0] + 1, timeout=15000); page.wait_for_timeout(300); then = page.evaluate(PLACE)
+            check(math.hypot(*first) < 0.05 and max(abs(a - b) for a, b in zip(then, got["stands"][1])) < 0.05, "Play: the view stands where each stroke was painted from", [first, then])
+            page.wait_for_function("() => document.getElementById('st-play').textContent === 'Play'", timeout=15000)
+            # the first finger of a pinch does not press the brush
+            page.click("#st-more") if not page.is_visible("label[for='brush-press']") else None
+            page.click("label[for='brush-press']"); page.click("#st-more"); page.click("#st-go"); page.wait_for_function("() => document.getElementById('stage-say').textContent.startsWith('Hold a finger down to paint.')", timeout=15000)
+            page.wait_for_timeout(1700); tablet.pinch(80, 200); tablet.pinch(200, 80); page.wait_for_timeout(500); page.click("#st-go"); page.wait_for_timeout(300); _, still = painted(page)
+            check(still and still["strokes"] == got["strokes"], "Press to paint: a pinch does not paint", still and still["strokes"])
         if screen == 270:
             # painting by ear while it turns steadily, 22 degrees a second
             tablet.turn(200); page.wait_for_timeout(500)
@@ -235,6 +300,21 @@ with sync_playwright() as pw:
     check(abs(tilt - 70) < 2, "a tablet tilted far, while the page is not turned: the view tilts and does not jump", tilt)
     page.close(); context.close()
 
+    # ---- the microphone hears a finger that comes down on the glass. The microphone is made here, so that the two come together.
+    THUMPS = MAKER + """navigator.mediaDevices.getUserMedia = async () => { const c = new AudioContext(), out = c.createMediaStreamDestination(), play = (secs, f) => { const n = Math.round(secs * c.sampleRate), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0), s = c.createBufferSource(); for (let i = 0; i < n; i++) d[i] = f(i / c.sampleRate, i / n); s.buffer = b; s.connect(out); s.start(); };
+      window.thump = () => play(0.07, (t) => (Math.random() * 2 - 1) * 0.6 * Math.exp(-t / 0.03)); window.sing = () => play(0.6, (t, u) => 0.4 * Math.min(1, u * 20, (1 - u) * 20) * (Math.sin(2 * Math.PI * 220 * t) + 0.4 * Math.sin(4 * Math.PI * 220 * t))); await c.resume(); return out.stream; };"""
+    context, page = new(380, 520, touch=True, script=THUMPS); tablet = Tablet(context, page, 380, 520, 0); tablet.turn(0)
+    page.goto(URL + "#sound"); ready(page); page.click("#stage-open"); page.wait_for_function(f"() => {EYE}.byTurning && !{EYE}.move", timeout=15000)
+    page.click("#st-go"); page.wait_for_function("() => document.getElementById('stage-say').textContent.startsWith('Listening') && window.thump", timeout=15000); page.wait_for_timeout(700)
+    page.evaluate("thump()"); page.wait_for_timeout(1500)
+    page.evaluate("thump()"); tablet.fingers("touchStart", (1, 200, 300)); page.wait_for_timeout(150); tablet.fingers("touchEnd"); page.wait_for_timeout(1500)
+    page.evaluate("sing()"); page.wait_for_timeout(1500)
+    page.evaluate("thump()"); tablet.pinch(100, 180); page.wait_for_timeout(1500)
+    page.evaluate("sing()"); page.wait_for_timeout(1500)
+    page.click("#st-go"); page.wait_for_timeout(400); _, got = painted(page)
+    check(got and [set(got["notes"][a:b]) for a, b in got["strokes"]] == [{"x"}, {57}, {57}] and got["strokes"][0][1] <= 2 and got["stands"][1] == [0, 0, 0] and got["stands"][2][2] < -1, "a finger that comes down on the glass is not painted, whether it moves the painter or not; another tap is", got and [got["notes"], got["strokes"], got["stands"]])
+    page.close(); context.close()
+
     # ---- a computer: the mouse, a sound file, the brush that is pressed
     context, desk = new(640, 480)
     desk.goto(URL + "#sound"); ready(desk)
@@ -242,8 +322,24 @@ with sync_playwright() as pw:
     desk.wait_for_function("() => document.getElementById('sound-status').textContent.startsWith('Read ')", timeout=20000)
     check(desk.inner_text("#sound-status").endswith("step inside and choose “Paint with eight-notes.wav”.") and stats(desk)[1:3] == ["1stroke", "8notes"] and desk.inner_text("#note").startswith("Nobody has painted this sound yet"), "a sound file: it is laid around the painter until somebody paints with it", [desk.inner_text("#sound-status"), stats(desk), desk.inner_text("#note")])
     laid = desk.evaluate(SHAPES)
+    # the black thread between the sounds: only stitches and ornaments have one, and it can be taken away
+    hidden = not desk.is_visible("#st-thread-tick"); desk.click("label[for='solid-stitches']"); tied = desk.evaluate(SHAPES)
+    BLACK = f"() => {{ const p = {PAINTING}; p.finish(); let n = 0; for (const m of p.parts.values()) n += m.geometry.index.count / 36; return n; }}"
+    offered, blocks = desk.is_visible("#st-thread-tick"), desk.evaluate(BLACK); desk.click("#st-thread"); loose, fewer = desk.evaluate(SHAPES), desk.evaluate(BLACK)
+    check(hidden and offered and "unthreaded" not in tied and loose.count("unthreaded") == loose.count("|") + 1 and fewer < blocks - 20, "the black thread: the switch is there for stitches, not for the ribbon, and takes the thread away", [hidden, offered, blocks, fewer])
+    desk.reload(); ready(desk)
+    check(not desk.is_checked("#st-thread") and desk.is_checked("#solid-stitches"), "the black thread: the choice is kept in this browser")
+    desk.set_input_files("#sound-file", str(SONG)); desk.wait_for_function("() => document.getElementById('sound-status').textContent.startsWith('Read ')", timeout=20000)
+    check(desk.evaluate(SHAPES) == loose, "the black thread: a new sound is laid without it too")
+    desk.click("#save"); desk.wait_for_selector("#save-box[open]", timeout=5000)
+    check("holds the patterns together" in desk.inner_text("#save-print-what") and "solid middle" not in desk.inner_text("#save-print-what"), "the black thread: the box for saving says that the file for a printer has it all the same", desk.inner_text("#save-print-what"))
+    desk.click("#save-close"); bare, _ = painted(desk, "#sound-share")
+    elsewhere, friend = new(400, 360); friend.goto(bare); ready(friend); friend.wait_for_timeout(300)
+    check(friend.evaluate(SHAPES) == loose and not friend.is_checked("#st-thread"), "the black thread: a link opens the painting without it")
+    elsewhere.close(); desk.click("#st-thread"); check(desk.evaluate(SHAPES) == tied, "the black thread: and it comes back"); desk.click("label[for='solid-ribbon']")
     check(laid.count("|") >= 5 and laid.count("ribbon") == laid.count("|") + 1, "a sound file: the ribbon is on the stage", laid[:200])
     desk.click("label[for='solid-ornaments']"); solid = desk.evaluate(SHAPES)
+    desk.click("#save"); desk.wait_for_selector("#save-box[open]", timeout=5000); check("solid middle" in desk.inner_text("#save-print-what"), "ornaments: the box for saving says that they are filled for a printer", desk.inner_text("#save-print-what")); desk.click("#save-close")
     desk.click("label[for='solid-stitches']"); raised = desk.evaluate(SHAPES)
     desk.click("label[for='solid-ribbon']")
     check(solid.count("ornaments") == solid.count("|") + 1 and raised.count("stitches") == raised.count("|") + 1 and desk.evaluate(SHAPES) == laid, "the three patterns: each takes the whole painting, and going back gives the first one again")
@@ -271,6 +367,18 @@ with sync_playwright() as pw:
     desk.keyboard.press("Escape")
     check(desk.evaluate("document.getElementById('stage').classList.contains('full')"), "Escape gives the mouse back before it closes the stage")
     desk.evaluate("document.exitPointerLock()"); desk.wait_for_function("() => !document.pointerLockElement", timeout=5000)
+    # the wheel and the plus and minus keys go forward and back
+    at = desk.evaluate(PLACE); desk.mouse.wheel(0, -120); desk.wait_for_timeout(500); nearer = desk.evaluate(PLACE); desk.mouse.wheel(0, 120); desk.wait_for_timeout(500); again = desk.evaluate(PLACE)
+    check(math.hypot(*at) < 0.01 and abs(math.hypot(*nearer) - 0.55) < 0.03 and math.hypot(*again) < 0.02, "the wheel: from inside it goes forward and back", [at, nearer, again])
+    # a pinch on a trackpad: a wheel with Ctrl in most browsers, events of its own in Safari
+    pinched = []
+    for told in ["for (let i = 0; i < 10; i++) document.getElementById('stage-hand').dispatchEvent(new WheelEvent('wheel', { deltaY: -100 * Math.log(2) / 10, ctrlKey: true, bubbles: true, cancelable: true }))", "for (const [type, scale] of [['gesturestart', 1], ['gesturechange', 1.5], ['gesturechange', 2]]) { const e = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { scale }); document.body.dispatchEvent(e); if (!e.defaultPrevented) throw new Error('the page would grow'); }"]:
+        desk.evaluate(f"{EYE}.stand([0, 0, 0])"); desk.evaluate("() => { " + told + " }"); desk.wait_for_timeout(500); pinched.append(round(math.hypot(*desk.evaluate(PLACE)), 2))
+    check(all(abs(v - 2) < 0.02 for v in pinched), "a pinch on a trackpad: twice as far apart is two metres, as on the glass", pinched)
+    desk.evaluate(f"{EYE}.stand([0, 0, 0])"); desk.evaluate("document.getElementById('stage-hand').focus()"); desk.keyboard.down("+"); desk.wait_for_timeout(400); desk.keyboard.up("="); stopped = desk.evaluate(f"{EYE}.keys.size"); desk.wait_for_timeout(300); went = math.hypot(*desk.evaluate(PLACE)); desk.wait_for_timeout(300)
+    check(stopped == 0 and went > 0.4 and abs(math.hypot(*desk.evaluate(PLACE)) - went) < 0.02, "the plus key: it goes forward until it is let go, even if Shift was let go first", [stopped, went, desk.evaluate(PLACE)])
+    desk.keyboard.down("-"); desk.wait_for_timeout(300); desk.keyboard.up("-"); desk.wait_for_timeout(300); check(math.hypot(*desk.evaluate(PLACE)) < went, "the minus key goes back", desk.evaluate(PLACE))
+    desk.evaluate(f"{EYE}.stand([0, 0, 0])")
     # paint with the file, only while the button is held
     desk.click("label[for='brush-press']") if desk.is_visible("label[for='brush-press']") else (desk.click("#st-more"), desk.click("label[for='brush-press']"), desk.click("#st-more"))
     desk.click("#st-with"); began = time.time()
@@ -300,7 +408,7 @@ with sync_playwright() as pw:
     # from outside, and the picture and the two 3D files
     desk.click("#st-view") if desk.is_visible("#st-view") else (desk.click("#st-more"), desk.click("#st-view"))
     desk.wait_for_function(f"() => !{EYE}.inside && !{EYE}.move", timeout=10000)
-    check(desk.evaluate("document.querySelector('[slop-needle]').components['slop-needle'].group.visible === false") and words(desk) == "Drag to go round the painting.", "From outside: the needle is put away", words(desk))
+    check(desk.evaluate("document.querySelector('[slop-needle]').components['slop-needle'].group.visible === false") and words(desk) == "Drag to go round the painting, scroll to go nearer or further.", "From outside: the needle is put away", words(desk))
     far = desk.evaluate(f"{EYE}.orbit.far"); desk.mouse.move(320, 200); desk.mouse.wheel(0, 240); desk.wait_for_timeout(200)
     check(desk.evaluate(f"{EYE}.orbit.far") > far * 1.1, "From outside: the wheel goes nearer and further")
     desk.screenshot(path=str(OUT / "stage-outside.png"))

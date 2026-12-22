@@ -155,7 +155,7 @@ Sound is the third way in, beside code and motifs. It is drawn with what the pat
 | how long | one bead after the medallion for each further eighth of a second, on a string from the medallion, so a held sound is seen as one thing. The size of a bead is the loudness of that moment |
 | a little sharp or flat | the bead sits a row above or below the string, so a wavering note goes up and down |
 | other notes sounding with it, a chord | small tiles right after the medallion, one for each other note, at most two. Each is the middle of that note's own medallion, in its colours. One sits on the string; two sit above and below it, the higher note above. The medallion and the line of the tune show the note that leads |
-| the beat | a dash, three cells wide, below whatever starts on a beat: black under the line of the tune, and in the woven look paper-coloured in the ground below. It is drawn only where the sounds keep time |
+| the beat | a dash, three cells wide, below whatever starts on a beat: black under the line of the tune, and in the other two looks paper-coloured in the ground below. It is drawn only where the sounds keep time |
 | the tune | the line under the medallions: within a phrase the highest note is on its top row and the lowest on its bottom row, and it steps where the note changes |
 | sound with no note in it | a medallion with a black middle. Its sign says how high the sound lies: two bars for low, a star for in between, a hash for high. Whether it is short or goes on is seen from its beads, and it is named for both: a thump or a rumble, a clap or a breath, a snap or a hiss. It has a ring and no points |
 | silence | an empty place as wide as a bead, so the picture keeps time |
@@ -164,14 +164,21 @@ Sound is the third way in, beside code and motifs. It is drawn with what the pat
 
 The first version drew one tile for every eighth of a second, coloured by loudness alone, over a black line. On a real microphone nearly every tile came out green: loudness was measured against a fixed level that a quiet microphone never reached. Loudness is now judged against the sound itself, and colour belongs to the note.
 
-**Two looks.** The line look is the one in the table above: sounds in a row on paper, the tune as a line below. The woven look draws the same sounds closer to the source charts, which are dense bands of filled ground with black outlines, stepped diagonals and mirrored halves.
+**Three looks.** The line look is the one in the table above: sounds in a row on paper, the tune as a line below. The woven look draws the same sounds closer to the source charts, which are dense bands of filled ground with black outlines, stepped diagonals and mirrored halves.
 
 - **The ground.** Inside its frame a phrase is filled: a trellis in the second colour of the note heard most, on its main colour, with a dot of the third in each opening. A phrase with no note in it has a black ground. A black line closes the rail off from the ground.
 - **The paper.** Each run of sounds lies on paper with a black edge. The paper is the tune, mirrored above and below the medallions: it reaches 2 rows from the highest note of the phrase and 6 from the lowest, in the same five steps as the line below of the line look. It is tight around a sound with no note, and the star has a square of its own. Silence is ground.
 - **The coloured line.** Just inside the edge runs a line in the second colour of the note: the line below of the line look, moved to the edge and doubled.
 - **Stepped slopes.** The edge moves one row for each column, so a change of note is a stepped diagonal and a run ends in a blunt point. Beside the end of a run and beside a sound with no note it starts 2 rows out, so that over the ten columns of a medallion it always gets as far as its note asks.
 
-Nothing is lost between the looks: medallions, beads and their boxes are the same, so tapping, playing and sharing work alike. A line is 25 rows high, against 17.
+The ribbon look is the ribbon of the 3D painting (below), laid flat. Both are drawn by the same function (`ribbon` in `sound.js`), so they cannot come apart.
+
+- **A phrase is a ribbon.** It has no frame. It starts in a point with its star and ends in one, and it has teeth of its own along both sides, so there is nothing to choose about teeth.
+- **The paper** is as wide as the sound is loud, where in the woven look it follows the tune. The star, the ground and the teeth have the colours of the first note, as in 3D, not of the note heard most.
+- **Over the end of a line** the ribbon goes on. It is cut straight at the edge of the page and starts again from the other edge. The paper runs through the cut if there is sound on both sides of it, and so does the string of a note that is held; a silence is ground.
+- **A line** is as high as the widest place of its phrase and one empty row, at most 32 rows.
+
+Nothing is lost between the looks: medallions, beads and their boxes are the same, so tapping, playing and sharing work alike. A line of the woven look is 25 rows high, against 17 of the line look.
 
 **Layout.** A phrase is laid out as a paragraph is: its pieces, in the order heard, are broken into lines, the lines are placed between the margins, and only then is anything drawn (`drawSound`). The page offers the choices a word processor would, under Layout. The first of each is what a drawing has when nothing is asked for.
 
@@ -256,11 +263,11 @@ Made-up tones were used to set this: every chord of two and three notes tried fr
 
 ### Sound in 3D
 
-The same sound, painted into the air around the listener. It is read by the same `SoundReader` into the same slices; what is new is that every slice also has a direction, the one the eye had while it was heard. A painting is those two lists and a pattern for each stroke. All else is worked out from them, so a painting is small enough for a link, and opened from one it has the same shape to the last block.
+The same sound, painted into the air around the listener. It is read by the same `SoundReader` into the same slices; what is new is that every slice also has a direction, the one the eye had while it was heard. A painting is those two lists and, for each stroke, a pattern and the place it was painted from. All else is worked out from them, so a painting is small enough for a link, and opened from one it has the same shape to the last block.
 
 | In the painting | What it says |
 | --- | --- |
-| where a sound lies | where the eye was during that eighth of a second |
+| where a sound lies | where the eye looked during that eighth of a second, from the place where the painter stood |
 | how far away | the note: middle C lies five metres from the eye, each semitone up a stitch and a half nearer |
 | how far its blocks stand out | how loud it is |
 | the shape of the path | how fast the eye moved: stretched, ruffled or wound up |
@@ -279,32 +286,39 @@ It turns by at most a fourteenth of a radian a stitch, about four degrees. It st
 **The three patterns** (`solid.js`). A stroke is turned into blocks, a second of sound at a time.
 
 - **Ribbon.** The flat woven look, bent along the path: paper between black edges, the trellis ground, and teeth along both sides. The paper is as wide as the sound is loud, where in the flat drawing it follows the tune: here the tune is already the distance.
-- **Stitches.** The medallions and beads on a string, every stitch a block, the middle of a medallion standing out furthest. They are tilted a little, so that their sides show.
-- **Ornaments.** Solids that show a medallion from every side. A cube has the note's tile on all six faces; the ring is a cage around it, and the points stand beyond its faces and corners. A held note is a row of small solids that fill up as it gets louder.
+- **Stitches.** The medallions and beads, every stitch a block, the middle of a medallion standing out furthest. They are tilted a little, so that their sides show.
+- **Ornaments.** Solids that show a medallion from every side. A cube has the note's tile on all six faces; the ring is a cage around it, and the points stand beyond its faces and corners. A held note is a row of small solids that fill up as it gets louder. The cube is hollow, so that a gap in the tile stays a gap. It first had a solid middle in the note's second colour, which is also that of the tile's inner stitches, so a gap could be taken for a stitch: from the front, ten pairs of notes two octaves apart, such as C4 and C6, looked the same.
+
+In stitches and ornaments a thin black thread leads from one sound to the next. It can be taken away; the coloured string along the beads of a held note stays, because it says that they are one sound. A link remembers which it was. The file for a printer has the thread either way, since it holds the pieces together.
 
 The ribbon needed care in bends. Each row of it goes the way the path goes, taken as the mean over a stretch that is longer the further out the row lies. The cloth then fans out round a bend and falls in even pleats, where it would otherwise fold over itself at the edge. What is still too close to the middle of a bend is drawn in.
 
 **The stage** (`stage.js`) is an A-Frame scene with four components of its own: the eye, the painting, the needle and a room of chart paper. A-Frame 1.8.0 is loaded from jsDelivr the first time a sound is drawn in 3D, and the browser checks that the file is the one that was tested. It is not loaded for code.
 
 - **The eye.** On a phone or tablet the view follows the sensors of the device, whichever way it is held. An iPad or iPhone asks the person first, and only in a tap, so it is asked on Paint in 3D. For the picture to stand upright the page has to know how it is shown turned on the device, and browsers say that in ways that do not agree: Safari counts the angle of an iPad's screen from landscape, while the iPad's sensors count from portrait. So two values are compared, and where they differ or one is missing, gravity says which side is up. Without sensors, or if they are refused, a finger turns the view. With a mouse, dragging turns it, and a click hands the mouse over so that it steers without being held. The arrow keys work too. In a headset the view is that of the head.
-- **From outside** the camera goes round the painting, near enough to fill the view from every side.
+- **Moving.** Two fingers take the painter through the space, along the middle of the view: brought twice as far apart, they go two metres forward, so that one wide pinch reaches a pattern five metres away, and brought together again they go back. How far they go does not depend on what lies ahead, so one can come close to a pattern and also pass through it. A hand is never quite still, so the fingers have to move ten pixels before they count, and while there are two they do not turn the view. Of more than two the last two count, because a thumb that holds the tablet may lie on the glass. The mouse wheel, a pinch on a trackpad and the plus and minus keys do the same. The painter can go nearly 13 metres from the start each way; the room is large enough for what is painted from there.
+- **From outside** the camera goes round the painting, near enough to fill the view from every side. The same fingers and wheel bring it nearer.
 - **The needle** is the ring in the middle of the view. It grows with the sound and has the colour of the note, and a thread runs from it to the last stitch.
 - **In the page** the stage stands still while it is out of sight.
 
 **Painting** (`studio.js`, `painting.js`). The brush goes by one of two things. By the sound: whatever is heard is laid, and a pause of three quarters of a second ends a stroke, as it ends a phrase in the flat drawing. Or by a press, of a finger, the mouse button, the space bar or a headset's trigger: what sounds while it is held for at least half of a slice is laid, and letting go ends the stroke. Silence before the first sound is not kept, and a rest between strokes is cut to a second and a half. The taps on Start and Stop and the consonants of a sung line are treated as in the flat drawing. A noise that has just been heard waits for the next slice, which says whether it was the start of a note.
 
+A stroke is painted from one place. Its path is worked out around the painter, and one who walked while it is laid would pull it apart. So the brush is up while the painter moves, by whatever they paint, and the next stroke is laid around the new place. To the stroke it makes no difference where that is: it is laid as if from the start and then set down there. Played from inside, the view goes to where each stroke was painted from.
+
+Two fingers on the glass are also heard by the microphone. The page knows when a finger comes down, on the view or on a button. A sound with no note in that moment, at most a quarter of a second long, is taken for the finger and left out, wherever in the painting it is; beside a note it becomes more of that note. The first finger of a pinch is no press of the brush either, if the second follows within four tenths of a second.
+
 The time of a slice has to be right for it to land where the eye was. Pieces of sound reach the page late by differing amounts, but never early, so of all the pieces the one that came soonest after it was heard sets the clock.
 
 A sound file can be painted with as it plays. A sound nobody has painted, from a file or a flat drawing, is laid in a wave around the place where the listener would stand.
 
-**A painting as a link** (`packPainting`). As for a flat drawing, with the pattern of each stroke, the direction it starts in, and for each slice how far the eye moved since the last. Directions are kept to half a degree. A minute comes to about 2,300 letters, and more with chords.
+**A painting as a link** (`packPainting`). As for a flat drawing, with the pattern of each stroke, the direction it starts in, and for each slice how far the eye moved since the last. Directions are kept to half a degree. If the painter walked, the place of each stroke is in it too, to a stitch; a painting made from the start has the same letters as before that was possible. A minute comes to about 2,300 letters, and more with chords.
 
 **3D files** (`model.js`), written in the page:
 
 - **GLB**, glTF 2.0 in one file: the painting in its six inks, as large as it was around the listener.
-- **STL**, for a printer: one millimetre for each stitch, without colours. The blocks reach into each other, the ribbon is a slab one stitch thick, and what floats in an ornament is held by rods, so that a stroke is closed all round and in one piece. Strokes that do not touch are separate pieces.
+- **STL**, for a printer: one millimetre for each stitch, without colours. The blocks reach into each other, the ribbon is a slab one stitch thick, the cube of an ornament has a solid middle, and what floats around it is held by rods, so that a stroke is closed all round and in one piece. Strokes that do not touch are separate pieces.
 
-**What was tried.** The turning of a tablet was tried with made-up angles, worked out from the web's definition of them apart from the page's own code: held upright and on either side, the view goes where it points to within a degree and a half. A tune played into a made-up microphone while the tablet turned was laid, on average, within three hundredths of a degree a slice of the speed it turned at. The headset was an emulator, and GLB files were read without a complaint by the Khronos validator. On a real iPad Pro the first version drew the world turned by a quarter, because of the screen's angle described above; what Safari says on an iPad, held each of four ways, is now part of the walk-through. Not tried: a real iPhone, Android device or headset, and a real print.
+**What was tried.** The turning of a tablet was tried with made-up angles, worked out from the web's definition of them apart from the page's own code: held upright and on either side, the view goes where it points to within a degree and a half. A tune played into a made-up microphone while the tablet turned was laid, on average, within three hundredths of a degree a slice of the speed it turned at. The headset was an emulator, and GLB files were read without a complaint by the Khronos validator. On a real iPad Pro the first version drew the world turned by a quarter, because of the screen's angle described above; what Safari says on an iPad, held each of four ways, is now part of the walk-through, and on the iPad the view goes the right way. Pinches were tried with made-up fingers on the made-up tablet: they go as far as they should, and what is painted before and after lies around its own place. Not tried: a pinch on a real device, a real iPhone, Android device or headset, and a real print.
 
 ### Saving a picture
 

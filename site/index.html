@@ -337,7 +337,7 @@ dialog.box .end{justify-self:end}
       <input type="radio" name="draw" id="draw-flat" value="flat"><label for="draw-flat">Flat</label>
     </div>
   </div>
-  <p class="hint" id="sound-hint-solid">Sing, speak, whistle or clap, and the sound is laid in the air where you look. A phone or tablet paints where you turn it, a headset where your head points, and on a computer the mouse turns the view. The sound is worked out in this page. It is not recorded, sent or kept. Play plays a painting back from its notes, and Share link packs those notes and where you looked, not the sound, into a link.</p>
+  <p class="hint" id="sound-hint-solid">Sing, speak, whistle or clap, and the sound is laid in the air where you look. A phone or tablet paints where you turn it, a headset where your head points, and on a computer the mouse turns the view. To move forward or back, pinch with two fingers or turn the mouse wheel: the next stroke is laid around the place where you then stand. The sound is worked out in this page. It is not recorded, sent or kept. Play plays a painting back from its notes, and Share link packs those notes and where you stood and looked, not the sound, into a link.</p>
   <p class="hint" id="sound-hint-flat" hidden>Sing, speak, whistle or clap. Each sound becomes a medallion: its middle is the note, its colours the note's name, its ring how loud it is, its points how bright. Beads show how long it lasts, and a line below follows the tune. The sound is worked out in this page. It is not recorded, sent or kept. Play plays a drawing back from its notes, and Share link packs those notes, not the sound, into a link.</p>
   <div class="row">
     <button type="button" id="paint-start">Paint in 3D</button>
@@ -378,6 +378,7 @@ dialog.box .end{justify-self:end}
         <div class="seg">
           <input type="radio" name="look" id="look-line" value="line" checked><label for="look-line">Line</label>
           <input type="radio" name="look" id="look-woven" value="woven"><label for="look-woven">Woven</label>
+          <input type="radio" name="look" id="look-ribbon" value="ribbon"><label for="look-ribbon">Ribbon</label>
         </div>
       </div>
       <div class="row" role="radiogroup" aria-labelledby="l-width">
@@ -390,9 +391,9 @@ dialog.box .end{justify-self:end}
         </div>
       </div>
       <details class="layout" id="opt-layout" hidden>
-        <summary>Layout<span class="hint"> · teeth, alignment, spacing, margins</span></summary>
+        <summary>Layout<span class="hint" id="layout-what"> · teeth, alignment, spacing, margins</span></summary>
         <div class="options">
-          <div class="row" role="radiogroup" aria-labelledby="l-teeth">
+          <div class="row" id="opt-teeth" role="radiogroup" aria-labelledby="l-teeth">
             <span class="label" id="l-teeth">Teeth on each frame</span>
             <div class="seg">
               <input type="radio" name="teeth" id="teeth-top" value="top" checked><label for="teeth-top">Top</label>
@@ -441,7 +442,7 @@ dialog.box .end{justify-self:end}
     <div class="frame" id="pattern"></div>
     <div id="stage" hidden>
       <div id="stage-view">
-        <div id="stage-hand" tabindex="-1" role="application" aria-label="The 3D painting. The arrow keys look around, and the space bar presses the brush." aria-describedby="stage-say"></div>
+        <div id="stage-hand" tabindex="-1" role="application" aria-label="The 3D painting. The arrow keys look around, plus and minus go forward and back, and the space bar presses the brush." aria-describedby="stage-say"></div>
         <p id="stage-say" role="status" hidden></p>
         <button type="button" id="stage-open">Paint in 3D</button>
         <button type="button" id="stage-close">Done</button>
@@ -468,6 +469,7 @@ dialog.box .end{justify-self:end}
               <input type="radio" name="solid" id="solid-ornaments" value="ornaments"><label for="solid-ornaments">Ornaments</label>
             </div>
             <label class="tick"><input type="checkbox" id="st-mix"> Only for new strokes</label>
+            <label class="tick" id="st-thread-tick" hidden><input type="checkbox" id="st-thread" checked> Black thread</label>
           </div>
           <div class="row" id="st-brush" role="radiogroup" aria-labelledby="l-brush">
             <span class="label" id="l-brush">Brush</span>
@@ -505,14 +507,15 @@ dialog.box .end{justify-self:end}
       <h3>In 3D</h3>
       <p>The tiles, beads and stars mean what they mean in the flat drawing; the rest of this guide explains them. This is what 3D adds.</p>
       <ul class="said">
-        <li>Where it lies<small>where you looked while the sound went on, eighth of a second by eighth of a second</small></li>
+        <li>Where it lies<small>where you looked while the sound went on, eighth of a second by eighth of a second, from the place where you stood. If you moved forward or back in between, the next stroke lies around your new place</small></li>
         <li>How near it is<small>the note: a higher one is laid nearer to you, a lower one further away</small></li>
         <li>How far the blocks stand out<small>how loud the sound is</small></li>
         <li>Stretched, ruffled or wound into a rosette<small>how fast you turned: quickly, slowly, or not at all</small></li>
-        <li>A star<small>a stroke begins, in the colours of its first note. It ends at a pause of three quarters of a second, or when you let go of the brush</small></li>
+        <li>A star<small>a stroke begins, in the colours of its first note. It ends at a pause of three quarters of a second, when you let go of the brush, or when you move</small></li>
         <li>Ribbon<small>the woven look, bent along the way you looked. The louder the sound, the wider the paper between the black edges. Ground and teeth have the colours of the star</small></li>
-        <li>Stitches<small>medallions and beads on a string, each stitch a block</small></li>
-        <li>Ornaments<small>a medallion that can be read from every side. The cube has the tile of the note on all six faces, the cage around it is the ring, and the blocks beyond the cage are the points. A held note is a row of small shapes: one block when it is quiet, then a cross, a cage and a cube as it gets louder</small></li>
+        <li>Stitches<small>medallions and beads, each stitch a block</small></li>
+        <li>Ornaments<small>a medallion that can be read from every side. The cube has the tile of the note on all six faces, and where the tile has a gap you look into the hollow cube. The cage around it is the ring, and the blocks beyond the cage are the points. A held note is a row of small shapes: one block when it is quiet, then a cross, a cage and a cube as it gets louder</small></li>
+        <li>Black thread<small>in stitches and ornaments it leads from one sound to the next. Untick it under Pattern to leave it out. The coloured string along the beads of a held note stays</small></li>
       </ul>
     </div>
     <div id="legend-sound" hidden>
@@ -543,8 +546,9 @@ dialog.box .end{justify-self:end}
         <li class="wide"><canvas data-sound="chord"></canvas><span>Small tiles after a medallion<small>a chord: the other notes that sound at the same time, one or two, each as the middle of its own medallion. One sits on the string, two sit above and below it. A note an octave above another is not told apart from it</small></span></li>
         <li class="wide"><canvas data-sound="beads"></canvas><span>Beads on a string<small>the same sound held: one bead for each further eighth of a second, on a string from its medallion. A medallion and its beads are one sound. A bigger bead is louder</small></span></li>
         <li class="wide"><canvas data-sound="wave"></canvas><span>Beads above and below the string<small>the note sung a little sharp or a little flat; a wavering note goes up and down</small></span></li>
-        <li class="wide"><canvas data-sound="tune"></canvas><span>The line below<small>the tune: it rises and falls with the notes</small></span></li>
-        <li class="wide"><canvas data-sound="woven"></canvas><span>Woven look: the paper<small>the tune again, mirrored above and below. The paper is narrow around the highest note of a phrase, wide around the lowest and tight around a sound with no note. Its coloured line is the line below of the other look, and the ground has the colours of the note heard most</small></span></li>
+        <li class="wide"><canvas data-sound="tune"></canvas><span>Line look: the line below<small>the tune: it rises and falls with the notes</small></span></li>
+        <li class="wide"><canvas data-sound="ribbon"></canvas><span>Ribbon look: the paper<small>how loud. The louder a sound, the wider the paper between the black edges, and the ribbon with it. This is the ribbon of the 3D painting laid flat. It starts and ends in a point; where it is cut straight, at the edge of the page, it goes on in the next line. The star, the ground and the teeth have the colours of the first note of the phrase</small></span></li>
+        <li class="wide"><canvas data-sound="woven"></canvas><span>Woven look: the paper<small>the tune again, mirrored above and below. The paper is narrow around the highest note of a phrase, wide around the lowest and tight around a sound with no note. Its coloured line is the line below of the Line look, and the ground has the colours of the note heard most</small></span></li>
       </ul>
       <p>An empty place is silence, as wide as a bead for each eighth of a second.</p>
       <h3>No note in it</h3>
@@ -556,8 +560,8 @@ dialog.box .end{justify-self:end}
       </ul>
       <h3>Phrases</h3>
       <ul>
-        <li class="wide"><canvas data-sound="beat"></canvas><span>A dash below<small>a beat falls here. It is drawn only when the sounds keep a steady beat, and it shows which of them start on the beat; in the woven look it has the colour of paper</small></span></li>
-        <li class="wide"><canvas data-sound="frame"></canvas><span>Frame and star<small>one phrase; a pause of three quarters of a second ends it. The star and the rail take the colours of the note heard most</small></span></li>
+        <li class="wide"><canvas data-sound="beat"></canvas><span>A dash below<small>a beat falls here. It is drawn only when the sounds keep a steady beat, and it shows which of them start on the beat; in the Woven and Ribbon looks it has the colour of paper</small></span></li>
+        <li class="wide"><canvas data-sound="frame"></canvas><span>Frame and star<small>one phrase; a pause of three quarters of a second ends it. The star and the rail take the colours of the note heard most. In the Ribbon look a phrase is a ribbon and has no frame</small></span></li>
       </ul>
       <p>The rail under the top of a frame grows teeth with the number of different notes in the phrase: dotted up to 2, small teeth up to 7, large teeth beyond.</p>
       <p>Layout, above the pattern, moves things without changing what they mean. One thing to know: justified lines are stretched where one sound ends and the next begins, so there an empty place no longer measures silence.</p>
@@ -747,8 +751,8 @@ const layoutPicked = () => Object.fromEntries(LAYOUT_NAMES.map((name) => [name, 
 const pickLayout = (kept) => { if (kept && typeof kept === "object") for (const name of LAYOUT_NAMES) if (typeof kept[name] === "string") pick(name, kept[name]); };
 // How a sound is drawn: in 3D or flat, and for 3D the pattern and what the brush goes by.
 const SPACE_NAMES = ["draw", "solid", "brush"];
-const spacePicked = () => Object.fromEntries(SPACE_NAMES.map((name) => [name, picked(name)]));
-const pickSpace = (kept) => { if (kept && typeof kept === "object") for (const name of SPACE_NAMES) if (typeof kept[name] === "string") pick(name, kept[name]); };
+const spacePicked = () => ({ ...Object.fromEntries(SPACE_NAMES.map((name) => [name, picked(name)])), thread: $("st-thread").checked });
+const pickSpace = (kept) => { if (!kept || typeof kept !== "object") return; for (const name of SPACE_NAMES) if (typeof kept[name] === "string") pick(name, kept[name]); if (typeof kept.thread === "boolean") $("st-thread").checked = kept.thread; };
 const pick = (name, value) => { const r = document.querySelector(`input[name="${name}"][value="${value}"]`); if (r) r.checked = true; };
 
 // ---- small drawing helpers ------------------------------------------------
@@ -1245,6 +1249,8 @@ function soundView() {
   $("opt-look").hidden = $("opt-layout").hidden = !sound || space;      // a flat sound has two looks and a layout of its own,
   $("opt-all").hidden = $("pattern").hidden = space;      // and a painting has a stage in place of the page
   $("drawing").hidden = true;
+  const band = picked("look") === "ribbon";                // a ribbon has teeth of its own, and no frame to put them on
+  $("opt-teeth").hidden = band; $("layout-what").textContent = band ? " · alignment, spacing, margins" : " · teeth, alignment, spacing, margins";
   $("legend-solid").hidden = !space;
   saveBtn.textContent = space ? "Save" : "Save image";
   $("read-hint").textContent = space ? "Every tile, bead and star means what it means in the flat drawing, which is one tap away: choose Flat at the top."
@@ -1254,6 +1260,7 @@ function soundView() {
 }
 for (const r of document.querySelectorAll('input[name="draw"]')) r.addEventListener("change", () => { stopListening(); soundView(); saveDraft(); convert(); });
 for (const name of ["solid", "brush"]) for (const r of document.querySelectorAll(`input[name="${name}"]`)) r.addEventListener("change", () => saveDraft());
+$("st-thread").addEventListener("change", () => saveDraft());
 if (window.claude) {                                    // inside Claude a page is not given the microphone
   $("l-sound-file").textContent = "A sound file";
   soundStatus.textContent = "Inside Claude a page cannot use the microphone or feel a tablet turn. Choose or record a sound file here, or open the public site to sing into it.";
@@ -1283,6 +1290,7 @@ if (window.claude) {                                    // inside Claude a page 
     chord: () => piece(run([3, { also: [60, 64] }], [2, { note: 60, hz: 261.6, also: [65] }]), 62, 13, 4, 46, 11),
     beat: () => piece(run(...Array.from({ length: 8 }, () => [[1, {}], [1, { kind: "quiet" }], [1, { note: 60, hz: 261.6 }], [1, { kind: "quiet" }]]).flat()), 120, 13, 4, 39, 17),
     woven: () => piece(run([1, { note: 57 }], [1, { note: 60, hz: 261.6 }], [1, { note: 64, hz: 329.6 }], [1, { note: 60, hz: 261.6 }]), 62, 14, 7, 46, 25, { look: "woven" }),
+    ribbon: () => piece(run([2, { db: -31 }], [2, { note: 60, hz: 261.6, db: -26 }], [3, { note: 64, hz: 329.6 }]), 80, 0, 1, 65, 31, { look: "ribbon" }),
   };
   for (const c of document.querySelectorAll("canvas[data-sound]")) { const g = SWATCHES[c.dataset.sound](); paint(c, g, g.w > 9 ? 3 : 4, { grid: false }); }
   const list = (id, from, to, name) => {
@@ -1542,7 +1550,7 @@ fetch("./sources.json").then((r) => (r.ok ? r.json() : [])).then((list) => {
 for (const b of sampleButtons) b.addEventListener("click", () => show(SAMPLES[b.dataset.sample].code));
 code.addEventListener("input", () => { markSample(); countCode(); schedule(); });
 for (const r of document.querySelectorAll('input[name="lang"],input[name="width"],input[name="style"]')) r.addEventListener("change", convert);
-for (const name of LAYOUT_NAMES) for (const r of document.querySelectorAll(`input[name="${name}"]`)) r.addEventListener("change", () => { saveDraft(); if (mode === "sound") convert(); });
+for (const name of LAYOUT_NAMES) for (const r of document.querySelectorAll(`input[name="${name}"]`)) r.addEventListener("change", () => { soundView(); saveDraft(); if (mode === "sound") convert(); });
 for (const r of document.querySelectorAll('input[name="style"]')) r.addEventListener("change", () => { if (gh.listing) ghRender(); });
 for (const r of document.querySelectorAll('input[name="out"]')) r.addEventListener("change", () => { showWritten(); saveDraft(); });
 for (const r of document.querySelectorAll('input[name="mode"]')) r.addEventListener("change", () => {
@@ -1809,7 +1817,7 @@ function savePainting() {
     const bytes = studio.model();
     return window.claude ? [new Blob([zipOf("sound-painting.glb", bytes)], { type: "application/zip" }), "sound-painting-3d.zip"] : [new Blob([bytes], { type: "model/gltf-binary" }), "sound-painting.glb"];
   }, "The 3D model could not be saved from here.");
-  $("save-print-what").textContent = `Or an STL file for a 3D printer. It has no colours. One stitch is a millimetre, so it comes out ${print(across)} by ${print(deep)} mm and ${print(high)} mm high; it will need supports.${studio.strokes > 1 ? ` Its ${studio.strokes} strokes do not touch unless you crossed them, so they can come out as separate pieces.` : ""}`;
+  $("save-print-what").textContent = `Or an STL file for a 3D printer. It has no colours. One stitch is a millimetre, so it comes out ${print(across)} by ${print(deep)} mm and ${print(high)} mm high; it will need supports.${studio.unthreaded ? " The black thread is in it all the same: it holds the patterns together." : ""}${studio.ornate ? " The ornaments have a solid middle in it, which holds their parts." : ""}${studio.strokes > 1 ? ` Its ${studio.strokes} strokes do not touch unless you crossed them, so they can come out as separate pieces.` : ""}`;
   saveButton($("save-print"), "Save it for a 3D printer", async () => [new Blob([studio.print()], { type: "model/stl" }), "sound-painting.stl"], "The file for the printer could not be saved from here.");
 }
 function saveDrawing() {

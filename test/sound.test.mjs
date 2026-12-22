@@ -366,7 +366,7 @@ const written = {};
 // ---- the woven look: the same sounds on a filled ground, the tune as the shape of the paper around them
 {
   const { piece, linesOf, DEEP, N, Q, X, made } = written;
-  check(String(LOOKS) === 'line,woven', 'two looks, the line look first');
+  check(String(LOOKS) === 'line,woven,ribbon', 'three looks, the line look first');
   const order = (p) => p.boxes.filter((b) => b.band).flatMap((band) => linesOf(p, band).flatMap((l) => l.list.map((b) => b.at)));
   const events = phrasesOf(piece).map((phrase) => eventsOf(piece, phrase));
   for (const width of [40, 60, 80, 120]) {
@@ -467,12 +467,12 @@ const written = {};
     check(lifted(unpackSound(packSound(edge)).slices) === lifted(edge), 'packed: a bead that sat higher or lower still does');
     const long = Array.from({ length: MAX_SLICES + 40 }, (_, index) => ({ kind: 'note', note: 40 + index % 50, hz: hzOf(40 + index % 50), db: -20 - index % 9, bright: index % 3, index }));
     check(packSound(long).length <= 2900 && unpackSound(packSound(long)).slices.length === MAX_SLICES, 'packed: two minutes fit in a link of under three thousand letters', packSound(long).length);
-    check(unpackSound('') === null && unpackSound(null) === null && unpackSound('not a drawing!') === null && unpackSound(text.slice(0, text.length >> 1)) === null && unpackSound('M' + text.slice(1)) === null
+    check(unpackSound('') === null && unpackSound(null) === null && unpackSound('not a drawing!') === null && unpackSound(text.slice(0, text.length >> 1)) === null && unpackSound('U' + text.slice(1)) === null
       && unpackSound('A'.repeat(5000)) === null && unpackSound(packSound([])).slices.length === 0, 'packed: a string that is not a whole drawing unpacks to nothing');
     // made-up letters never throw, and whatever unpacks can be drawn
     let seed2 = 3, drawn = 0;
     for (let t = 0; t < 400; t++) {
-      let junk = t % 2 ? 'I' : 'E';
+      let junk = 'EIMQ'[t % 4];                        // the first letter says which of the four versions it is
       for (let k = 0; k < 4 + t % 60; k++) { seed2 = (Math.imul(seed2, 1103515245) + 12345) & 0x7fffffff; junk += 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[seed2 >> 8 & 63]; }
       const got = unpackSound(junk);
       if (got) { drawSound(got.slices, { width: 60, look: got.look }); synth(got.slices); drawn++; }
@@ -600,6 +600,8 @@ const written = {};
   check(kinds(withoutTaps(made(N(57, 3), Q(1), X(1), Q(2)))) === 'nnn....' && kinds(withoutTaps(made(N(57, 3), X(1), Q(3)))) === 'nnn*...' && kinds(withoutTaps(made(Q(3), N(57, 3), X(0), X(2)))) === '...nnn..',
     'taps: a short noise that ends in the last three slices is left out; one that ended earlier is kept');
   check(kinds(withoutTaps(tapped, { end: false })) === '.nnnn..*.' && kinds(withoutTaps(tapped, { start: false })) === '=nnnn....', 'taps: the start alone, or the end alone');
+  check(kinds(withoutTaps(made(N(57, 3), Q(3), X(1), Q(5)), { at: [6] })) === 'nnn.........' && kinds(withoutTaps(made(N(57, 3), Q(3), X(1), Q(5)), { at: [5] })) === 'nnn...*.....' && kinds(withoutTaps(made(N(57, 3), X(1), N(57, 3), Q(4)), { at: [3] })) === 'nnnnnnn....' && kinds(withoutTaps(made(N(57, 3), Q(3), X(1, 3), Q(5)), { at: [7] })) === 'nnn...***.....', 'taps: a finger known to have come down is left out wherever it is, and is no gap in a note; a noise that goes on is none',
+    [kinds(withoutTaps(made(N(57, 3), Q(3), X(1), Q(5)), { at: [6] })), kinds(withoutTaps(made(N(57, 3), X(1), N(57, 3), Q(4)), { at: [3] }))]);
   check(kinds(withoutTaps(made(N(57, 2), Q(3), N(60, 2)))) === 'nn...nn' && kinds(withoutTaps([])) === '' && kinds(withoutTaps(made(X(1)))) === '.', 'taps: notes at the start and at the end are kept');
   check(drawSound(withoutTaps(tapped), { width: 80 }).stats.noises === 0 && drawSound(tapped, { width: 80 }).stats.noises === 2, 'taps: without them, no black medallion is drawn');
 }
@@ -633,9 +635,9 @@ const written = {};
     check(found <= 6 && kept >= 135, 'beat: sounds at random have no beat, and a beat survives small slips and a missing sound', [found, kept]);
     check(beatOf(slices) === null, 'beat: the made-up sound of the reading tests keeps no beat');
   }
-  // the marks: a dash under whatever a beat falls on, in both looks, and nowhere else
+  // the marks: a dash under whatever a beat falls on, in both looks with frames, and nowhere else. For the ribbon see below
   const steady = from(every(4, 12), 0.5), b = beatOf(steady);
-  for (const look of LOOKS) for (const width of [40, 80]) {
+  for (const look of ['line', 'woven']) for (const width of [40, 80]) {
     const p = drawSound(steady, { width, look }), plain = drawSound(steady.map((one, i) => (i > 20 ? { kind: 'quiet', index: i } : one)), { width, look });
     check(p.beat && p.beat.bpm === 120 && String(p.beat.beats) === String(b.beats) && plain.beat === null, `${look} ${width}: a drawing knows its beat, and has none when there are too few sounds`);
     let under = 0, elsewhere = 0;
@@ -769,7 +771,7 @@ const written = {};
       })));
       if (p.boxes.filter((b) => b.glyph === 'chord').length !== eventsOf(busy, { from: 0, to: busy.length }).filter((e) => e.also).length) wrong++;
     }
-    check(mixes === 144 && apart === 0 && wrong === 0, 'chord: in every mix of the layout options the tiles follow their medallion on the same line, inside the frame', [mixes, apart, wrong]);
+    check(mixes === 216 && apart === 0 && wrong === 0, 'chord: in every mix of the layout options the tiles follow their medallion on the same line, inside the frame', [mixes, apart, wrong]);
     const narrow = drawSound(busy, { width: 40, look: 'woven', teeth: 'around', margin: 6 });
     check(narrow.boxes.filter((b) => b.glyph === 'chord').every((b) => b.x >= 0 && b.x + b.w <= narrow.w), 'chord: where a line is too narrow for both, the tiles go to the next line and stay inside');
   }
@@ -876,6 +878,61 @@ const written = {};
     const p = drawSound(out, { width: 120 }), q = drawSound(list, { width: 120 });
     check(p.stats.noises === 1 && q.stats.noises === 3 && eventsOf(out, { from: 0, to: 5 }).length === 3, 'consonant, the rule: in the drawing the consonant is the medallion of its note', [p.stats, q.stats]);
   }
+}
+
+// ---- the ribbon look: the ribbon of the 3D painting, laid flat
+{
+  const { piece, N, Q, X, made } = written, pads = (width, margin) => Math.max(0, Math.min(margin, (width - 25) >> 1));
+  const middles = (p) => [...new Set(p.boxes.filter((b) => !b.band).map((b) => b.y + (b.h - 1) / 2))].sort((a, b) => a - b), cell = (p, x, y) => p.cells[y * p.w + x];
+  const sounds = piece.filter((s) => s.kind !== 'quiet').length;
+  let mixes = 0, lost = 0, outside = 0, touching = 0, close = 0;
+  for (const width of [40, 60, 80, 120]) for (const align of LAYOUTS.align) for (const spacing of LAYOUTS.spacing) for (const between of LAYOUTS.between) for (const margin of LAYOUTS.margin) {
+    const p = drawSound(piece, { width, look: 'ribbon', align, spacing, between, margin }), pad = pads(width, margin), list = p.boxes.filter((b) => b.glyph === 'sound');
+    mixes++;
+    if (list.length !== sounds || !list.every((b, i) => piece[b.at].kind !== 'quiet' && (!i || b.at > list[i - 1].at))) lost++;
+    for (const b of p.boxes) if (!b.band && (b.x < 1 + pad + 4 || b.x + b.w > width - 1 - pad - 4)) outside++;
+    for (let x = 0; x <= pad; x++) for (let y = 0; y < p.h; y++) if (cell(p, x, y) || cell(p, width - 1 - x, y)) { outside++; }
+    const rows = middles(p);
+    for (const m of rows) { const line = p.boxes.filter((b) => !b.band && b.y + (b.h - 1) / 2 === m).sort((a, b) => a.x - b.x); line.forEach((b, i) => { if (i && b.x < line[i - 1].x + line[i - 1].w + 1) touching++; }); }
+    // between two lines there is at least one row that is empty from edge to edge
+    rows.forEach((m, i) => { if (!i) return; let empty = 0; for (let y = rows[i - 1] + 5; y < m - 5; y++) { let any = 0; for (let x = 0; x < width; x++) any |= cell(p, x, y); if (!any) empty++; } if (!empty) close++; });
+  }
+  check(mixes === 432 && lost === 0 && outside === 0 && touching === 0 && close === 0, 'ribbon: every mix of the layout options keeps every sound in order, inside the margins, and the lines apart', [mixes, lost, outside, touching, close]);
+  check(String(drawSound(piece, { width: 80, look: 'ribbon', teeth: 'top' }).cells) === String(drawSound(piece, { width: 80, look: 'ribbon', teeth: 'around' }).cells), 'ribbon: its teeth are its own');
+
+  // its shape: a point at either end, the paper as wide as the sound is loud
+  const tuneOf = (...levels) => made(...levels.map((level, k) => N([57, 60, 64, 67][k % 4], 4).map((s) => ({ ...s, hz: hzOf(s.note), db: [-40, -22, -16, -10][level] }))));
+  const one = tuneOf(3, 0, 1, 2), p = drawSound(one, { width: 120, look: 'ribbon' }), [m] = middles(p), star = p.boxes.find((b) => b.at < 0 && !b.band), key = noteColours(57);
+  const tall = (x) => { let n = 0; for (let y = 0; y < p.h; y++) if (cell(p, x, y)) n++; return n; }, edgeAt = (x) => { let r = 5; while (r < 16 && cell(p, x, m - r) !== 1) r++; return r; };
+  check(middles(p).length === 1 && tall(star.x - 5) === 0 && [4, 3, 2].map((d) => tall(star.x - d)).join() === '7,11,15' && cell(p, star.x - 4, m) !== 0, 'ribbon: it starts with a point, in front of its star', [4, 3, 2].map((d) => tall(star.x - d)));
+  const lastBox = p.boxes.filter((b) => b.glyph === 'sound').at(-1), endX = lastBox.x + lastBox.w + 4;
+  check(tall(endX) === 7 && tall(endX + 1) === 0, 'ribbon: and it ends in one', [tall(endX), tall(endX + 1)]);
+  const levelsSeen = levelsOf(one), edges = p.boxes.filter((b) => b.glyph === 'sound' && b.at % 4 === 2).map((b) => [levelsSeen[b.at], edgeAt(b.x + 1)]);      // at the second of three beads: from the last one the edge may be on its way to the next sound
+  check(edges.length === 4 && new Set(edges.map(([level]) => level)).size === 4 && edges.every(([level, r]) => r === 4 + (level + 1) + 1), 'ribbon: the louder a sound, the wider its paper', edges);
+  check([1, 2, 3].every((r) => cell(p, star.x + 4, m - 4 - 2 - r) !== 1) && cell(p, star.x + 4, m) === noteColours(57)[2], 'ribbon: the star and the ground have the colours of the first note');
+
+  // over the end of a line: what is held is held, paper goes on, and a silence is ground
+  const at = (p, x, y) => cell(p, x, y), long = made(N(57, 14).map((s) => ({ ...s, db: -20 }))), h = drawSound(long, { width: 40, look: 'ribbon' }), hm = middles(h);
+  check(hm.length === 3 && at(h, 38, hm[0]) === noteColours(57)[0] && at(h, 1, hm[1]) === noteColours(57)[0] && at(h, 38, hm[1]) === noteColours(57)[0] && at(h, 39, hm[0]) === 0 && at(h, 0, hm[1]) === 0, 'ribbon: a held note runs to the edge of the page and on from the other', hm);
+  check([1, 2, 3, 4].every((r) => at(h, 38, hm[0] - r) === 0 && at(h, 1, hm[1] - r) === 0) && at(h, 38, hm[0] - 9) === 1 && at(h, 1, hm[1] + 9) === 1, 'ribbon: its paper and the black edges go on as well');
+  const turn = made(N(57, 3).map((s) => ({ ...s, db: -20 })), N(60, 6).map((s) => ({ ...s, db: -20 }))), t = drawSound(turn, { width: 40, look: 'ribbon' }), tm = middles(t);
+  check(tm.length === 2 && at(t, 38, tm[0]) === 0 && at(t, 1, tm[1]) === 0 && at(t, 38, tm[0] - 9) === 1 && at(t, 1, tm[1] - 9) === 1, 'ribbon: from one note to the next the paper goes on, and no string', [tm, at(t, 38, tm[0]), at(t, 1, tm[1])]);
+  const rest = made(N(57, 2), Q(3), N(60, 4)), r = drawSound(rest, { width: 40, look: 'ribbon' }), rm = middles(r);
+  check(rm.length === 2 && noteColours(57).includes(at(r, 38, rm[0])) && noteColours(57).includes(at(r, 38, rm[0] - 3)), 'ribbon: where a silence meets the edge of the page there is ground', [at(r, 38, rm[0]), at(r, 38, rm[0] - 3)]);
+
+  // the beat: a dash in the colour of paper in the ground below
+  const steady = made(...Array.from({ length: 12 }, () => [N(57, 2).map((s) => ({ ...s, db: -20 })), Q(2)]).flat()), d = drawSound(steady, { width: 80, look: 'ribbon' });
+  let dashes = 0, others = 0;
+  for (const b of d.boxes) if (b.glyph === 'sound') { const x = b.x + (b.w >> 1), my = b.y + (b.h - 1) / 2; let q = 5; while (at(d, x, my + q) !== 1) q++; const dash = [-1, 0, 1].every((dx) => at(d, x + dx, my + q + 2) === 0) && at(d, x - 2, my + q + 2) !== 0; if (b.h === 9) dashes += dash; else others += dash; }
+  check(d.beat && d.beat.bpm === 120 && dashes === 12 && others === 0, 'ribbon: a dash below each sound that starts on a beat', [dashes, others]);
+
+  // a phrase with no note in it, and drawings that hold nothing
+  const claps = drawSound(made(X(1), Q(2), X(1)), { width: 60, look: 'ribbon' }), none = drawSound(made(Q(9)), { width: 40, look: 'ribbon' });
+  check(claps.boxes.filter((b) => b.glyph === 'sound').length === 2 && new Set(claps.cells).size === 2 && none.h === 12 && none.boxes.length === 0, 'ribbon: a phrase with no note in it is black, and silence is an empty page');
+
+  // links: the ribbon has versions of its own, and those of the other looks are as before
+  const letter = (how, list = piece) => packSound(list, how)[0], chord = made(N(57, 2).map((s) => ({ ...s, also: [64] })));
+  check(letter({}) === letter({ look: 'woven' }).replace('G', 'E') && [letter({ look: 'ribbon' }), letter({ look: 'ribbon' }, chord), letter({}, chord)].map((l) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.indexOf(l) >> 2).join() === '3,4,2', 'ribbon: a link says so in its version', [letter({}), letter({ look: 'woven' }), letter({ look: 'ribbon' })]);
 }
 
 console.log(fails ? `sound: ${fails} FAILED` : 'sound: all passed');

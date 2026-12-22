@@ -4,7 +4,8 @@
 // is made of a few entities, each with a component written here:
 //
 //   slop-eye        the camera. From inside, the painter's eye: turned by the sensors of a phone or tablet, by the
-//                   mouse, a finger or the arrow keys, or by a headset. From outside, a camera that goes round the painting.
+//                   mouse, a finger or the arrow keys, or by a headset, and moved the way it looks by two fingers, the
+//                   wheel or the + and - keys. From outside, a camera that goes round the painting.
 //   slop-painting   the strokes: one mesh for each second of sound. The shapes come from solid.js.
 //   slop-needle     the ring in the middle of the view, where the next stitch goes, and the thread that follows it.
 //   slop-room       a room of chart paper, and a small rug where the painter stands.
@@ -12,7 +13,7 @@
 // What the painting is, and when it grows, is decided in studio.js.
 
 import { PALETTE, glyphGrid } from "./pattern.js";
-import { EYE, FAR, aim, eyeOf } from "./brush.js";
+import { EYE, FAR, ROAM, STITCH, aim, eyeOf, standOf } from "./brush.js";
 
 export const AFRAME = "1.8.0";
 const ADDRESS = `https://cdn.jsdelivr.net/npm/aframe@${AFRAME}/dist/aframe-v${AFRAME}.min.js`;
@@ -70,6 +71,7 @@ const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const ease = (t) => t * t * (3 - 2 * t);
 const HIGHEST = Math.PI / 2 - 0.02;
+const STRIDE = 2;                             // two fingers brought twice as far apart take the painter this many metres forward
 
 // The inks as light, for each of the sixteen shades a stitch can have.
 const linear = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
@@ -84,7 +86,9 @@ function components(AFRAME) {
 
   AFRAME.registerComponent("slop-eye", {
     init() {
-      this.eye = new T.Vector3(...EYE); this.up = new T.Vector3(0, 1, 0);
+      this.eye = new T.Vector3(...EYE); this.goal = this.eye.clone();      // where the painter is, and where they are going
+      Object.defineProperty(this, "walking", { get: () => this.eye.distanceToSquared(this.goal) > 1e-4 });
+      this.up = new T.Vector3(0, 1, 0);
       this.yaw = this.pitch = 0;                       // where the painter looks: to the right and up, in radians
       this.want = { yaw: 0, pitch: 0 };                // where that is going: the view is a little behind the hand
       this.inside = this.worn = false;                 // from inside the painting, or through a headset
@@ -94,12 +98,12 @@ function components(AFRAME) {
       this.sensed = null; this.zero = null; this.held = new T.Quaternion();      // the last reading of the sensors, and which way was ahead when they began
       this.orbit = { round: 0.5, high: 0.3, far: 8, middle: new T.Vector3(...EYE), spin: true };
       this.move = null;                                // on the way from one place to look from to another
-      this.trail = [];                                 // where the eye was in the last seconds
+      this.trail = [];                                 // where the eye looked in the last seconds, and from where
       this.keys = new Set();
       this.a = new T.Vector3(); this.b = new T.Vector3(); this.q = new T.Quaternion(); this.e = new T.Euler(); this.m = new T.Matrix4(); this.r = new T.Quaternion();
       const scene = this.el.sceneEl, o = this.el.object3D;
-      // In a headset the pose of the head is the camera's: nothing may be added to it.
-      scene.addEventListener("enter-vr", () => { if (!scene.checkHeadsetConnected()) return; o.position.set(0, 0, 0); o.quaternion.identity(); o.matrixAutoUpdate = false; o.updateMatrix(); this.worn = true; this.trail.length = 0; });
+      // In a headset the pose of the head is the camera's: nothing may be added to it. So the painter is back at the start, and walks on their own feet.
+      scene.addEventListener("enter-vr", () => { if (!scene.checkHeadsetConnected()) return; this.stand([0, 0, 0]); o.position.set(0, 0, 0); o.quaternion.identity(); o.matrixAutoUpdate = false; o.updateMatrix(); this.worn = true; this.trail.length = 0; });
       scene.addEventListener("exit-vr", () => { o.matrixAutoUpdate = true; this.worn = false; this.trail.length = 0; });
     },
     /** A reading of the sensors, as the browser gives it. */
@@ -121,6 +125,8 @@ function components(AFRAME) {
     },
     pose(p, q, dt) {
       if (this.inside) {
+        this.eye.lerp(this.goal, clamp(dt / 55, 0, 1));
+        if (this.eye.distanceToSquared(this.goal) < 1e-6) this.eye.copy(this.goal);
         p.copy(this.eye);
         if (this.byTurning) {
           this.device(q);
@@ -164,7 +170,7 @@ function components(AFRAME) {
         // where the eye meets the sphere that is painted on. In a headset the head may have moved away from its middle.
         camera.getWorldDirection(this.b); camera.getWorldPosition(this.a).sub(this.eye);
         if (this.worn) { const along = this.a.dot(this.b), c = this.a.lengthSq() - FAR * FAR; if (c < 0) this.b.multiplyScalar(-along + Math.sqrt(along * along - c)).add(this.a).normalize(); }
-        this.trail.push({ t: performance.now(), x: this.b.x, y: this.b.y, z: this.b.z });
+        this.trail.push({ t: performance.now(), way: this.b.toArray(), at: this.eye.toArray() });
         while (this.trail.length > 2 && this.trail[0].t < performance.now() - 6000) this.trail.shift();
       }
     },
@@ -175,13 +181,28 @@ function components(AFRAME) {
         this.want.yaw += x; this.want.pitch = clamp(this.want.pitch + y, -HIGHEST, HIGHEST);
       } else if (x || y) { this.orbit.round += x; this.orbit.high = clamp(this.orbit.high + y, -1.35, 1.35); this.orbit.spin = false; }
     },
-    zoom(by) { if (!this.inside) { this.orbit.far = clamp(this.orbit.far * by, 1.2, 40); this.orbit.spin = false; } },
+    /** Come nearer (`by` below 1) or go further: from outside to the painting, from inside through the space, the way the view points. */
+    zoom(by) {
+      if (!this.inside) { this.orbit.far = clamp(this.orbit.far * by, 1.2, 60); this.orbit.spin = false; return; }
+      if (this.worn || this.move) return;
+      this.goal.addScaledVector(this.b.set(0, 0, -1).applyQuaternion(this.el.object3D.quaternion), -STRIDE * Math.log2(by));
+      const most = ROAM * STITCH, middle = this.a.set(...EYE);
+      this.goal.sub(middle).clampScalar(-most, most).add(middle);
+    },
+    /** Stand at a place, kept as brush.js keeps it: so many stitches to the right of the start, above it and behind it. */
+    stand(place, slowly) {
+      if (this.worn) return;
+      const to = this.a.set(...place).multiplyScalar(STITCH), o = this.el.object3D;
+      to.set(to.x + EYE[0], to.y + EYE[1], to.z + EYE[2]);
+      if (slowly && this.inside && !this.worn && !calm() && this.eye.distanceToSquared(to) > 1e-4) this.move = { p: o.position.clone(), q: o.quaternion.clone(), t: 0, takes: 900 };
+      this.eye.copy(to); this.goal.copy(to);
+    },
     /** Go inside or outside. `at`: the painting, as whole() of slop-painting tells it, to have in view from outside. */
     go(inside, at, slowly) {
       const o = this.el.object3D;
       if (slowly && !calm() && !this.worn) this.move = { p: o.position.clone(), q: o.quaternion.clone(), t: 0, takes: 900 }; else this.move = null;
       if (inside && !this.inside) { this.zero = null; this.trail.length = 0; }
-      this.inside = inside;
+      this.inside = inside; this.eye.copy(this.goal);
       if (!inside && at) this.frame(at, true);
     },
     frame({ middle, balls }, home) {
@@ -195,7 +216,7 @@ function components(AFRAME) {
         far = Math.max(far, y * s + out * Math.hypot(c, 1 / wide) + radius / wide);
         for (const side of [-out, out]) far = Math.max(far, y * s + side * c + (Math.abs(y * c - side * s) + radius) / tall);
       }
-      o.middle.copy(middle); o.far = clamp(far * 1.04, 1.6, 34);
+      o.middle.copy(middle); o.far = clamp(far * 1.04, 1.6, 60);
     },
     /** Look this way, slowly: the view follows the brush while a painting is played. */
     follow(yaw, pitch, near) { if (this.byTurning || this.worn) return; const round = Math.PI * 2, by = ((yaw - this.want.yaw) % round + round * 1.5) % round - Math.PI; this.want.yaw += by * near; this.want.pitch += (clamp(pitch, -HIGHEST, HIGHEST) - this.want.pitch) * near; },
@@ -276,22 +297,22 @@ function components(AFRAME) {
     },
     tick(time, dt) {
       const eye = this.el.sceneEl.querySelector("[slop-eye]").components["slop-eye"], last = eye.trail[eye.trail.length - 1];
-      const on = !!(this.shown && last && (eye.inside || eye.worn));
+      const on = !!(this.shown && last && (eye.inside || eye.worn)), down = this.down && !eye.walking;      // nothing is laid while the painter walks
       this.group.visible = on; this.thread.count = 0;
       if (!on) return;
       const colour = this.c.setRGB(...PALETTE[this.ink].map((v) => v / 255), T.SRGBColorSpace);
       this.ring.material.color.copy(colour); this.dot.material.color.copy(colour);
-      this.dot.visible = this.down;
-      this.ring.material.opacity = this.down ? 1 : 0.55;
-      this.size += ((this.down ? 1 + this.loud * 0.9 : 0.8) - this.size) * clamp(dt / 60, 0, 1);
-      this.group.position.set(eye.eye.x + last.x * 3, eye.eye.y + last.y * 3, eye.eye.z + last.z * 3);
+      this.dot.visible = down;
+      this.ring.material.opacity = down ? 1 : 0.55;
+      this.size += ((down ? 1 + this.loud * 0.9 : 0.8) - this.size) * clamp(dt / 60, 0, 1);
+      this.group.position.fromArray(last.way).multiplyScalar(3).add(eye.eye);
       this.group.scale.setScalar(this.size); this.group.lookAt(eye.eye);
       // the thread: from the last stitch to the needle, along the way the eye has gone since
-      if (!this.from || !this.down) return;
+      if (!this.from || !down) return;
       const way = eye.trail.filter((p) => p.t >= this.from.t), many = Math.min(40, way.length);
       for (let i = 0; i < many; i++) {
-        const p = way[Math.floor(i * way.length / many)];
-        this.thread.setMatrixAt(i, this.m.makeTranslation(eye.eye.x + p.x * this.from.far, eye.eye.y + p.y * this.from.far, eye.eye.z + p.z * this.from.far));
+        const p = way[Math.floor(i * way.length / many)], far = this.from.far;
+        this.thread.setMatrixAt(i, this.m.makeTranslation(eye.eye.x + p.way[0] * far, eye.eye.y + p.way[1] * far, eye.eye.z + p.way[2] * far));
       }
       this.thread.count = many; this.thread.material.color.copy(colour); this.thread.instanceMatrix.needsUpdate = true;
     },
@@ -299,7 +320,7 @@ function components(AFRAME) {
 
   AFRAME.registerComponent("slop-room", {
     init() {
-      // chart paper: a square of ten by ten, five metres wide, over and over
+      // chart paper: a square of ten by ten, over and over. The room holds what is painted from as far off as the painter can go.
       const c = document.createElement("canvas"), n = 960, g = c.getContext("2d");
       c.width = c.height = n;
       g.fillStyle = "#f8f6f1"; g.fillRect(0, 0, n, n);
@@ -307,7 +328,7 @@ function components(AFRAME) {
       g.fillStyle = "#c9c3b9"; for (const at of [0, n - 2]) { g.fillRect(at, 0, 2, n); g.fillRect(0, at, n, 2); }
       const paper = new T.CanvasTexture(c);
       paper.wrapS = paper.wrapT = T.RepeatWrapping; paper.repeat.set(6, 6); paper.colorSpace = T.SRGBColorSpace; paper.anisotropy = Math.min(8, this.el.sceneEl.renderer.capabilities.getMaxAnisotropy());
-      const walls = new T.Mesh(new T.BoxGeometry(30, 30, 30), new T.MeshBasicMaterial({ map: paper, side: T.BackSide })), group = new T.Group();
+      const walls = new T.Mesh(new T.BoxGeometry(40, 40, 40), new T.MeshBasicMaterial({ map: paper, side: T.BackSide })), group = new T.Group();
       walls.position.set(...EYE);
       group.add(walls);
       // the rug the painter stands on: the star that opens a stroke
@@ -372,24 +393,31 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
   const pointers = new Map();
   const down = (on) => { if (on === isDown) return; isDown = on; const now = performance.now(); if (on) presses.push([now, Infinity]); else if (presses.length) presses[presses.length - 1][1] = now; if (presses.length > 60) presses = presses.slice(-30); press(on); };
   const perPixel = () => camera().fov * Math.PI / 180 / Math.max(1, box.clientHeight);
+  // Two fingers come nearer and go further. A hand is never quite still, so they have to move a little before they are
+  // taken to mean it. Of more than two it is the last two: a thumb that holds the tablet may lie on the glass.
+  let pinch = null;                                    // how far apart they were a moment ago, in pixels, and whether they mean it
+  const apart = () => { const [a, b] = [...pointers.values()].slice(-2); return Math.max(40, Math.hypot(a.x - b.x, a.y - b.y)); };
+  // The first finger of a pinch comes down like one that presses the brush. When the second follows at once, it was none.
+  const unpress = () => { if (!isDown || performance.now() - presses[presses.length - 1][0] > 400) return; presses.pop(); isDown = false; press(false); };
   hand.addEventListener("pointerdown", (e) => {
     if (e.button) return;
     if (!locked) try { hand.setPointerCapture(e.pointerId); } catch { /* it has gone already */ }
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, went: 0, at: performance.now() });
-    if (full && eye.inside && pointers.size === 1) down(true);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, went: 0, at: performance.now(), spent: false });
+    if (pointers.size > 1) { pinch = { was: apart(), meant: false }; unpress(); } else if (full && eye.inside) down(true);
   });
   hand.addEventListener("pointermove", (e) => {
     if (locked) { if (Math.hypot(e.movementX, e.movementY) < 300) eye.turn(e.movementX * perPixel(), -e.movementY * perPixel()); return; }      // now and then a browser reports a jump that no hand made
     const p = pointers.get(e.pointerId);
     if (!p) return;
     const dx = e.clientX - p.x, dy = e.clientY - p.y, k = perPixel();
-    if (pointers.size === 2 && !eye.inside) {         // two fingers: nearer or further
-      const [a, b] = [...pointers.values()], was = Math.hypot(a.x - b.x, a.y - b.y);
-      p.x = e.clientX; p.y = e.clientY;
-      if (was > 10) eye.zoom(was / Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)));
+    p.x = e.clientX; p.y = e.clientY; p.went += Math.abs(dx) + Math.abs(dy);
+    if (pinch) {
+      const now = apart();
+      if (pinch.meant) eye.zoom(pinch.was / now); else if (Math.abs(now - pinch.was) > 10) { pinch.meant = true; down(false); } else return;
+      pinch.was = now;
       return;
     }
-    p.x = e.clientX; p.y = e.clientY; p.went += Math.abs(dx) + Math.abs(dy);
+    if (p.spent) return;
     // From outside, the painting is turned by hand. From inside the mouse pushes the view the way it goes, and a finger pulls it, as in other 3D views.
     if (!eye.inside) eye.turn(-dx * 0.006, full ? dy * 0.006 : 0);
     else if (e.pointerType === "mouse") eye.turn(dx * k, -dy * k);
@@ -399,24 +427,44 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
     const p = pointers.get(e.pointerId);
     if (!p) return;
     pointers.delete(e.pointerId);
+    if (pointers.size > 1) pinch = { was: apart(), meant: false };
+    else if (pinch) { for (const left of pointers.values()) left.spent = pinch.meant; pinch = null; }      // the finger that stays a moment longer does not turn the view
     if (!pointers.size) down(false);
     // a click, without moving, hands the mouse over to the view; another one, or Escape, gives it back
     if (e.type === "pointerup" && e.pointerType === "mouse" && full && eye.inside && p.went < 5 && performance.now() - p.at < 350 && !(locked && api.holding)) { if (locked) document.exitPointerLock(); else if (hand.requestPointerLock) { try { const asked = hand.requestPointerLock(); if (asked && asked.catch) asked.catch(() => {}); } catch { /* not here */ } } }
   };
   hand.addEventListener("pointerup", up); hand.addEventListener("pointercancel", up);
-  hand.addEventListener("wheel", (e) => { if (!full || eye.inside) return; e.preventDefault(); eye.zoom(Math.exp(clamp(e.deltaY, -120, 120) * 0.0016)); }, { passive: false });
+  // A pinch on a trackpad comes as a wheel with Ctrl held that turns by very little: a hundredth for each hundredth that the fingers have moved apart.
+  hand.addEventListener("wheel", (e) => { if (!full) return; e.preventDefault(); eye.zoom(Math.exp(clamp(e.deltaY, -120, 120) * (e.ctrlKey && Math.abs(e.deltaY) < 40 ? 0.01 : 0.0016))); }, { passive: false });
+  // Safari has events of its own for a pinch, on a trackpad and on the glass. On the glass the fingers above have seen to it. Here the page is kept from growing, wherever the fingers lie.
+  let grown = 1;
+  const onGesture = (e) => { if (!full) return; e.preventDefault(); const now = e.scale || 1; if (e.type === "gesturechange" && !pointers.size) eye.zoom(grown / now); grown = now; };
+  for (const type of ["gesturestart", "gesturechange"]) document.addEventListener(type, onGesture, { passive: false });
   hand.addEventListener("contextmenu", (e) => { if (full) e.preventDefault(); });
-  const onLock = () => { const was = locked; locked = document.pointerLockElement === hand; if (was !== locked) { if (!locked) { letGo = performance.now(); pointers.clear(); down(false); } steered(locked); } };
+  // When a finger came down on the glass, on the view or on a button. The microphone hears it.
+  const landings = [];
+  addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") return; landings.push(performance.now()); if (landings.length > 40) landings.shift(); }, true);
+  const onLock = () => { const was = locked; locked = document.pointerLockElement === hand; if (was !== locked) { if (!locked) { letGo = performance.now(); pointers.clear(); pinch = null; down(false); } steered(locked); } };
   document.addEventListener("pointerlockchange", onLock);
   const KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "+", "=", "-"]);
   const typing = (e) => e.target.closest && e.target.closest("button, input, select, textarea, a, summary, dialog");
   const onKey = (e) => {
     if (!full || e.ctrlKey || e.metaKey || e.altKey || typing(e)) return;
+    if (e.type === "keyup" && "+=-_".includes(e.key)) for (const k of ["+", "=", "-"]) eye.keys.delete(k);      // the key has another name if Shift was let go first
     if (KEYS.has(e.key)) { if (e.type === "keydown") eye.keys.add(e.key); else eye.keys.delete(e.key); e.preventDefault(); }
     else if (e.key === " " && eye.inside) { if (!e.repeat) down(e.type === "keydown"); e.preventDefault(); }
   };
   addEventListener("keydown", onKey); addEventListener("keyup", onKey);
   addEventListener("blur", () => { eye.keys.clear(); down(false); });
+
+  // What the trail of the eye says of one moment: `what` is "way" or "at". A slow device draws only now and then, so it is worked out from the frames on either side.
+  const then = (t, what) => {
+    const { trail } = eye;
+    let k = trail.length - 1;
+    while (k > 0 && trail[k].t > t) k--;
+    const a = trail[k], b = trail[Math.min(k + 1, trail.length - 1)], f = b.t > a.t ? clamp((t - a.t) / (b.t - a.t), 0, 1) : 0;
+    return a[what].map((v, q) => v + (b[what][q] - v) * f);
+  };
 
   // ---- the sensors of a phone or a tablet
   let sensing = false;
@@ -441,6 +489,7 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
     /** Take the whole window, where the view can be painted in, or sit in the page. */
     open(on) {
       full = on; eye.turning = on;
+      eye.stand([0, 0, 0]);                            // one steps in at the start
       if (!on) { eye.keys.clear(); down(false); if (locked) document.exitPointerLock(); }
       fit();
     },
@@ -458,21 +507,22 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
     async headset() { try { return !!(navigator.xr && await navigator.xr.isSessionSupported("immersive-vr")); } catch { return false; } },
     putOn() { return scene.enterVR(); },
     takeOff() { return scene.exitVR(); },
-    /** Where the eye was between two moments, in half degrees as brush.js keeps it. */
+    /** Where the eye looked between two moments, and from where, as brush.js keeps it: [yaw, pitch], or [yaw, pitch, x, y, z] away from the start. */
     eyeAt(from, to) {
-      const { trail } = eye;
-      if (!trail.length) return eyeOf([Math.sin(eye.yaw) * Math.cos(eye.pitch), Math.sin(eye.pitch), -Math.cos(eye.yaw) * Math.cos(eye.pitch)]);      // on the way in from outside
-      // the middle of a few moments in between. A slow device draws only now and then, so each is worked out from the frames on either side of it.
-      let x = 0, y = 0, z = 0, k = trail.length - 1;
-      for (let i = 5; i-- > 0;) {
-        const t = from + (to - from) * (i + 0.5) / 5;
-        while (k > 0 && trail[k].t > t) k--;
-        const a = trail[k], b = trail[Math.min(k + 1, trail.length - 1)], f = b.t > a.t ? clamp((t - a.t) / (b.t - a.t), 0, 1) : 0;
-        x += a.x + (b.x - a.x) * f; y += a.y + (b.y - a.y) * f; z += a.z + (b.z - a.z) * f;
+      const none = !eye.trail.length, at = none ? eye.eye.toArray() : then(to, "at"), place = at.map((v, q) => clamp(Math.round((v - EYE[q]) / STITCH), -ROAM, ROAM));
+      let way = [Math.sin(eye.yaw) * Math.cos(eye.pitch), Math.sin(eye.pitch), -Math.cos(eye.yaw) * Math.cos(eye.pitch)];      // on the way in from outside
+      if (!none) {                                     // the middle of a few moments in between
+        const some = [0, 1, 2, 3, 4].map((i) => then(from + (to - from) * (i + 0.5) / 5, "way")), sum = [0, 1, 2].map((q) => some.reduce((s, v) => s + v[q], 0));
+        way = Math.hypot(...sum) > 0.1 ? sum : some[0];
       }
-      if (Math.hypot(x, y, z) > 0.1) return eyeOf([x, y, z]);
-      return eyeOf([trail[k].x, trail[k].y, trail[k].z]);
+      return [...eyeOf(way), ...(place.some((v) => v !== 0) ? place : [])];
     },
+    /** Whether the painter walked between two moments. The brush is up meanwhile. */
+    walkedIn(from, to) { if (!eye.trail.length) return false; const a = then(from, "at"), b = then(to, "at"); return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > 0.01; },
+    /** Whether a finger came down on the glass just before or between two moments, so that it is heard between them: sound reaches the page a little late. */
+    touchedIn(from, to) { return landings.some((t) => t > from - 90 && t < to + 20); },
+    /** Go and stand where the painter stood, from what is kept with a slice. */
+    standAt(kept) { eye.stand(standOf(kept), true); },
     /** For what share of the time between two moments the brush was held down, 0 to 1. */
     downAt(from, to) { let sum = 0; for (const [a, b] of presses) sum += Math.max(0, Math.min(b, to) - Math.max(a, from)); return sum / (to - from); },
     /** Turn the view towards a direction kept in half degrees, a little at a time. */
