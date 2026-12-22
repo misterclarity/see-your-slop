@@ -144,6 +144,13 @@ with sync_playwright() as pw:
       guide: !document.getElementById('legend-solid').hidden && !document.getElementById('legend-sound').hidden, off: ['play', 'sound-share', 'save'].every((id) => document.getElementById(id).disabled) }; }""")
     check(first == {"version": True, "say": "Nothing is painted yet.", "open": "Paint in 3D", "overflow": 0, "colours": ["#f8f6f1", "#1c1a1b"], "hidden": True, "guide": True, "off": True}, "a sound is drawn in 3D unless Flat is chosen, and the stage waits for the first sound", first)
 
+    phone.set_viewport_size({"width": 320, "height": 560}); phone.wait_for_timeout(200)
+    check(phone.evaluate("document.documentElement.scrollWidth") == 320, "the page fits the narrowest phone", phone.evaluate("document.documentElement.scrollWidth"))
+    # on its side, More has room for everything
+    phone.set_viewport_size({"width": 780, "height": 360}); phone.click("#stage-open"); phone.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000); phone.click("#st-more")
+    cut = phone.evaluate("() => { const over = (e) => { const r = e.getBoundingClientRect(); return !r.width || r.left < 0 || r.right > innerWidth || r.top < 56 || r.bottom > innerHeight; }, set = document.getElementById('st-set'); return [[...document.querySelectorAll('#st-main > button:not([hidden]), #st-set > .row')].filter(over).map((e) => e.id || e.textContent.trim().slice(0, 20)), set.scrollHeight - set.clientHeight]; }")
+    check(cut == [[], 0], "a phone on its side: More shows all of the controls", cut)
+
     # ---- a tablet that is turned: the view goes where it points, whichever way it is held
     phone.close(); context.close()
     for name, width, height, screen in [("upright", 380, 520, 0), ("on its left side", 520, 380, 90), ("on its right side", 520, 380, 270)]:
@@ -178,6 +185,29 @@ with sync_playwright() as pw:
             # back in the page: the painting stands there, seen from outside
             page.click("#stage-close"); page.wait_for_timeout(500)
             check(stats(page)[1:4] == ["1stroke", "8notes", "A3 to A4lowest and highest note"] and page.inner_text("#stage-open") == "Step inside" and not page.evaluate("document.querySelector('main > header').inert") and page.inner_text("#note").startswith("Painted in 3D."), "Done: the page has the painting and counts what is in it", [stats(page), page.inner_text("#note")])
+            # a finger as the brush: held down twice, and wandering over the glass, while the tablet turns
+            tablet.turn(200); page.click("#stage-open"); page.wait_for_function(f"() => {EYE}.byTurning && {EYE}.inside && !{EYE}.move", timeout=15000)
+            page.click("#st-more"); page.click("label[for='brush-press']"); page.click("#st-more"); page.click("#st-go")
+            page.wait_for_function("() => document.getElementById('stage-say').textContent.startsWith('Hold a finger down to paint.')", timeout=15000)
+            touch = lambda kind, x=0, y=0: tablet.cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [] if kind == "touchEnd" else [{"x": x, "y": y}]})
+            began, down = time.time(), False
+            while time.time() - began < 6.4:
+                t = time.time() - began; want = 1.3 < t < 3 or 4.2 < t < 5.7
+                tablet.turn(200 + 20 * t)
+                if want != down:
+                    touch("touchStart", 300, 200) if want else touch("touchEnd"); down = want
+                elif want:
+                    touch("touchMove", 300 - 60 * (t % 1.5), 200)
+                time.sleep(0.03)
+            if down:
+                touch("touchEnd")
+            page.click("#st-go"); page.wait_for_timeout(400); _, both = painted(page)
+            fresh = both["strokes"][1:] if both else []
+            check(len(fresh) == 2 and all(3 <= b - a <= 16 for a, b in fresh), "a finger as the brush: held down twice, it adds two strokes", fresh)
+            if len(fresh) == 2:
+                turned = [(both["yaw"][b - 1] - both["yaw"][a]) / max(1, b - a - 1) for a, b in fresh]
+                apart = both["yaw"][fresh[1][0]] - both["yaw"][fresh[0][0]]
+                check(all(1.3 < v < 3.8 for v in turned) and 35 < apart < 85, "a finger as the brush: the paint goes where the tablet points, not where the finger slides", [turned, apart])
         page.close(); context.close()
 
     # ---- a computer: the mouse, a sound file, the brush that is pressed
@@ -319,6 +349,7 @@ with sync_playwright() as pw:
     claude = MAKER + """window.saved = []; window.claude = { use: async (name) => (name === 'downloads' ? { save: async ({ filename, data }) => { saved.push([filename, data.size, data.type]); } } : null) };"""
     context, hosted = new(620, 460, script=claude)
     hosted.goto(URL + "#sound"); ready(hosted)
+    check(not hosted.is_visible("#paint-start") and not hosted.is_visible("#stage-open") and hosted.inner_text("#note") == "Choose a sound file above to paint with.", "inside Claude: the stage is offered once there is a sound to paint with", hosted.inner_text("#note"))
     hosted.set_input_files("#sound-file", str(SONG)); hosted.wait_for_function("() => document.getElementById('sound-status').textContent.startsWith('Read ')", timeout=20000)
     hosted.click("#stage-open"); hosted.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000)
     check(not hosted.is_visible("#st-go") and hosted.is_visible("#st-with"), "inside Claude: no microphone, but a sound file can be painted with")

@@ -9,7 +9,7 @@ import { openEar, playSound } from "./audio.js";
 import { EYE, Path, strokesOf, wander } from "./brush.js";
 import { SOLIDS, partsOf } from "./solid.js";
 import { Go, MOST, blank, inLook, join, packPainting, takeBack, trimmed, unpackPainting } from "./painting.js";
-import { askSensors, createStage } from "./stage.js";
+import { allows, askSensors, createStage } from "./stage.js";
 import { glbOf, stlOf } from "./model.js";
 
 /**
@@ -84,7 +84,7 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
   }
   async function wake() {
     try {
-      if (!full || awake || !navigator.wakeLock) return;
+      if (!full || awake || !navigator.wakeLock || !allows("screen-wake-lock")) return;
       const lock = await navigator.wakeLock.request("screen");
       if (!full) { lock.release(); return; }
       awake = lock; lock.addEventListener("release", () => { if (awake === lock) awake = null; });
@@ -122,7 +122,7 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
     if (doing && doing.kind === "play") { say(""); return; }
     const touch = matchMedia("(pointer: coarse)").matches, steers = document.pointerLockElement === hand;
     const looking = stage.byTurning ? "Turn to look around." : steers ? "The mouse steers. Escape lets it go." : touch ? "Drag to look around." : "Drag to look around, or click once and the mouse steers.";
-    if (!doing) { say(empty() || laid ? `${looking} Then start painting.` : looking); return; }
+    if (!doing) { say(!empty() && !laid ? looking : window.claude && !source ? `${looking} To paint, press Done and choose a sound file.` : `${looking} Then start painting.`); return; }
     say(`${byPress() ? (touch ? "Hold a finger down to paint." : "Hold the mouse button or the space bar to paint.") : doing.kind === "ear" ? "Listening. Each sound is laid where you look." : "The sound is laid where you look."} ${looking}`, { passing: true });
   }
   // The buttons, as they fit what is going on.
@@ -139,6 +139,7 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
     $("st-clear").disabled = none && !source;
     $("st-share").disabled = $("st-save").disabled = none;
     $("stage-open").textContent = none ? "Paint in 3D" : "Step inside";
+    $("stage-open").hidden = !!window.claude && none && !source;      // there is then nothing to do inside
     if (stage) {
       stage.holding = at && byPress();
       stage.needle.shown = full && kind !== "play";

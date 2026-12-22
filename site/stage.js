@@ -35,12 +35,14 @@ export function loadAFrame() {
   });
 }
 
+/** Whether this page may use something at all. A page shown inside another site may be refused it from the start; asking would only fail. */
+export function allows(name) { const policy = document.permissionsPolicy || document.featurePolicy; return !policy || !policy.allowsFeature || policy.allowsFeature(name); }
 /**
  * Ask whether the page may feel the device turn. Call it in a tap: iPads and iPhones ask the person first. Resolves to
  * whether it may; a computer without sensors says yes and then sends nothing.
  */
 export async function askSensors() {
-  if (!("DeviceOrientationEvent" in window) || !window.isSecureContext) return false;
+  if (!("DeviceOrientationEvent" in window) || !window.isSecureContext || !allows("accelerometer") || !allows("gyroscope")) return false;
   try { return !DeviceOrientationEvent.requestPermission || await DeviceOrientationEvent.requestPermission() === "granted"; } catch { return false; }
 }
 
@@ -144,7 +146,7 @@ function components(AFRAME) {
       } else if (x || y) { this.orbit.round += x; this.orbit.high = clamp(this.orbit.high + y, -1.35, 1.35); this.orbit.spin = false; }
     },
     zoom(by) { if (!this.inside) { this.orbit.far = clamp(this.orbit.far * by, 1.2, 40); this.orbit.spin = false; } },
-    /** Go inside or outside. `at`: the ball the painting fits in, seen from outside. */
+    /** Go inside or outside. `at`: the painting, as whole() of slop-painting tells it, to have in view from outside. */
     go(inside, at, slowly) {
       const o = this.el.object3D;
       if (slowly && !calm() && !this.worn) this.move = { p: o.position.clone(), q: o.quaternion.clone(), t: 0, takes: 900 }; else this.move = null;
@@ -152,10 +154,18 @@ function components(AFRAME) {
       this.inside = inside;
       if (!inside && at) this.frame(at, true);
     },
-    frame({ middle, radius }, home) {
-      const o = this.orbit, camera = this.el.sceneEl.camera, tall = Math.tan(camera.fov * Math.PI / 360), half = Math.atan(Math.min(tall, tall * camera.aspect));
-      o.middle.copy(middle); o.far = clamp(radius / Math.sin(half) * 0.96, 1.6, 34);
+    frame({ middle, balls }, home) {
+      const o = this.orbit, camera = this.el.sceneEl.camera, tall = Math.tan(camera.fov * Math.PI / 360), wide = tall * camera.aspect;
       if (home) { const x = this.eye.x - middle.x, z = this.eye.z - middle.z; o.round = (Math.hypot(x, z) > 0.8 ? Math.atan2(x, z) : 0) + 0.45; o.high = 0.3; o.spin = true; }
+      // As near as it can be while all of it stays in view, from whichever side it is seen as it goes round.
+      const c = Math.cos(o.high), s = Math.sin(o.high);
+      let far = 0;
+      for (const { center, radius } of balls) {
+        const y = center.y - middle.y, out = Math.hypot(center.x - middle.x, center.z - middle.z);
+        far = Math.max(far, y * s + out * Math.hypot(c, 1 / wide) + radius / wide);
+        for (const side of [-out, out]) far = Math.max(far, y * s + side * c + (Math.abs(y * c - side * s) + radius) / tall);
+      }
+      o.middle.copy(middle); o.far = clamp(far * 1.04, 1.6, 34);
     },
     /** Look this way, slowly: the view follows the brush while a painting is played. */
     follow(yaw, pitch, near) { if (this.byTurning || this.worn) return; const round = Math.PI * 2, by = ((yaw - this.want.yaw) % round + round * 1.5) % round - Math.PI; this.want.yaw += by * near; this.want.pitch += (clamp(pitch, -HIGHEST, HIGHEST) - this.want.pitch) * near; },
@@ -210,14 +220,12 @@ function components(AFRAME) {
       while (this.waiting.length) { const [id, part] = this.waiting.shift(); this.build(id, part); if (performance.now() > until) break; }
     },
     finish() { while (this.waiting.length) this.build(...this.waiting.shift()); },
-    /** The ball that holds all of it, or null if there is nothing. */
-    ball() {
+    /** All of it: its middle, and the balls that hold its parts. Null if there is nothing. */
+    whole() {
       this.finish();
       const box = new T.Box3(), balls = [...this.parts.values()].map((m) => m.geometry.boundingSphere);
-      if (!balls.length) return null;
       for (const b of balls) box.expandByPoint(b.center);
-      const middle = box.getCenter(new T.Vector3());
-      return { middle, radius: Math.max(...balls.map((b) => middle.distanceTo(b.center) + b.radius)) };
+      return balls.length ? { middle: box.getCenter(new T.Vector3()), balls } : null;
     },
     remove() { for (const mesh of this.parts.values()) this.drop(mesh); this.material.dispose(); },
   });
@@ -408,11 +416,11 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
     },
     get inside() { return eye.inside; },
     get wearing() { return eye.worn; },
-    view(inside, { slowly = true } = {}) { eye.go(inside, inside ? null : painting.ball() || { middle: new AFRAME.THREE.Vector3(...EYE), radius: 4 }, slowly); if (inside) return; if (locked) document.exitPointerLock(); down(false); },
+    view(inside, { slowly = true } = {}) { eye.go(inside, inside ? null : painting.whole() || { middle: new AFRAME.THREE.Vector3(...EYE), balls: [{ center: new AFRAME.THREE.Vector3(...EYE), radius: 4 }] }, slowly); if (inside) return; if (locked) document.exitPointerLock(); down(false); },
     /** How large the painting is, in metres: [across, high, deep]. */
     size() { painting.finish(); const box = new AFRAME.THREE.Box3(); for (const m of painting.parts.values()) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox); } return box.isEmpty() ? [0, 0, 0] : box.getSize(new AFRAME.THREE.Vector3()).toArray(); },
     /** The painting has changed: seen from outside, it is brought into view again. */
-    reframe() { const ball = painting.ball(); if (ball && !eye.inside) eye.frame(ball, false); },
+    reframe() { const whole = painting.whole(); if (whole && !eye.inside) eye.frame(whole, false); },
     /** Let the sensors turn the view, once askSensors has said they may. */
     sense() { if (!sensing) { sensing = true; addEventListener("deviceorientation", onTurn); } },
     get byTurning() { return eye.byTurning; },

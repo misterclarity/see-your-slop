@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>See Your Slop</title>
-<meta name="claude:search" content="A converter that turns Python, JavaScript or TypeScript source code into a cross-stitch style pattern on chart paper, and a motif editor that works the other way. Paste code and each statement becomes a motif, nested blocks become frames and names become colours; tapping a motif shows its statement character by character. Or build a program from motifs and the page writes the Python or JavaScript. It also draws a sound as tiles for its notes. A code visualiser and block-style visual programming editor, also describable as code as embroidery chart.">
-<meta name="description" content="Paste a GitHub link or some code and see it as a cross-stitch pattern. Each statement is a motif, each nested block a frame, each name a set of colours.">
+<meta name="claude:search" content="A converter that turns Python, JavaScript or TypeScript code into a cross-stitch style pattern on chart paper, and a motif editor that works the other way. Paste code and each statement becomes a motif, nested blocks become frames, names become colours; tapping a motif shows its statement character by character. It also draws sound: sing or play a file and paint its notes in 3D where you look, as ribbon, stitches or ornaments, or draw them flat. A code visualiser, block-style visual programming editor, music visualiser and 3D painting tool.">
+<meta name="description" content="Paste a GitHub link or some code and see it as a cross-stitch pattern, or sing and paint with the sound in 3D. Each statement is a motif, each nested block a frame, each name a set of colours.">
 <meta name="theme-color" content="#f8f6f1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1c1a1b" media="(prefers-color-scheme: dark)">
 <link rel="icon" type="image/png" href="icon.png">
@@ -58,7 +58,7 @@ h2{font-size:1.25rem}
 </style>
 <header class="masthead">
   <h1 id="page-top" tabindex="-1">See Your <span>Slop</span></h1>
-  <p>Read Python, JavaScript or TypeScript as a cross-stitch chart, or write a program by placing motifs. Each statement is a motif, each nested block a frame, each name a set of colours.</p>
+  <p>Read Python, JavaScript or TypeScript as a cross-stitch chart, write a program by placing motifs, or paint with sound in 3D. Each statement is a motif, each nested block a frame, each name a set of colours.</p>
   <canvas id="strip" width="1105" height="133" role="img" aria-label="A row of the ten motifs used in the patterns"></canvas>
   <div class="row mode" role="radiogroup" aria-labelledby="l-mode">
     <span class="label" id="l-mode">Start from</span>
@@ -281,6 +281,11 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
   .full #stage-bar.open #st-set{overflow:auto;overscroll-behavior:contain}
   .full #st-set > .row{width:min(420px,100%)}
 }
+@media (max-height:560px) and (min-width:600px){          /* a phone on its side */
+  .full #stage-bar{gap:8px;padding:8px}
+  .full #st-set > .row{width:auto;padding:5px 8px}
+  .full #st-main button{padding-inline:9px}
+}
 #guide-toggle{background:#e9c438;color:#262426}      /* the yellow of the patterns, in both themes */
 /* Save image opens this box: a request for a donation first, then the picture. */
 dialog.box{border:2px solid var(--ink);border-radius:0;background:var(--sheet);color:var(--ink);padding:0;width:min(520px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto}
@@ -294,8 +299,9 @@ dialog.box hr{border:0;border-top:1px solid var(--rule);margin:2px 0;width:100%}
 dialog.box .row{gap:8px}
 dialog.box .end{justify-self:end}
 /* Sound to draw: the microphone or a sound file, and a strip of the newest tiles while listening. */
+#sound,#sound .row{min-width:0}      /* the file picker is wider than a small phone, and may shrink */
 #sound .row{gap:8px;align-items:center}
-#sound-file{font:inherit;max-width:100%}
+#sound-file{font:inherit;min-width:0;max-width:100%}
 #sound-status{margin:10px 0 0;min-height:1.5em}
 #live{border:2px solid var(--ink);background:#f8f6f1;line-height:0;margin-top:10px}
 #live canvas{display:block;width:100%;height:auto}
@@ -1115,6 +1121,7 @@ function soundButtons() {
   const space = inSpace(), ready = mode === "sound" && !ear && (space ? studio.slices.length > 0 && !["ear", "file"].includes(studio.doing) : sounding());
   $("play").disabled = $("sound-share").disabled = !ready;
   if (space) saveBtn.disabled = !ready;
+  $("paint-start").hidden = !space || (!!window.claude && !studio.holds);
   $("play").textContent = (space ? studio.doing === "play" : playing && playing.whole) ? "Stop" : "Play";
   $("tapped-play").textContent = playing && !playing.whole ? "Stop" : "Play this";
   $("tapped-play").disabled = !ready;
@@ -1231,7 +1238,7 @@ $("paint-start").addEventListener("click", () => studio.open());
 // Which parts of the page belong to a sound in 3D, and which to a flat one.
 function soundView() {
   const sound = mode === "sound", space = inSpace();
-  $("sound-hint-solid").hidden = $("paint-start").hidden = !space;
+  $("sound-hint-solid").hidden = !space;
   $("sound-hint-flat").hidden = space;
   $("mic-start").hidden = space || !!ear || !!window.claude;
   $("opt-style").hidden = sound;                          // the styles are for code;
