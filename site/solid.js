@@ -14,7 +14,7 @@
 // Nothing here knows of A-Frame. A stroke becomes a list of parts, a second of sound each, and a part can build its
 // shape as plain arrays: stage.js shows them, model.js writes them to a file.
 
-import { BEADS, RELIEF, RIBBON_HALF as HALF, RIBBON_NONE as NONE, RIBBON_ROWS as ROWS, STAND, eventsOf, liftOf, medallion, noteColours, noteTile, ribbon, starTile } from "./sound.js";
+import { RELIEF, RIBBON_HALF as HALF, RIBBON_NONE as NONE, RIBBON_ROWS as ROWS, SLOT, STAND, beadTile, eventsOf, liftOf, medallion, noteColours, noteTile, ribbon, starTile } from "./sound.js";
 import { EYE, LEAD, ROOM, STITCH, pathOf } from "./brush.js";
 
 /** The looks, in the order they are offered; a painting keeps the number. */
@@ -30,14 +30,21 @@ const GAP = 0.04;                             // the seam round each block, as a
  * 0 to 15), and three corners for each triangle. Blocks are closed and wound outwards. A flat stitch of cloth is two
  * triangles that are meant to be seen from both sides; `seam` says which corner of the stitch a corner is, from 1 to
  * 4, so that the seams between stitches can be drawn on the cloth. It is 0 for a block.
+ *
+ * A symbol can be told from what is around it, so that it can turn by itself (disco.js): `slot` says which of the
+ * symbols of its slice a corner belongs to (SLOT in sound.js, 0 for none), and `crowd` is the list of them:
+ * { slot, kind, at, axis, size, flat, round, level, rows }: its middle, what it turns round, how far it reaches in
+ * metres, whether it lies on the cloth, whether it is a solid, how loud it is, and its stitches as in the flat drawing.
  */
 export class Shape {
-  constructor(corners = 512, triangles = 768) { this.at = new Float32Array(corners * 3); this.ink = new Uint8Array(corners); this.seam = new Uint8Array(corners); this.faces = new Uint32Array(triangles * 3); this.corners = 0; this.triangles = 0; }
+  constructor(corners = 512, triangles = 768) { this.at = new Float32Array(corners * 3); this.ink = new Uint8Array(corners); this.seam = new Uint8Array(corners); this.slot = new Uint8Array(corners); this.faces = new Uint32Array(triangles * 3); this.corners = 0; this.triangles = 0; this.own = 0; this.crowd = []; }
   room(corners, triangles) {
-    if ((this.corners + corners) * 3 > this.at.length) { const n = Math.max(this.corners * 2, this.corners + corners) * 3, a = new Float32Array(n), b = new Uint8Array(n / 3), c = new Uint8Array(n / 3); a.set(this.at); b.set(this.ink); c.set(this.seam); this.at = a; this.ink = b; this.seam = c; }
+    if ((this.corners + corners) * 3 > this.at.length) { const n = Math.max(this.corners * 2, this.corners + corners); for (const [name, wide] of [["at", 3], ["ink", 1], ["seam", 1], ["slot", 1]]) { const more = new this[name].constructor(n * wide); more.set(this[name]); this[name] = more; } }
     if ((this.triangles + triangles) * 3 > this.faces.length) { const f = new Uint32Array(Math.max(this.faces.length * 2, (this.triangles + triangles) * 3)); f.set(this.faces); this.faces = f; }
   }
-  corner(x, y, z, ink, seam = 0) { const c = this.corners++; this.at[c * 3] = x; this.at[c * 3 + 1] = y; this.at[c * 3 + 2] = z; this.ink[c] = ink; this.seam[c] = seam; return c; }
+  corner(x, y, z, ink, seam = 0) { const c = this.corners++; this.at[c * 3] = x; this.at[c * 3 + 1] = y; this.at[c * 3 + 2] = z; this.ink[c] = ink; this.seam[c] = seam; this.slot[c] = this.own; return c; }
+  /** Add a symbol: `one` tells about it, and what `build` adds to the shape belongs to it. */
+  symbol(one, build) { this.crowd.push(one); this.own = one.slot; build(); this.own = 0; }
   face(a, b, c, d) { const f = this.faces, t = this.triangles * 3; f[t] = a; f[t + 1] = b; f[t + 2] = c; f[t + 3] = a; f[t + 4] = c; f[t + 5] = d; this.triangles += 2; }
   // Eight corners were just added, the lower four and then the upper four, each going round to the left as seen from above.
   block(first) {
@@ -45,7 +52,7 @@ export class Shape {
     this.face(a + 4, a + 5, a + 6, a + 7); this.face(a + 3, a + 2, a + 1, a);
     this.face(a, a + 1, a + 5, a + 4); this.face(a + 1, a + 2, a + 6, a + 5); this.face(a + 2, a + 3, a + 7, a + 6); this.face(a + 3, a, a + 4, a + 7);
   }
-  done() { return { at: this.at.slice(0, this.corners * 3), ink: this.ink.slice(0, this.corners), seam: this.seam.slice(0, this.corners), faces: this.faces.slice(0, this.triangles * 3) }; }
+  done() { const n = this.corners; return { at: this.at.slice(0, n * 3), ink: this.ink.slice(0, n), seam: this.seam.slice(0, n), slot: this.slot.slice(0, n), faces: this.faces.slice(0, this.triangles * 3), crowd: this.crowd }; }
 }
 // A shade for a stitch, always the same for the same place: wool is never quite even.
 const shade = (a, b, c = 0) => ((Math.imul(a + 7, 73856093) ^ Math.imul(b + 131, 19349663) ^ Math.imul(c + 17, 83492791)) >>> 9 & 15) << 3;
@@ -123,11 +130,12 @@ function roomFor({ spot, up }, c) {
   return true;
 }
 function sew(shape, points, cloth, from, to) {
-  const { ink, high } = cloth, { spot } = points, p = new Float64Array(24);
+  const { ink, high, slot } = cloth, { spot } = points, p = new Float64Array(24);
   for (let u = from; u < to; u++) for (let row = 0; row < ROWS; row++) {
     const c0 = (u - cloth.from) * ROWS + row, i = ink[c0];
     if (i === NONE) continue;
     const h = high[c0], tone = i | shade(u, row - HALF), c = (u - points.from) * LINES + row;      // point c is this row's near side at this place; c + 1 its other side, c + LINES the next place
+    shape.own = slot[c0];
     // the cloth itself
     shape.room(12, 14);
     const flat = shape.corners;
@@ -145,6 +153,18 @@ function sew(shape, points, cloth, from, to) {
     }
     shape.block(k);
   }
+  shape.own = 0;
+}
+// The symbols of a piece of the ribbon, for the disco. Each lies on the cloth, in the middle of one of its stitches, and turns like a record on it.
+function onCloth(p, points, key) {
+  const add = (slot, rows, v) => {
+    const c = (p.x + (p.w >> 1) - points.from) * LINES + v + HALF, four = [c, c + 1, c + LINES, c + LINES + 1], mean = (list) => [0, 1, 2].map((q) => four.reduce((sum, one) => sum + list[one * 3 + q], 0) / 4);
+    return { slot, kind: p.kind, at: mean(points.spot), axis: unit(mean(points.up)), size: p.w / 2 * STITCH, flat: true, round: false, level: p.level ?? 2, rows };
+  };
+  if (p.kind === "star") return [add(SLOT.star, starTile(key), 0)];
+  if (p.kind === "medal") return [add(SLOT.medal, medallion(p.s, p.level), 0)];
+  if (p.kind === "chord") return p.notes.map((note, m) => add(SLOT.chord + m, noteTile(note), p.notes.length === 1 ? 0 : m ? -3 : 3));
+  return p.kind === "bead" ? [add(SLOT.bead, beadTile(p.level, p.inks[0]), liftOf(p))] : [];
 }
 const CORNERS = [[GAP, GAP], [1 - GAP, GAP], [1 - GAP, 1 - GAP], [GAP, 1 - GAP]];
 // The same for printing: a slab one stitch thick, closed on all sides, with the blocks set into it. `cloth` reaches a stitch further than from and to, where there is more.
@@ -217,12 +237,13 @@ function stitch(shape, path, p, key) {
   const f = turned(standAt(path, p.x + p.w / 2), -0.36, 0.3);
   if (p.beat) for (let dx = -1; dx <= 1; dx++) block(shape, f, dx, -6, 0.5, HALFBLOCK, HALFBLOCK, 0.5, BLACK | shade(dx, 7, p.k));
   if (p.kind === "quiet") return;
-  if (p.kind === "star") { if (printing) block(shape, f, 0, 0, -0.4, 4.5, 4.5, 0.5, key[0]); raise(shape, f, starTile(key), (x, y) => 2.6 - 0.45 * Math.max(Math.abs(x - 4), Math.abs(y - 4)), 1); return; }
+  const symbol = (slot, g, rows, high, seed) => shape.symbol({ slot, kind: p.kind, at: g.at, axis: g.out, size: p.w / 2 * STITCH, flat: false, round: false, level: p.level ?? 2, rows }, () => raise(shape, g, rows, high, seed));
+  if (p.kind === "star") { if (printing) block(shape, f, 0, 0, -0.4, 4.5, 4.5, 0.5, key[0]); symbol(SLOT.star, f, starTile(key), (x, y) => 2.6 - 0.45 * Math.max(Math.abs(x - 4), Math.abs(y - 4)), 1); return; }
   const up = STAND[p.level];
   if (printing && p.kind !== "bead") for (const y of p.kind === "chord" && p.notes.length > 1 ? [3, -3] : [0]) block(shape, moved(f, 0, y), 0, 0, -0.4, p.w / 2, p.w / 2, 0.5, p.inks[0]);      // a plate to hold the blocks
-  if (p.kind === "medal") raise(shape, f, medallion(p.s, p.level), (x, y) => RELIEF[Math.max(Math.abs(x - 4), Math.abs(y - 4))] * up, p.k);
-  else if (p.kind === "chord") p.notes.forEach((note, m) => raise(shape, moved(f, 0, p.notes.length === 1 ? 0 : m ? -3 : 3), noteTile(note), (x, y) => (2 - 0.3 * Math.max(Math.abs(x - 2), Math.abs(y - 2))) * up, note));
-  else raise(shape, moved(f, 0, liftOf(p)), BEADS[p.level].map((r) => [...r].map((c) => (c === "#" ? p.inks[0] : 0))), (x, y) => (x === 1 && y === 1 ? 2 : 1.5) * up, p.k);
+  if (p.kind === "medal") symbol(SLOT.medal, f, medallion(p.s, p.level), (x, y) => RELIEF[Math.max(Math.abs(x - 4), Math.abs(y - 4))] * up, p.k);
+  else if (p.kind === "chord") p.notes.forEach((note, m) => symbol(SLOT.chord + m, moved(f, 0, p.notes.length === 1 ? 0 : m ? -3 : 3), noteTile(note), (x, y) => (2 - 0.3 * Math.max(Math.abs(x - 2), Math.abs(y - 2))) * up, note));
+  else symbol(SLOT.bead, moved(f, 0, liftOf(p)), beadTile(p.level, p.inks[0]), (x, y) => (x === 1 && y === 1 ? 2 : 1.5) * up, p.k);
 }
 // Ornaments are a little smaller than their room and turned, so that three of their sides show from where the painter stands.
 const SMALL = 0.8 * STITCH;
@@ -249,33 +270,38 @@ function cube(shape, f, tile, core, size, seed) {
 }
 function ornament(shape, path, p, key) {
   const g = standAt(path, p.x + p.w / 2), f = turned(g), one = (x, y, z, ink, size = SMALL) => { block(shape, f, x, y, z, HALFBLOCK, HALFBLOCK, HALFBLOCK, ink | shade(x, y, z + p.k), size); if (printing) rod(shape, f, x, y, z, ink, size); };
+  const symbol = (slot, h, rows, size, build) => shape.symbol({ slot, kind: p.kind, at: h.at, axis: h.up, size: p.w / 2 * size, flat: false, round: true, level: p.level ?? 2, rows }, build);
   if (p.beat) block(shape, g, 0, -7.4, 0, 1.5, 0.45, 0.45, BLACK | shade(0, 7, p.k));
   if (p.kind === "quiet") return;
   if (p.kind === "star") {                         // three stars that cross
     const star = starTile(key);
-    for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) { const ink = star[4 - b][a + 4]; if (!ink) continue; one(a, b, 0, ink); if (a) one(0, b, a, ink); if (b && a) one(a, 0, b, ink); }
+    symbol(SLOT.star, f, star, SMALL, () => { for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) { const ink = star[4 - b][a + 4]; if (!ink) continue; one(a, b, 0, ink); if (a) one(0, b, a, ink); if (b && a) one(a, 0, b, ink); } });
     return;
   }
-  if (p.kind === "chord") { p.notes.forEach((note, m) => cube(shape, turned(moved(g, 0, p.notes.length === 1 ? 0 : m ? -3 : 3)), noteTile(note), noteColours(note)[1], SMALL * 0.9, note)); return; }
+  if (p.kind === "chord") { p.notes.forEach((note, m) => { const h = turned(moved(g, 0, p.notes.length === 1 ? 0 : m ? -3 : 3)), tile = noteTile(note); symbol(SLOT.chord + m, h, tile, SMALL * 0.9, () => cube(shape, h, tile, noteColours(note)[1], SMALL * 0.9, note)); }); return; }
   if (p.kind === "bead") {                         // one block, a cross, a cube with holes in its sides, a whole cube
     const h = { ...f, at: moved(g, 0, liftOf(p)).at }, size = STITCH * 0.92;
-    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
-      const d = Math.abs(a) + Math.abs(b) + Math.abs(c);
-      if (printing && !d) block(shape, h, 0, 0, 0, HALFBLOCK, HALFBLOCK, HALFBLOCK, p.inks[0], size);
-      if (p.level === 0 ? d === 0 : p.level === 1 ? d <= 1 : p.level === 2 ? d >= 2 : d >= 1) block(shape, h, a, b, c, HALFBLOCK, HALFBLOCK, HALFBLOCK, p.inks[0] | shade(a, b, c + p.k), size);
-    }
+    symbol(SLOT.bead, h, beadTile(p.level, p.inks[0]), size, () => {
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
+        const d = Math.abs(a) + Math.abs(b) + Math.abs(c);
+        if (printing && !d) block(shape, h, 0, 0, 0, HALFBLOCK, HALFBLOCK, HALFBLOCK, p.inks[0], size);
+        if (p.level === 0 ? d === 0 : p.level === 1 ? d <= 1 : p.level === 2 ? d >= 2 : d >= 1) block(shape, h, a, b, c, HALFBLOCK, HALFBLOCK, HALFBLOCK, p.inks[0] | shade(a, b, c + p.k), size);
+      }
+    });
     return;
   }
   const m = medallion(p.s, p.level), tile = Array.from({ length: 5 }, (_, y) => m[y + 2].slice(2, 7)), ring = p.e.kind === "note" ? p.inks[1] : BLACK;
-  cube(shape, f, tile, p.inks[1], SMALL, p.k);
-  for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) for (let c = -3; c <= 3; c++) {       // the cage: the edges of a cube of 7. Nothing, a block in the middle of each, every other block, whole
-    const edges = (Math.abs(a) === 3) + (Math.abs(b) === 3) + (Math.abs(c) === 3);
-    if (edges < 2) continue;
-    const along = Math.abs(a) !== 3 ? a : Math.abs(b) !== 3 ? b : Math.abs(c) !== 3 ? c : 3;
-    if (p.level >= 3 || (p.level === 2 && along % 2 !== 0) || (p.level === 1 && along === 0)) one(a, b, c, ring);
-  }
-  if (p.e.kind === "note" && p.s.bright >= 1) for (const s of [-4, 4]) { one(s, 0, 0, p.inks[0]); one(0, s, 0, p.inks[0]); one(0, 0, s, p.inks[0]); }
-  if (p.e.kind === "note" && p.s.bright >= 2) for (const a of [-4, 4]) for (const b of [-4, 4]) for (const c of [-4, 4]) one(a, b, c, p.inks[0]);
+  symbol(SLOT.medal, f, m, SMALL, () => {
+    cube(shape, f, tile, p.inks[1], SMALL, p.k);
+    for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) for (let c = -3; c <= 3; c++) {       // the cage: the edges of a cube of 7. Nothing, a block in the middle of each, every other block, whole
+      const edges = (Math.abs(a) === 3) + (Math.abs(b) === 3) + (Math.abs(c) === 3);
+      if (edges < 2) continue;
+      const along = Math.abs(a) !== 3 ? a : Math.abs(b) !== 3 ? b : Math.abs(c) !== 3 ? c : 3;
+      if (p.level >= 3 || (p.level === 2 && along % 2 !== 0) || (p.level === 1 && along === 0)) one(a, b, c, ring);
+    }
+    if (p.e.kind === "note" && p.s.bright >= 1) for (const s of [-4, 4]) { one(s, 0, 0, p.inks[0]); one(0, s, 0, p.inks[0]); one(0, 0, s, p.inks[0]); }
+    if (p.e.kind === "note" && p.s.bright >= 2) for (const a of [-4, 4]) for (const b of [-4, 4]) for (const c of [-4, 4]) one(a, b, c, p.inks[0]);
+  });
 }
 
 // ------------------------------------------------------------- pointing at something
@@ -298,8 +324,9 @@ export function symbolsOf(stroke, levels, path = pathOf(stroke.slices, stroke.ey
 /**
  * A stroke of a painting (see strokesOf in brush.js) as parts of a second of sound each: [{ nth, from, to, key, build }].
  * `from` and `to` are slices of the whole painting. `key` says all that the part's shape depends on, so a part whose
- * key has not changed need not be built again. build() returns { at, ink, seam, faces, marks }: see Shape, and `marks`
- * says how many triangles there are up to the end of each slice, so that a part can be shown as it grew.
+ * key has not changed need not be built again. build() returns { at, ink, seam, slot, faces, crowd, marks }: see Shape;
+ * each of the crowd also has the `slice` of the painting it belongs to, and `marks` says how many triangles there are up
+ * to the end of each slice, so that a part can be shown as it grew.
  *   levels   how loud each slice of the painting is, from levelsOf
  *   beats    the slices a beat falls on, as a Set
  *   closed   false while the stroke is still being painted: its end is left open
@@ -309,7 +336,7 @@ export function symbolsOf(stroke, levels, path = pathOf(stroke.slices, stroke.ey
 export function partsOf(stroke, levels, { beats = new Set(), closed = true, thread = true, path = pathOf(stroke.slices, stroke.eyes, stroke.nth, { closed }) } = {}) {
   const pieces = piecesOf(stroke, path, levels, beats), key = keyOf(stroke), many = stroke.slices.length, look = SOLIDS[stroke.look] || SOLIDS[0], woven = look === "ribbon", parts = [];
   // The path is laid as if the painter had stood at the start. The finished shape is set down where they did.
-  const stand = (stroke.stand || []).map((v) => v * STITCH), moved = stand.some((v) => v !== 0), there = (shape) => { if (moved) for (let i = 0; i < shape.at.length; i++) shape.at[i] += stand[i % 3]; return shape; };
+  const stand = (stroke.stand || []).map((v) => v * STITCH), moved = stand.some((v) => v !== 0), there = (shape) => { if (moved) { for (let i = 0; i < shape.at.length; i++) shape.at[i] += stand[i % 3]; for (const one of shape.crowd) one.at = one.at.map((v, q) => v + stand[q]); } return shape; };
   // all that can be seen of one slice, as a number
   const seen = stroke.slices.map((s, k) => {
     const kind = s.kind === "note" ? 2 : s.kind === "noise" ? 1 : 0, off = kind === 2 ? 12 * Math.log2(s.hz / 440) + 69 - s.note : 0;
@@ -325,7 +352,8 @@ export function partsOf(stroke, levels, { beats = new Set(), closed = true, thre
       build() {
         const shape = new Shape(woven ? (to - from) * 27 * 5 : 2048, woven ? (to - from) * 27 * 4 : 3072), marks = [], cloth = woven ? ribbon(pieces, path.n, key, { from, to, end: closed }) : null, points = woven ? sheet(path, from, to) : null;
         for (let one = k; one < end; one++) {              // a slice at a time, noting how many triangles there are after each
-          if (cloth) sew(shape, points, cloth, one ? path.first[one] : 0, one + 1 === many ? path.n : path.first[one + 1]);
+          const had = shape.crowd.length;
+          if (cloth) { sew(shape, points, cloth, one ? path.first[one] : 0, one + 1 === many ? path.n : path.first[one + 1]); for (const [p] of mine) if (p.k === one) shape.crowd.push(...onCloth(p, points, key)); }
           else for (const [p, i] of mine) if (p.k === one) {
             (look === "stitches" ? stitch : ornament)(shape, path, p, key);
             const before = pieces[i - 1];
@@ -335,6 +363,7 @@ export function partsOf(stroke, levels, { beats = new Set(), closed = true, thre
             if (p.kind === "quiet" && thread) string(shape, path, p.x, p.x + p.w, BLACK, 0.16);
             if (p.kind === "chord" && p.notes.length > 1) string(shape, path, p.x, p.x + p.w, p.inks[0], 0.42);
           }
+          for (const symbol of shape.crowd.slice(had)) symbol.slice = stroke.from + one;
           marks.push(shape.triangles);
         }
         return { ...there(shape.done()), marks };

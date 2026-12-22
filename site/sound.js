@@ -527,12 +527,13 @@ export const ground = (u, v, key) => {
  *   end      false while it is still growing: its end is left as wide as it is
  *   cut      [start, end]: where the ribbon does not end but is cut at the edge of a page, and goes on in the next line.
  *            false: it ends there. true: it is cut. "paper": the paper goes on. "held": the last sound does too
- * Returns { ink, high, from }: the ink of each cell, column by column (RIBBON_NONE where there is no ribbon), and how far it stands out in 3D, in stitches.
+ * Returns { ink, high, slot, from }: the ink of each cell, column by column (RIBBON_NONE where there is no ribbon), how far
+ * it stands out in 3D, in stitches, and which symbol of its slice it belongs to: see SLOT, and 0 for the cloth.
  */
 export function ribbon(pieces, n, key, { from = 0, to = n, end = true, cut = [false, false] } = {}) {
   const lo = Math.max(0, from - AROUND), hi = Math.min(n, to + AROUND), many = hi - lo;
-  const ink = new Uint8Array((to - from) * RIBBON_ROWS).fill(RIBBON_NONE), high = new Float32Array((to - from) * RIBBON_ROWS), reach = new Int8Array(many).fill(-9), tint = new Uint8Array(many);
-  const set = (u, v, i, h) => { if (u >= from && u < to && v >= -RIBBON_HALF && v <= RIBBON_HALF) { const c = (u - from) * RIBBON_ROWS + v + RIBBON_HALF; ink[c] = i; high[c] = h; } };
+  const ink = new Uint8Array((to - from) * RIBBON_ROWS).fill(RIBBON_NONE), high = new Float32Array((to - from) * RIBBON_ROWS), slot = new Uint8Array((to - from) * RIBBON_ROWS), reach = new Int8Array(many).fill(-9), tint = new Uint8Array(many);
+  const set = (u, v, i, h, s = 0) => { if (u >= from && u < to && v >= -RIBBON_HALF && v <= RIBBON_HALF) { const c = (u - from) * RIBBON_ROWS + v + RIBBON_HALF; ink[c] = i; high[c] = h; slot[c] = s; } };
   const near = pieces.map((p, i) => [p, i]).filter(([p, i]) => p.x < hi + 2 && (pieces[i + 1] ? pieces[i + 1].x : p.x + p.w) > lo - 2);
   const on = [typeof cut[0] === "string", typeof cut[1] === "string"], held = [cut[0] === "held", cut[1] === "held"], final = pieces.length - 1;
   // the paper: how many rows of it lie beyond the nine of the patterns. The louder, the more.
@@ -564,23 +565,23 @@ export function ribbon(pieces, n, key, { from = 0, to = n, end = true, cut = [fa
     }
   }
   // what lies on it
-  const stamp = (rows, x, v0, h) => rows.forEach((row, y) => { for (let dx = 0; dx < row.length; dx++) if (row[dx]) set(x + dx, v0 - y, row[dx], typeof h === "function" ? h(dx, y) : h); });
+  const stamp = (rows, x, v0, h, s) => rows.forEach((row, y) => { for (let dx = 0; dx < row.length; dx++) if (row[dx]) set(x + dx, v0 - y, row[dx], typeof h === "function" ? h(dx, y) : h, s); });
   const string = (a, b, i) => { for (let u = a; u < b; u++) set(u, 0, i, 0.9); };
   for (const [p, i] of near) {
     if (p.beat) for (let dx = -1; dx <= 1; dx++) { const u = p.x + (p.w >> 1) + dx; if (u >= lo && u < hi) set(u, -(4 + Math.max(reach[u - lo], 0) + 3), 0, 0.9); }
     if (p.kind === "quiet") continue;
-    if (p.kind === "star") { stamp(starTile(key), p.x, 4, 1.4); continue; }
+    if (p.kind === "star") { stamp(starTile(key), p.x, 4, 1.4, SLOT.star); continue; }
     const up = STAND[p.level];
-    if (p.kind === "medal") stamp(medallion(p.s, p.level), p.x, 4, (x, y) => RELIEF[Math.max(Math.abs(x - 4), Math.abs(y - 4))] * 0.8 * up);
-    else if (p.kind === "chord") p.notes.forEach((note, m) => stamp(noteTile(note), p.x, p.notes.length === 1 ? 2 : m ? -1 : 5, 1.4 * up));
-    else stamp(BEADS[p.level].map((r) => [...r].map((c) => (c === "#" ? p.inks[0] : 0))), p.x, 1 + liftOf(p), 1.5 * up);
+    if (p.kind === "medal") stamp(medallion(p.s, p.level), p.x, 4, (x, y) => RELIEF[Math.max(Math.abs(x - 4), Math.abs(y - 4))] * 0.8 * up, SLOT.medal);
+    else if (p.kind === "chord") p.notes.forEach((note, m) => stamp(noteTile(note), p.x, p.notes.length === 1 ? 2 : m ? -1 : 5, 1.4 * up, SLOT.chord + m));
+    else stamp(beadTile(p.level, p.inks[0]), p.x, 1 + liftOf(p), 1.5 * up, SLOT.bead);
     const before = pieces[i - 1];                    // the string, from the piece before it of the same sound
     if (p.kind !== "medal" && before && before.e === p.e) string(before.x + before.w, p.x, p.inks[0]);
     if (p.kind === "chord" && p.notes.length > 1) string(p.x, p.x + p.w, p.inks[0]);
     if (held[0] && i === 0) string(0, p.x, p.inks[0]);
     if (held[1] && i === final) string(p.x + p.w, n, p.inks[0]);
   }
-  return { ink, high, from };
+  return { ink, high, slot, from };
 }
 const SIDE = 3;                                      // rows of ground between the edge of the paper and the teeth
 /** The ribbon never reaches further than this many rows from its middle; so many rows it has; and the ink of a cell where there is none. */
@@ -591,6 +592,9 @@ export const STAND = [0.6, 0.8, 1, 1.35], RELIEF = [3, 2.5, 1.9, 1.3, 0.8];
 /** The star that opens a phrase or a stroke, 9 by 9; and the tile of a note, the middle of its medallion. */
 export const starTile = (key) => { const g = glyphGrid("fn", key); return Array.from({ length: 9 }, (_, y) => g.cells.subarray((y + 1) * g.w + 1, (y + 1) * g.w + 10)); };
 export const noteTile = (note) => { const m = medallion({ kind: "note", note, bright: 0 }, 0); return Array.from({ length: 5 }, (_, y) => m[y + 2].slice(2, 7)); };
+export const beadTile = (level, ink) => BEADS[level].map((r) => [...r].map((c) => (c === "#" ? ink : 0)));
+/** The symbols there can be in one slice, by number: the star that opens a stroke, a medallion or a bead, and up to two more notes of a chord. */
+export const SLOT = { star: 1, medal: 2, bead: 2, chord: 3 }, SLOTS = 4;
 /** How much higher a bead sits: a row when its note is a little sharp, a row lower when it is a little flat. */
 export const liftOf = (p) => { const off = p.e.kind === "note" ? 12 * Math.log2(p.s.hz / 440) + 69 - p.e.note : 0; return off > 0.2 ? 1 : off < -0.2 ? -1 : 0; };
 

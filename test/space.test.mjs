@@ -3,10 +3,11 @@
 // The stage itself (A-Frame) is checked in a browser: test/browser/stage_walkthrough.py.
 // Run from the repository root.
 import { ALPHABET } from '../site/pattern.js';
-import { drawSound, levelsOf, noteColours, noteTile, PHRASE_GAP, MAX_SLICES } from '../site/sound.js';
+import { SLOTS, beatOf, drawSound, levelsOf, noteColours, noteTile, PHRASE_GAP, MAX_SLICES } from '../site/sound.js';
 import { EYE, FARTHEST, NEAR, Path, ROAM, STEPS, STITCH, aim, distanceOf, eyeOf, pathOf, roomOf, standOf, strokesOf, wander } from '../site/brush.js';
 import { SOLIDS, TOGETHER, partsOf, symbolsOf } from '../site/solid.js';
 import { NIGHT, lightOf } from '../site/night.js';
+import { beamsOf, evenly, shareFor, shareOut, timeOf } from '../site/disco.js';
 import { Go, MOST, REST, blank, inLook, join, packPainting, takeBack, trimmed, unpackPainting } from '../site/painting.js';
 import { glbOf, sizeOf, stlOf, zipOf } from '../site/model.js';
 
@@ -232,6 +233,62 @@ SOLIDS.forEach((name, look) => {
   check(here.every((o, i) => o.at.every((v, q) => Math.abs(v + [-40, 7, 255][q] * STITCH - there[i].at[q]) < 1e-9)), 'symbols: of a stroke painted from elsewhere they lie there too');
 }
 
+// ---- the disco: each symbol knows its own blocks, its middle and its stitches, and gives light by them
+{
+  const len = (v) => Math.hypot(...v), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], crowds = [[], [], []];
+  let strange = 0, lost = 0, off = 0, sunk = 0, miscounted = 0, tried = 0;
+  for (let n = 0; n < 24; n++) for (const look of [0, 1, 2]) {
+    const p = paint(tune(30, { chords: 0.3, noises: 0.2, rests: 0.2 }), GAZES[['turning steadily', 'turning fast', 'nodding', 'still'][n % 4]], look), lv = levelsOf(p.slices);
+    for (const part of strokesOf(p).flatMap((s) => partsOf(s, lv))) {
+      const { at, ink, seam, slot, faces, marks, crowd } = part.build(), mine = new Map(crowd.map((o) => [`${o.slice} ${o.slot}`, { o, corners: [] }]));
+      crowds[look].push(...crowd);
+      if (slot.length !== ink.length || mine.size !== crowd.length || slot.some((s) => s > SLOTS) || crowd.some((o) => o.slice < part.from || o.slice >= part.to || o.slot < 1)) strange++;
+      let t = 0;
+      const seen = new Set();
+      marks.forEach((end, i) => { for (; t < end * 3; t++) { const c = faces[t]; if (seen.has(c) || !slot[c] || seam[c]) continue; seen.add(c); const one = mine.get(`${part.from + i} ${slot[c]}`); if (one) one.corners.push(c); else strange++; } });
+      for (const { o, corners } of mine.values()) {
+        tried++;
+        const away = corners.map((c) => [0, 1, 2].map((q) => at[c * 3 + q] - o.at[q])), high = away.map((v) => dot(v, o.axis)), stitches = o.rows.reduce((sum, row) => sum + [...row].filter(Boolean).length, 0);
+        if (!corners.length || Math.abs(len(o.axis) - 1) > 1e-6) lost++;
+        // from its middle it reaches as far as it says, to the corners of a square or a cube, and a little further where the cloth spreads in a bend; and a flat one stands on what it turns on
+        const side = Math.max(...away.map((v, k) => len(v.map((x, q) => x - (look < 2 ? o.axis[q] * high[k] : 0)))));
+        if (side > o.size * [2.1, 1.41, 1.73][look]) off++;
+        if (look === 1 && Math.abs(Math.min(...high)) > 1e-5) sunk++;
+        if (look === 1 && corners.length !== stitches * 8) miscounted++;
+        if (look === 0 && corners.length > stitches * 8) miscounted++;
+      }
+    }
+  }
+  check(tried > 2000 && strange === 0 && lost === 0 && off === 0 && sunk === 0 && miscounted === 0, 'disco: the blocks of each symbol are marked as its own, and it says where its middle is and how many stitches it has', { tried, strange, lost, off, sunk, miscounted });
+  const kinds = crowds.map((all) => [...new Set(all.map((o) => `${o.kind} ${o.slot}`))].sort());
+  check(kinds.every((k) => same(k, ['bead 2', 'chord 3', 'chord 4', 'medal 2', 'star 1'])), 'disco: stars, medallions, beads and both notes of a chord take part in every pattern', kinds);
+
+  // as many beams of a colour as its share of the stitches
+  let unfair = 0, aside = 0, down = 0;
+  for (const all of crowds) for (const o of all.slice(0, 400)) {
+    const count = [0, 0, 0, 0, 0, 0]; for (const row of o.rows) for (const i of row) if (i) count[i]++;
+    const there = count.filter(Boolean).length;
+    for (const many of [1, 3, 8]) {                      // none of a colour that it has not, one at least of each that it has, and no beam that would do another colour more justice
+      const got = shareOut(o.rows, many), had = count.map((_, i) => got.filter((g) => g === i).length);
+      if (got.length !== many || had.some((h, i) => (h && !count[i]) || (many >= there && count[i] && !h) || (h > 1 && had.some((other, j) => j !== i && other && count[j] / other > count[i] / (h - 1) + 1e-9)))) unfair++;
+    }
+    const beams = beamsOf(o), sum = [0, 1, 2].map((q) => beams.reduce((s, b) => s + b.way[q], 0) / beams.length);
+    if (beams.some((b) => Math.abs(len(b.way) - 1) > 1e-6 || !count[b.ink] || !(b.far > 0.2 && b.far < 4))) aside++;
+    if (o.round ? beams.length > 3 && len(sum) > 0.45 : beams.some((b) => dot(b.way, o.axis) < 0.1)) down++;
+  }
+  check(unfair === 0 && aside === 0 && down === 0, 'disco: a symbol gives light in its own colours, by how many stitches it has of each; a flat one away from the cloth, a solid all round', { unfair, aside, down });
+  const loud = (level) => beamsOf({ ...crowds[1].find((o) => o.kind === 'medal'), level });
+  check([1, 2, 3].every((l) => loud(l).length >= loud(l - 1).length && loud(l)[0].far > loud(l - 1)[0].far), 'disco: the louder the sound, the more beams, and the further they reach');
+  const most = times(2900, (k) => ({ ...crowds[2][k % crowds[2].length] })), some = shareFor(most.slice(0, 900), 2400);
+  check(shareFor(crowds[0].slice(0, 100), 2400) === 1 && some < 1 && most.slice(0, 900).reduce((n, o) => n + beamsOf(o, some).length, 0) <= 2400 && beamsOf(most[0], 0).length === 1 && evenly(most, 2400).length === 2400 && new Set(evenly(most, 2400)).size === 2400 && most.indexOf(evenly(most, 480)[479]) > 2880 && evenly(most.slice(0, 9), 480).length === 9, 'disco: where there are too many symbols for all the light, it is shared among them', [some]);
+
+  // the time it keeps: no faster than twice a second, whatever beat was found
+  const kept = times(600, (k) => 2 + k * 0.02).map((period) => [period, timeOf(period)]);
+  check(timeOf(null) === 4.5 && kept.every(([p, t]) => t >= 4 && (t === p || p < 4) && Number.isInteger(Math.log2(t / p))), 'disco: it never pulses more than twice a second, and keeps to the beat or to every second one', kept.find(([p, t]) => t < 4));
+  const quick = beatOf(made(times(24, (i) => times([3, 3, 4][i % 3], (k) => (k === [3, 3, 4][i % 3] - 1 ? quiet() : note(57 + [0, 3, 7, 12, 10, 7, 5, 3][i % 8])))).flat()));
+  check(quick && quick.bpm > 130 && timeOf(quick.period) > 6, 'disco: a quick song is danced at half its speed', quick);
+}
+
 // ---- the inks at night: they can be told apart, they stand out from the sky, and paper stays dark
 {
   const lab = (rgb) => { const [r, g, b] = lightOf(rgb), f = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116), x = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.9505), y = f(0.2126 * r + 0.7152 * g + 0.0722 * b), z = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.089); return [116 * y - 16, 500 * (x - y), 200 * (y - z)]; };
@@ -327,13 +384,16 @@ SOLIDS.forEach((name, look) => {
   // seen by night, with and without the rest
   const nights = [[{ night: true }, old], [{ night: true, thread: false }, apart], [{}, apart], [{}, old]].map(([how, p]) => [how, unpackPainting(packPainting(p, how))]);
   check(nights.every(([how, p]) => p && p.night === !!how.night && p.thread === (how.thread !== false)) && kept.night === false && packPainting(old, { night: true }).length <= OLD_LINK.length + 1, 'link: a painting that is seen by night opens by night, and one made earlier by day', nights.map(([, p]) => p && [p.night, p.thread]));
-  check(unpackPainting('M' + OLD_LINK.slice(1)) === null && unpackPainting('Q' + OLD_LINK.slice(1)) === null, 'link: one that asks for what is not known yet opens nothing');
+  // seen in the disco, in the room and by night
+  const discos = [[{ disco: true }, old], [{ disco: true, night: true }, old], [{ disco: true, night: true, thread: false }, apart], [{ night: true }, apart]].map(([how, p]) => [how, p, unpackPainting(packPainting(p, how))]);
+  check(discos.every(([how, p, got]) => got && got.disco === !!how.disco && got.night === !!how.night && got.thread === (how.thread !== false) && seenOf(got) === seenOf(p) && same(eyesSeen(got), eyesSeen(p))) && kept.disco === false && packPainting(old, { disco: true }).length <= OLD_LINK.length + 1, 'link: a painting that is seen in the disco opens there, and one made earlier does not', discos.map(([, , got]) => got && [got.disco, got.night, got.thread]));
+  check(['Q', 'MI', 'MQ', 'MU'].every((head) => unpackPainting(head + OLD_LINK.slice(head.length)) === null), 'link: one that asks for what is not known yet opens nothing');
   // what is not a painting
   let opened = 0, threw = 0;
   const good = packPainting(p);
   for (const text of ['', 'E', 'EA', '!!!', good.slice(0, good.length >> 1), good + '*', 'A'.repeat(13000), null, undefined, 7]) { try { if (unpackPainting(text)) opened++; } catch { threw++; } }
   check(opened === 0 && threw === 0, 'link: one that is cut short or is none opens nothing, and breaks nothing', [opened, threw]);
-  for (let n = 0; n < 3000; n++) { const text = (n % 3 ? 'E' : ['IA', 'IQ', 'JA', 'JQ', 'KA', 'KQ', 'LA', 'LQ'][pick(8)]) + times(pick(60), () => ALPHABET[pick(62)] || 'a').join(''); try { const got = unpackPainting(text); if (got) { const list = parts(got); if (list.some((one) => one.build().at.some((v) => !Number.isFinite(v)))) threw++; } } catch { threw++; } }
+  for (let n = 0; n < 3000; n++) { const text = (n % 3 ? 'E' : ['IA', 'IQ', 'JA', 'JQ', 'KA', 'KQ', 'LA', 'LQ', 'ME', 'Mk', 'NE', 'OE', 'Pk'][pick(13)]) + times(pick(60), () => ALPHABET[pick(62)] || 'a').join(''); try { const got = unpackPainting(text); if (got) { const list = parts(got); if (list.some((one) => one.build().at.some((v) => !Number.isFinite(v)))) threw++; } } catch { threw++; } }
   check(threw === 0, 'link: whatever letters it holds, it opens as a painting that can be drawn, or not at all', threw);
 }
 
