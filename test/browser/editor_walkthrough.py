@@ -3,8 +3,9 @@
 Reads code and taps motifs, builds and edits a program in the motif editor, and
 follows GitHub links. GitHub is not called: its answers are made up here.
 Then loads the copy that is served (tools/stamp.mjs), and that copy with one
-script swapped for an older one or missing. Last, Sound to draw: a second
-browser whose microphone is a stand-in that plays a made-up tune.
+script swapped for an older one or missing. Last, Sound to draw, flat: a second
+browser whose microphone is a stand-in that plays a made-up tune. Sound in 3D has
+a walk-through of its own, stage_walkthrough.py.
 Needs Python with playwright, Node, and Chrome or Chromium. Run from the repository root:
 
     python3 test/browser/editor_walkthrough.py
@@ -262,7 +263,7 @@ with sync_playwright() as pw:
     page.wait_for_selector("#save-box[open]", timeout=5000)
     box = page.evaluate("""() => { const d = document.getElementById('save-box'), a = d.querySelector('a'), r = d.getBoundingClientRect();
       return { href: a.href, target: a.target, rel: a.rel, modal: d.matches(':modal'),
-        order: [...d.querySelectorAll('a, button')].map((e) => e.textContent.trim()),
+        order: [...d.querySelectorAll('a, button')].filter((e) => e.getClientRects().length).map((e) => e.textContent.trim()),
         what: document.getElementById('save-what').textContent, words: d.innerText,
         inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight } }""")
     check(box["href"] == "https://ko-fi.com/misterclarity" and box["target"] == "_blank" and "noopener" in box["rel"], "save: the request links to the Ko-fi page", box)
@@ -290,7 +291,7 @@ with sync_playwright() as pw:
     chart_bytes = pathlib.Path(chart_file.path()).read_bytes()
     check(chart_file.suggested_filename == "code-pattern-chart.pdf" and chart_bytes[:8] == b"%PDF-1.4" and chart_bytes.rstrip().endswith(b"%%EOF") and chart_bytes.count(b"/Type /Page ") >= 2,
           "chart: the save box offers the pattern as a PDF chart to stitch", [chart_file.suggested_filename, len(chart_bytes)])
-    page.wait_for_function("() => document.getElementById('save-chart').textContent === 'Chart saved'", timeout=5000)
+    page.wait_for_function("() => document.getElementById('save-chart').textContent === 'Save a chart to stitch: saved'", timeout=5000)
     check("PDF of " in about and "stitches." in about and page.is_visible("#save-box"), "chart: the box says how many pages and stitches, and stays open", about)
     page.click("#save-close")
     check(not page.is_visible("#save-box"), "save: Close shuts the box without saving")
@@ -658,6 +659,8 @@ with sync_playwright() as pw:
       for (const C of [window.AudioContext, window.webkitAudioContext]) if (C) { const make = C.prototype.createBufferSource; C.prototype.createBufferSource = function () { window.__player.sources++; return make.call(this); }; }
     })()"""
     ear.context.add_init_script(COUNT)
+    FLAT = "(() => { try { if (!localStorage.getItem('see-your-slop:draft:v1')) localStorage.setItem('see-your-slop:draft:v1', JSON.stringify({ v: 1, mode: 'sound', space: { draw: 'flat' } })); } catch { /* no storage here */ } })()"      # as left by someone who chose Flat before
+    ear.context.add_init_script(FLAT)
     ear.goto(URL + "#sound")
     ear.wait_for_selector("#sound:not([hidden])", timeout=15000)
     shown = ear.evaluate("""() => ({ mode: document.querySelector('input[name=mode]:checked').value, read: document.getElementById('read').hidden, style: document.getElementById('opt-style').hidden,
@@ -840,7 +843,7 @@ with sync_playwright() as pw:
 
     # inside Claude a page is not given the microphone: no Start button, and a sound file still works
     hosted = listener.new_context(viewport={"width": 390, "height": 844}).new_page()
-    hosted.add_init_script("window.claude = { use: async () => null };")
+    hosted.add_init_script(FLAT + "; window.claude = { use: async () => null };")
     hosted.on("pageerror", lambda e: sound_errors.append("uncaught: " + str(e)[:300]))
     hosted.goto(URL + "#sound")
     hosted.wait_for_selector("#sound:not([hidden])", timeout=15000)
@@ -861,6 +864,7 @@ with sync_playwright() as pw:
     tapper = pw.chromium.launch(**({"executable_path": chrome} if chrome else {}), args=["--no-sandbox", "--use-fake-ui-for-media-stream",
         "--use-fake-device-for-media-stream", f"--use-file-for-fake-audio-capture={knocked}%noloop"])
     knock = tapper.new_context(viewport={"width": 390, "height": 844}, permissions=["microphone"]).new_page()
+    knock.context.add_init_script(FLAT)
     knock.on("pageerror", lambda e: sound_errors.append("uncaught: " + str(e)[:300]))
     knock.goto(URL + "#sound")
     knock.wait_for_selector("#sound:not([hidden])", timeout=15000)

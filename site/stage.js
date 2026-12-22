@@ -18,6 +18,10 @@ export const AFRAME = "1.8.0";
 const ADDRESS = `https://cdn.jsdelivr.net/npm/aframe@${AFRAME}/dist/aframe-v${AFRAME}.min.js`;
 const SUM = "sha384-d2HJ2eWTxYenz2Vcmsy7gDZW7G2Gq51k1M15G7vv2O/S60nSNYZVjtgGzPnd3sG+";      // of that file, so that nothing else is run in its place
 
+/** Whether this browser can draw in 3D at all. */
+function canDraw() {
+  try { const gl = document.createElement("canvas").getContext("webgl2"); if (!gl) return false; const lose = gl.getExtension("WEBGL_lose_context"); if (lose) lose.loseContext(); return true; } catch { return false; }
+}
 let loading = null;
 /** Load A-Frame, once. */
 export function loadAFrame() {
@@ -168,6 +172,10 @@ function components(AFRAME) {
         s.fragmentShader = "varying vec2 vSeam;\n" + s.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
 { vec2 w = fwidth(vSeam), l = smoothstep(vec2(0.45) - w, vec2(0.45) + w * 0.5, abs(vSeam - 0.5)) * (1.0 - smoothstep(0.12, 0.4, w)); diffuseColor.rgb *= 1.0 - 0.26 * max(l.x, l.y); }`);
       };
+      // something to make the material ready with when the stage is built (see compile below), so that the first stroke does not have to wait for it
+      const g = new T.BufferGeometry(), first = new T.Mesh(g, this.material);
+      g.setAttribute("position", new T.BufferAttribute(new Float32Array(9), 3)); g.setAttribute("color", new T.BufferAttribute(new Uint8Array(9), 3, true)); g.setAttribute("seam", new T.BufferAttribute(new Uint8Array(3), 1));
+      first.visible = false; this.group.add(first);
     },
     /** Show these parts (see partsOf in solid.js) and no others. A part that has not changed is left as it is; the rest are built in the frames that follow. */
     show(parts) {
@@ -286,8 +294,10 @@ function components(AFRAME) {
  *   undo()          a headset's grip was squeezed
  *   steered(on)     the mouse steers without being held, or no longer does
  *   worn(on)        a headset was put on or taken off
+ * Fails if A-Frame cannot be loaded, or, with `cannot` on the error, if the browser has no WebGL.
  */
 export async function createStage(box, hand, { frame = () => {}, press = () => {}, undo = () => {}, steered = () => {}, worn = () => {} } = {}) {
+  if (!canDraw()) throw Object.assign(new Error("This browser cannot draw in 3D."), { cannot: true });
   const AFRAME = await loadAFrame();
   components(AFRAME);
   const make = (parent, tag, attributes) => { const e = document.createElement(tag); for (const [name, value] of Object.entries(attributes)) e.setAttribute(name, value); parent.append(e); return e; };
@@ -312,6 +322,7 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
   const dense = () => scene.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   const fit = () => { if (scene.is("vr-mode")) return; const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return; camera().fov = w >= h ? 60 : clamp(60 + (h / w - 1) * 22, 60, 80); scene.resize(); };
   dense(); fit();
+  scene.renderer.compile(scene.object3D, camera());
   const watch = new ResizeObserver(fit); watch.observe(box);
 
   // every frame
@@ -330,7 +341,7 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
     if (full && eye.inside && pointers.size === 1) down(true);
   });
   hand.addEventListener("pointermove", (e) => {
-    if (locked) { eye.turn(e.movementX * perPixel(), -e.movementY * perPixel()); return; }
+    if (locked) { if (Math.hypot(e.movementX, e.movementY) < 300) eye.turn(e.movementX * perPixel(), -e.movementY * perPixel()); return; }      // now and then a browser reports a jump that no hand made
     const p = pointers.get(e.pointerId);
     if (!p) return;
     const dx = e.clientX - p.x, dy = e.clientY - p.y, k = perPixel();
@@ -413,11 +424,16 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
     eyeAt(from, to) {
       const { trail } = eye;
       if (!trail.length) return eyeOf([Math.sin(eye.yaw) * Math.cos(eye.pitch), Math.sin(eye.pitch), -Math.cos(eye.yaw) * Math.cos(eye.pitch)]);      // on the way in from outside
-      let x = 0, y = 0, z = 0, n = 0;
-      for (const p of trail) if (p.t >= from && p.t <= to) { x += p.x; y += p.y; z += p.z; n++; }
-      if (n && Math.hypot(x, y, z) > 0.1) return eyeOf([x, y, z]);
-      const middle = (from + to) / 2, near = trail.reduce((a, b) => (Math.abs(b.t - middle) < Math.abs(a.t - middle) ? b : a));
-      return eyeOf([near.x, near.y, near.z]);
+      // the middle of a few moments in between. A slow device draws only now and then, so each is worked out from the frames on either side of it.
+      let x = 0, y = 0, z = 0, k = trail.length - 1;
+      for (let i = 5; i-- > 0;) {
+        const t = from + (to - from) * (i + 0.5) / 5;
+        while (k > 0 && trail[k].t > t) k--;
+        const a = trail[k], b = trail[Math.min(k + 1, trail.length - 1)], f = b.t > a.t ? clamp((t - a.t) / (b.t - a.t), 0, 1) : 0;
+        x += a.x + (b.x - a.x) * f; y += a.y + (b.y - a.y) * f; z += a.z + (b.z - a.z) * f;
+      }
+      if (Math.hypot(x, y, z) > 0.1) return eyeOf([x, y, z]);
+      return eyeOf([trail[k].x, trail[k].y, trail[k].z]);
     },
     /** For what share of the time between two moments the brush was held down, 0 to 1. */
     downAt(from, to) { let sum = 0; for (const [a, b] of presses) sum += Math.max(0, Math.min(b, to) - Math.max(a, from)); return sum / (to - from); },

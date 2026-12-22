@@ -129,59 +129,103 @@ function clothOf(path, pieces, key, closed, from, to) {
   }
   return { ink, high, from };
 }
-function sew(shape, path, cloth, from, to) {
-  const { at, across, out } = path, { ink, high } = cloth, p = new Float64Array(24);
-  for (let u = from; u < to; u++) {
-    const a = u * 3, b = a + 3;
-    for (let row = 0; row < ROWS; row++) {
-      const c0 = (u - cloth.from) * ROWS + row, i = ink[c0];
-      if (i === NONE) continue;
-      const v = row - HALF, h = high[c0], tone = i | shade(u, v);
-      // the cloth itself
-      shape.room(4, 2);
-      const flat = shape.corners;
-      for (let m = 0; m < 4; m++) {
-        const n = m === 1 || m === 2 ? b : a, w = (v + (m < 2 ? -0.5 : 0.5)) * STITCH;
-        shape.corner(at[n] + across[n] * w, at[n + 1] + across[n + 1] * w, at[n + 2] + across[n + 2] * w, tone, m + 1);
-      }
-      shape.face(flat, flat + 1, flat + 2, flat + 3);
-      if (!h) continue;
-      // a block on it: four corners, drawn in a little from its neighbours, then the same four raised
-      let c = 0;
-      for (const [f, side] of CORNERS) {
-        const g = 1 - f, w = (v + side) * STITCH;
-        for (let q = 0; q < 3; q++) {
-          const low = (at[a + q] + across[a + q] * w) * g + (at[b + q] + across[b + q] * w) * f;
-          p[c * 3 + q] = low; p[12 + c * 3 + q] = low + (out[a + q] * g + out[b + q] * f) * h * STITCH;
-        }
-        c++;
-      }
-      shape.room(8, 12);
-      const k = shape.corners;
-      for (let m = 0; m < 8; m++) shape.corner(p[m * 3], p[m * 3 + 1], p[m * 3 + 2], tone);
-      shape.block(k);
+// Where the cloth lies in space. For every place of the path from `from` to `to` there is a line across it with LINES
+// points, one between each two rows and one at either edge. A row near the middle goes the way the path goes there.
+// The further out a row, the longer the stretch of the path its direction is a mean of: the cloth fans out round a bend
+// and lies in even pleats over a ruffle, where it would otherwise fold over itself.
+//   spot   the points    up   which way is out of the cloth, one stitch long
+//   near, away   how sharply the cloth bends there, towards the eye and away from it: one over the stitches to the middle of the bend
+const LINES = ROWS + 1, LOOK = Math.round((HALF + 0.5) * 0.75);
+function sheet(path, from, to) {
+  const { at, across, out, n } = path, many = (to - from + 1) * LINES, cloth = { from, spot: new Float64Array(many * 3), up: new Float64Array(many * 3), near: new Float64Array(many), away: new Float64Array(many) };
+  // running sums of both directions: the mean over any stretch is then one subtraction
+  const lo = Math.max(0, from - 1 - LOOK), hi = Math.min(n, to + 1 + LOOK), sums = new Float64Array((hi - lo + 2) * 6);
+  for (let i = lo, k = 6; i <= hi; i++) for (let q = 0; q < 6; q++, k++) sums[k] = sums[k - 6] + (q < 3 ? across[i * 3 + q] : out[i * 3 + q - 3]);
+  const mean = (i, m, into) => { const a = Math.max(lo, i - m), b = Math.min(hi, i + m), s = (a - lo) * 6, e = (b - lo + 1) * 6; for (let q = 0; q < 6; q++) into[q] = (sums[e + q] - sums[s + q]) / (b - a + 1); };
+  const here = new Float64Array(6), beside = new Float64Array(6);
+  for (let u = from; u <= to; u++) for (let j = 0; j <= HALF; j++) {
+    const r = j + 0.5, m = Math.round(r * 0.75);
+    mean(u, m, here);
+    // how much shorter the way to the next place, and from the one before, gets for each stitch to the side and out of the cloth
+    let left = 0, right = 0, near = 0, away = 0;
+    for (const way of [-1, 1]) {
+      if (u + way < 0 || u + way > n) continue;
+      mean(u + way, m, beside);
+      let x = 0, y = 0, long = 0;
+      for (let q = 0; q < 3; q++) { const go = at[(u + way) * 3 + q] - at[u * 3 + q]; x -= (beside[q] - here[q]) * go; y -= (beside[q + 3] - here[q + 3]) * go; long += go * go; }
+      x *= STITCH / long; y *= STITCH / long;
+      left = Math.max(left, x); right = Math.max(right, -x); near = Math.max(near, y); away = Math.max(away, -y);
+    }
+    for (const side of [-1, 1]) {
+      const bend = side > 0 ? left : right, w = drawnIn(r, bend), free = 1 - w * bend, c = (u - from) * LINES + HALF + (side > 0 ? 1 + j : -j);
+      for (let q = 0; q < 3; q++) { cloth.spot[c * 3 + q] = at[u * 3 + q] + here[q] * w * side * STITCH; cloth.up[c * 3 + q] = here[q + 3] * STITCH; }
+      cloth.near[c] = near / free; cloth.away[c] = away / free;         // the closer to the middle of one bend, the less room there is for the other
     }
   }
+  return cloth;
 }
-const CORNERS = [[GAP, -0.5 + GAP], [1 - GAP, -0.5 + GAP], [1 - GAP, 0.5 - GAP], [GAP, 0.5 - GAP]];
+/** How far from the line something lies on the inside of a bend, when it would lie `far` stitches from it on the flat: as far, but never quite as far as the middle of the bend. */
+function drawnIn(far, bend) { const x = far * bend; return x <= 0.5 ? far : (0.9 - 0.16 / (x - 0.1)) / bend; }
+// The point `high` stitches above, or below, point `c` of a sheet.
+function raised(sheet, c, high, p, k) {
+  const { spot, up } = sheet, h = high > 0 ? drawnIn(high, sheet.near[c]) : high < 0 ? -drawnIn(-high, sheet.away[c]) : 0;
+  for (let q = 0; q < 3; q++) p[k + q] = spot[c * 3 + q] + up[c * 3 + q] * h;
+}
+// Whether there is room for a block on the stitch at point `c`: not where rows are squeezed too close for one to be seen, nor on a slope so steep that it would point into the cloth.
+const CLOSE = 0.12, STEEPEST = 0.1;
+function roomFor({ spot, up }, c) {
+  const a = c * 3, b = (c + LINES) * 3, side = [spot[a + 3] - spot[a], spot[a + 4] - spot[a + 1], spot[a + 5] - spot[a + 2]], next = [spot[b + 3] - spot[b], spot[b + 4] - spot[b + 1], spot[b + 5] - spot[b + 2]];
+  const wide = Math.hypot(...side), then = Math.hypot(...next);
+  if (wide < CLOSE * STITCH || then < CLOSE * STITCH) return false;
+  for (const [k, w, l] of [[a, side, wide], [b, next, then], [a + 3, side, wide], [b + 3, next, then]]) {
+    const o = k >= b ? k - LINES * 3 : k, go = [spot[o + LINES * 3] - spot[o], spot[o + LINES * 3 + 1] - spot[o + 1], spot[o + LINES * 3 + 2] - spot[o + 2]], face = cross(go, w);
+    if (face[0] * up[k] + face[1] * up[k + 1] + face[2] * up[k + 2] < STEEPEST * Math.hypot(...go) * l * STITCH) return false;
+  }
+  return true;
+}
+function sew(shape, points, cloth, from, to) {
+  const { ink, high } = cloth, { spot } = points, p = new Float64Array(24);
+  for (let u = from; u < to; u++) for (let row = 0; row < ROWS; row++) {
+    const c0 = (u - cloth.from) * ROWS + row, i = ink[c0];
+    if (i === NONE) continue;
+    const h = high[c0], tone = i | shade(u, row - HALF), c = (u - points.from) * LINES + row;      // point c is this row's near side at this place; c + 1 its other side, c + LINES the next place
+    // the cloth itself
+    shape.room(12, 14);
+    const flat = shape.corners;
+    [c, c + LINES, c + LINES + 1, c + 1].forEach((one, m) => shape.corner(spot[one * 3], spot[one * 3 + 1], spot[one * 3 + 2], tone, m + 1));
+    shape.face(flat, flat + 1, flat + 2, flat + 3);
+    if (!h || !roomFor(points, c)) continue;
+    // a block on it, drawn in a little from its neighbours
+    const k = shape.corners;
+    for (const y of [0, h]) {
+      raised(points, c, y, p, 0); raised(points, c + LINES, y, p, 3); raised(points, c + LINES + 1, y, p, 6); raised(points, c + 1, y, p, 9);
+      for (const [f, s] of CORNERS) {
+        const a = (1 - f) * (1 - s), b = f * (1 - s), d = f * s, e = (1 - f) * s;
+        shape.corner(p[0] * a + p[3] * b + p[6] * d + p[9] * e, p[1] * a + p[4] * b + p[7] * d + p[10] * e, p[2] * a + p[5] * b + p[8] * d + p[11] * e, tone);
+      }
+    }
+    shape.block(k);
+  }
+}
+const CORNERS = [[GAP, GAP], [1 - GAP, GAP], [1 - GAP, 1 - GAP], [GAP, 1 - GAP]];
 // The same for printing: a slab one stitch thick, closed on all sides, with the blocks set into it. `cloth` reaches a stitch further than from and to, where there is more.
-function cast(shape, path, cloth, from, to, last) {
-  const { at, across, out } = path, { ink, high } = cloth, has = (u, row) => u >= cloth.from && u < last && row >= 0 && row < ROWS && ink[(u - cloth.from) * ROWS + row] !== NONE;
-  const corner = (u, side, deep, tone) => { const n = u * 3, w = side * STITCH, d = deep * STITCH; return shape.corner(at[n] + across[n] * w + out[n] * d, at[n + 1] + across[n + 1] * w + out[n + 1] * d, at[n + 2] + across[n + 2] * w + out[n + 2] * d, tone); };
+function cast(shape, points, cloth, from, to, last) {
+  const { ink, high } = cloth, p = new Float64Array(3), has = (u, row) => u >= cloth.from && u < last && row >= 0 && row < ROWS && ink[(u - cloth.from) * ROWS + row] !== NONE;
+  const four = (c, deep, tone) => { for (const one of [c, c + LINES, c + LINES + 1, c + 1]) { raised(points, one, deep, p, 0); shape.corner(p[0], p[1], p[2], tone); } };
   for (let u = from; u < to; u++) for (let row = 0; row < ROWS; row++) {
     if (!has(u, row)) continue;
-    const v = row - HALF, c0 = (u - cloth.from) * ROWS + row, tone = ink[c0] | shade(u, v), h = high[c0];
+    const c0 = (u - cloth.from) * ROWS + row, tone = ink[c0] | shade(u, row - HALF), h = high[c0], c = (u - points.from) * LINES + row;
     shape.room(16, 24);
     const k = shape.corners;
-    for (const deep of [-1, 0]) { corner(u, v - 0.5, deep, tone); corner(u + 1, v - 0.5, deep, tone); corner(u + 1, v + 0.5, deep, tone); corner(u, v + 0.5, deep, tone); }
+    four(c, -1, tone); four(c, 0, tone);
     shape.face(k + 4, k + 5, k + 6, k + 7); shape.face(k + 3, k + 2, k + 1, k);
     if (!has(u, row - 1)) shape.face(k, k + 1, k + 5, k + 4);
     if (!has(u + 1, row)) shape.face(k + 1, k + 2, k + 6, k + 5);
     if (!has(u, row + 1)) shape.face(k + 2, k + 3, k + 7, k + 6);
     if (!has(u - 1, row)) shape.face(k + 3, k, k + 4, k + 7);
-    if (h < 0.5) continue;
+    if (h < 0.5 || !roomFor(points, c)) continue;
     const b = shape.corners;
-    for (const deep of [-0.5, h]) { corner(u, v - 0.5, deep, tone); corner(u + 1, v - 0.5, deep, tone); corner(u + 1, v + 0.5, deep, tone); corner(u, v + 0.5, deep, tone); }
+    four(c, -0.5, tone); four(c, h, tone);
     shape.block(b);
   }
 }
@@ -320,9 +364,9 @@ export function partsOf(stroke, levels, { beats = new Set(), closed = true, path
     parts.push({
       nth: stroke.nth, from: stroke.from + k, to: stroke.from + end, key: `${look} ${from} ${to} ${many - end < reach ? `${path.n} ${closed}` : ""} ${key} ${sum >>> 0}`,
       build() {
-        const shape = new Shape(woven ? (to - from) * 27 * 5 : 2048, woven ? (to - from) * 27 * 4 : 3072), marks = [], cloth = woven ? clothOf(path, pieces, key, closed, from, to) : null;
+        const shape = new Shape(woven ? (to - from) * 27 * 5 : 2048, woven ? (to - from) * 27 * 4 : 3072), marks = [], cloth = woven ? clothOf(path, pieces, key, closed, from, to) : null, points = woven ? sheet(path, from, to) : null;
         for (let one = k; one < end; one++) {              // a slice at a time, noting how many triangles there are after each
-          if (cloth) sew(shape, path, cloth, one ? path.first[one] : 0, one + 1 === many ? path.n : path.first[one + 1]);
+          if (cloth) sew(shape, points, cloth, one ? path.first[one] : 0, one + 1 === many ? path.n : path.first[one + 1]);
           else for (const [p, i] of mine) if (p.k === one) {
             (look === "stitches" ? stitch : ornament)(shape, path, p, key);
             const before = pieces[i - 1];
@@ -339,7 +383,7 @@ export function partsOf(stroke, levels, { beats = new Set(), closed = true, path
       /** The same part for a 3D printer: closed solids that reach into each other, so that the stroke is one piece. */
       cast: () => forPrint(() => {
         const shape = new Shape();
-        if (woven) { const a = Math.max(0, from - 1), b = Math.min(path.n, to + 1); cast(shape, path, clothOf(path, pieces, key, closed, a, b), from, to, b); return shape.done(); }
+        if (woven) { const a = Math.max(0, from - 1), b = Math.min(path.n, to + 1); cast(shape, sheet(path, from, to), clothOf(path, pieces, key, closed, a, b), from, to, b); return shape.done(); }
         for (const [p, i] of mine) {
           (look === "stitches" ? stitch : ornament)(shape, path, p, key);
           const before = pieces[i - 1];

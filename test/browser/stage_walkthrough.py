@@ -1,0 +1,353 @@
+"""Paint in 3D in a real browser and check what comes of it.
+
+The microphone, the turning tablet and the headset are stand-ins: a made-up tune, angles worked out from the web's own
+definition of them, and the WebXR emulator iwer (npm ci installs it). A-Frame is loaded from the network, as on the page.
+Needs Python with playwright, Node, and Chrome or Chromium. Run from the repository root:
+
+    python3 test/browser/stage_walkthrough.py
+
+Set CHROME to the browser's path if playwright does not find one. Screenshots go to out/. Without a graphics card the
+3D is worked out by the processor, which is slow, so the windows here are small.
+"""
+import functools
+import http.server
+import json
+import math
+import os
+import pathlib
+import struct
+import sys
+import tempfile
+import threading
+import time
+import wave
+
+from playwright.sync_api import sync_playwright
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+OUT = ROOT / "out"
+OUT.mkdir(exist_ok=True)
+fails = []
+
+
+def check(ok, what, got=None):
+    if not ok:
+        fails.append(what)
+        print("FAIL", what, "" if got is None else f"\n   got {got!r}")
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(ROOT / "site")))
+threading.Thread(target=server.serve_forever, daemon=True).start()
+URL = f"http://127.0.0.1:{server.server_address[1]}/index.html"
+WORK = pathlib.Path(tempfile.mkdtemp(prefix="stage-"))
+
+# ---- a tune: a second of silence, eight notes of half a second with a quarter between them, and silence after
+RATE, TUNE = 48000, (57, 60, 64, 67, 69, 64, 60, 57)
+def tone(midi, secs):
+    hz, n = 440 * 2 ** ((midi - 69) / 12), int(secs * RATE)
+    return [0.45 * min(1, i / 400, (n - i) / 400) * (math.sin(2 * math.pi * hz * i / RATE) + 0.4 * math.sin(4 * math.pi * hz * i / RATE)) for i in range(n)]
+samples = [0.0] * RATE
+for midi in TUNE:
+    samples += tone(midi, 0.5) + [0.0] * (RATE // 4)
+samples += [0.0] * RATE * 3
+SONG = WORK / "eight-notes.wav"
+with wave.open(str(SONG), "wb") as out:
+    out.setparams((1, 2, RATE, 0, "NONE", ""))
+    out.writeframes(b"".join(struct.pack("<h", int(v * 32767)) for v in samples))
+
+
+# ---- a tablet: the angles it would report, from R = Z(alpha) X(beta) Y(gamma) as the web defines them
+def angles(heading, pitch, screen, roll=0):
+    """For a device whose back points `heading` degrees to the right of north and `pitch` up, while the page is shown turned by `screen` degrees."""
+    h, p, t = (math.radians(v) for v in (heading, pitch + 0.01, screen + roll + 0.01))      # exactly upright, the three angles have no single answer
+    f = (math.sin(h) * math.cos(p), math.cos(h) * math.cos(p), math.sin(p)); u = (-math.sin(h) * math.sin(p), -math.cos(h) * math.sin(p), math.cos(p))
+    r = (f[1] * u[2] - f[2] * u[1], f[2] * u[0] - f[0] * u[2], f[0] * u[1] - f[1] * u[0])
+    x = [r[i] * math.cos(t) + u[i] * math.sin(t) for i in range(3)]; y = [-r[i] * math.sin(t) + u[i] * math.cos(t) for i in range(3)]; z = [-v for v in f]
+    if z[2] > 0:
+        a, b, g = math.atan2(-y[0], y[1]), math.asin(max(-1, min(1, y[2]))), math.atan2(-x[2], z[2])
+    else:
+        a, b, g = math.atan2(y[0], -y[1]), -math.asin(max(-1, min(1, y[2]))), math.atan2(x[2], -z[2])
+        b += math.pi if b < 0 else -math.pi
+    a, b, g = math.degrees(a) % 360, math.degrees(b), math.degrees(g)
+    return {"alpha": a if a < 360 else 0, "beta": b - 360 if b >= 180 else b, "gamma": min(g, 89.9999)}
+
+
+class Tablet:
+    def __init__(self, context, page, width, height, screen):
+        self.cdp, self.screen = context.new_cdp_session(page), screen
+        kind = {0: "portraitPrimary", 90: "landscapePrimary", 270: "landscapeSecondary"}[screen]
+        self.cdp.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": True, "screenOrientation": {"type": kind, "angle": screen}})
+
+    def turn(self, heading, pitch=0, roll=0):
+        self.cdp.send("DeviceOrientation.setDeviceOrientationOverride", angles(heading, pitch, self.screen, roll))
+
+
+EYE = "document.querySelector('[slop-eye]').components['slop-eye']"
+PAINTING = "document.querySelector('[slop-painting]').components['slop-painting']"
+VIEW = f"""() => {{ const e = {EYE}, T = AFRAME.THREE, v = new T.Vector3(); e.el.sceneEl.camera.getWorldDirection(v); const right = new T.Vector3(1, 0, 0).applyQuaternion(e.el.object3D.quaternion);
+  return [Math.atan2(v.x, -v.z) * 180 / Math.PI, Math.asin(v.y) * 180 / Math.PI, Math.asin(right.y) * 180 / Math.PI]; }}"""
+SHAPES = f"() => {{ const p = {PAINTING}; p.finish(); return [...p.parts.entries()].map(([id, m]) => id + ' ' + m.userData.key).sort().join('|'); }}"
+READ = """async (text) => { const { unpackPainting } = await import('./painting.js'), { strokesOf } = await import('./brush.js'); const p = unpackPainting(text); if (!p) return null;
+  return { notes: p.slices.map((s) => (s.kind === 'note' ? s.note : s.kind === 'noise' ? 'x' : '.')), yaw: p.eyes.map((e) => e[0] / 2), pitch: p.eyes.map((e) => e[1] / 2), strokes: strokesOf(p).map((s) => [s.from, s.to]), looks: strokesOf(p).map((s) => s.look) }; }"""
+MAKER = "window.navigator.share = undefined;"                   # so that Share link copies the link, on every kind of browser
+stats = lambda page: page.evaluate("[...document.querySelectorAll('#stats li')].map((li) => li.textContent)")
+words = lambda page: page.evaluate("document.getElementById('stage-say').hidden ? '' : document.getElementById('stage-say').textContent")
+
+
+def ready(page):
+    page.wait_for_selector("#stage-view a-scene canvas", timeout=30000)
+    page.wait_for_function("() => document.getElementById('stage-say').textContent !== 'Loading the 3D stage.'", timeout=15000)
+
+
+def painted(page, button="#st-share"):
+    """What was painted, read back from the link that Share link copies."""
+    if not page.is_visible(button):
+        page.click("#st-more")
+    page.click(button)
+    page.wait_for_timeout(350)
+    link = page.evaluate("navigator.clipboard.readText()")
+    return link, page.evaluate(READ, link.split("#painting=")[1]) if "#painting=" in link else None
+
+
+def runs(notes):
+    """The notes in a row, each once."""
+    return [n for i, n in enumerate(notes) if n != "." and (i == 0 or notes[i - 1] != n)]
+
+
+with sync_playwright() as pw:
+    chrome = os.environ.get("CHROME") or next((p for p in ["/opt/pw-browsers/chromium", "/usr/bin/google-chrome", "/usr/bin/chromium"] if os.path.isfile(p)), None)
+    where = {"executable_path": chrome} if chrome else {}
+    drawn = ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]
+    browser = pw.chromium.launch(**where, args=drawn + ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", f"--use-file-for-fake-audio-capture={SONG}%noloop"])
+    ALLOWED = ["microphone", "clipboard-read", "clipboard-write", "accelerometer", "gyroscope", "magnetometer"]
+    errors = []
+
+    def new(width, height, touch=False, script=MAKER, permissions=ALLOWED, watched=True):
+        context = browser.new_context(viewport={"width": width, "height": height}, has_touch=touch, is_mobile=touch, permissions=permissions, accept_downloads=True)
+        context.add_init_script(script)
+        page = context.new_page()
+        if watched:
+            page.on("pageerror", lambda e: errors.append("uncaught: " + (e.stack or str(e))[:500]))
+            page.on("console", lambda m: m.type == "error" and errors.append("console: " + m.text[:300]))
+        return context, page
+
+    # ---- a phone: Sound to draw opens in 3D
+    context, phone = new(390, 700, touch=True)
+    phone.goto(URL + "#sound"); ready(phone)
+    first = phone.evaluate("""async () => { const { AFRAME: wanted } = await import('./stage.js'); return { version: AFRAME.version === wanted, say: document.getElementById('stage-say').textContent, open: document.getElementById('stage-open').textContent,
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, colours: [...document.querySelectorAll('meta[name=theme-color]')].map((m) => m.content), hidden: ['pattern', 'opt-all', 'mic-start', 'sound-hint-flat', 'st-headset'].every((id) => document.getElementById(id).getClientRects().length === 0),
+      guide: !document.getElementById('legend-solid').hidden && !document.getElementById('legend-sound').hidden, off: ['play', 'sound-share', 'save'].every((id) => document.getElementById(id).disabled) }; }""")
+    check(first == {"version": True, "say": "Nothing is painted yet.", "open": "Paint in 3D", "overflow": 0, "colours": ["#f8f6f1", "#1c1a1b"], "hidden": True, "guide": True, "off": True}, "a sound is drawn in 3D unless Flat is chosen, and the stage waits for the first sound", first)
+
+    # ---- a tablet that is turned: the view goes where it points, whichever way it is held
+    phone.close(); context.close()
+    for name, width, height, screen in [("upright", 380, 520, 0), ("on its left side", 520, 380, 90), ("on its right side", 520, 380, 270)]:
+        context, page = new(width, height, touch=True)
+        tablet = Tablet(context, page, width, height, screen); tablet.turn(200)
+        page.goto(URL + "#sound"); ready(page)
+        page.click("#stage-open")
+        page.wait_for_function(f"() => {EYE}.byTurning && !{EYE}.move", timeout=15000); page.wait_for_timeout(300)
+        check(words(page) == "Turn to look around. Then start painting.", f"tablet {name}: it says that turning looks around", words(page))
+        for turned, pitch, roll in [(0, 0, 0), (75, 0, 0), (-40, 35, 0), (160, -30, 0), (20, 10, 15)]:
+            tablet.turn(200 + turned, pitch, roll); page.wait_for_timeout(700)
+            yaw, up, level = page.evaluate(VIEW)
+            check(abs((yaw - turned + 540) % 360 - 180) < 1.5 and abs(up - pitch) < 1.5 and abs(level - math.degrees(math.asin(math.sin(math.radians(roll)) * math.cos(math.radians(pitch))))) < 1.5, f"tablet {name}: turned {turned} to the right, {pitch} up and tilted {roll}, the view goes along", [yaw, up, level])
+        if screen == 270:
+            # painting by ear while it turns steadily, 22 degrees a second
+            tablet.turn(200); page.wait_for_timeout(500)
+            page.click("#st-go")
+            page.wait_for_function("() => document.getElementById('stage-say').textContent.startsWith('Listening')", timeout=15000)
+            began = time.time()
+            while time.time() - began < 8.4:
+                t = time.time() - began
+                tablet.turn(200 + 22 * t, 14 * math.sin(t * 1.3)); time.sleep(0.02)
+            check(page.inner_text("#st-go") == "Stop" and not page.is_visible("#st-play") and words(page) == "", "painting: Stop takes the place of Start, and the words make way for the view", [page.inner_text("#st-go"), words(page)])
+            page.screenshot(path=str(OUT / "stage-painting.png"))
+            page.click("#st-go"); page.wait_for_timeout(500)
+            link, got = painted(page)
+            check(got and runs(got["notes"]) == list(TUNE) and len(got["strokes"]) == 1, "painting by ear: every note of the tune is in the painting, in one stroke", got and got["notes"])
+            steps = [(b - a + 540) % 360 - 180 for a, b in zip(got["yaw"], got["yaw"][1:])]
+            check(abs(sum(steps) / len(steps) - 2.75) < 0.35 and min(steps) > -2, "painting by ear: each sound lies where the tablet pointed when it was heard", [round(s, 1) for s in steps])
+            check(12 < got["yaw"][0] < 32 and max(got["pitch"]) > 11 and min(got["pitch"]) < -10, "painting by ear: from where it pointed when the first note began, up and down as it went", [got["yaw"][0], max(got["pitch"]), min(got["pitch"])])
+            check(len(link) - len(URL) < 330 and words(page).startswith("Link copied."), "painting: its link is short", [len(link) - len(URL), words(page)])
+            # back in the page: the painting stands there, seen from outside
+            page.click("#stage-close"); page.wait_for_timeout(500)
+            check(stats(page)[1:4] == ["1stroke", "8notes", "A3 to A4lowest and highest note"] and page.inner_text("#stage-open") == "Step inside" and not page.evaluate("document.querySelector('main > header').inert") and page.inner_text("#note").startswith("Painted in 3D."), "Done: the page has the painting and counts what is in it", [stats(page), page.inner_text("#note")])
+        page.close(); context.close()
+
+    # ---- a computer: the mouse, a sound file, the brush that is pressed
+    context, desk = new(640, 480)
+    desk.goto(URL + "#sound"); ready(desk)
+    desk.set_input_files("#sound-file", str(SONG))
+    desk.wait_for_function("() => document.getElementById('sound-status').textContent.startsWith('Read ')", timeout=20000)
+    check(desk.inner_text("#sound-status").endswith("step inside and choose “Paint with eight-notes.wav”.") and stats(desk)[1:3] == ["1stroke", "8notes"] and desk.inner_text("#note").startswith("Nobody has painted this sound yet"), "a sound file: it is laid around the painter until somebody paints with it", [desk.inner_text("#sound-status"), stats(desk), desk.inner_text("#note")])
+    laid = desk.evaluate(SHAPES)
+    check(laid.count("|") >= 5 and laid.count("ribbon") == laid.count("|") + 1, "a sound file: the ribbon is on the stage", laid[:200])
+    desk.click("label[for='solid-ornaments']"); solid = desk.evaluate(SHAPES)
+    desk.click("label[for='solid-stitches']"); raised = desk.evaluate(SHAPES)
+    desk.click("label[for='solid-ribbon']")
+    check(solid.count("ornaments") == solid.count("|") + 1 and raised.count("stitches") == raised.count("|") + 1 and desk.evaluate(SHAPES) == laid, "the three patterns: each takes the whole painting, and going back gives the first one again")
+    # flat is one tap away, and back
+    desk.click("label[for='draw-flat']")
+    desk.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0 && document.getElementById('drawing').hidden", timeout=20000)
+    check(not desk.is_visible("#stage") and desk.is_visible("#opt-look") and desk.is_visible("#mic-start") and desk.inner_text("#save") == "Save image" and stats(desk)[1:3] == ["1phrase", "8notes"], "Flat: the same sound as a flat drawing", stats(desk))
+    desk.click("label[for='draw-solid']")
+    check(desk.is_visible("#stage") and not desk.is_visible("#pattern") and desk.evaluate(SHAPES) == laid, "In 3D: and back again")
+    # play: it grows as it is heard
+    desk.click("#play"); desk.wait_for_timeout(1700)
+    going = desk.evaluate(f"() => ({{ text: document.getElementById('play').textContent, at: {PAINTING}.upTo, seen: [...{PAINTING}.parts.values()].filter((m) => m.visible).length, all: {PAINTING}.parts.size }})")
+    check(going["text"] == "Stop" and 5 <= going["at"] <= 24 and going["seen"] < going["all"], "Play: the painting grows while it is heard", going)
+    desk.wait_for_function("() => document.getElementById('play').textContent === 'Play'", timeout=15000)
+    check(desk.evaluate(f"{PAINTING}.upTo === null && [...{PAINTING}.parts.values()].every((m) => m.visible)"), "Play: when it is over, all of it is there")
+    # the mouse turns the view; a click hands it over
+    desk.click("#stage-open"); desk.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000)
+    before = desk.evaluate(f"{EYE}.want.yaw"); desk.mouse.move(300, 200); desk.mouse.down(); desk.mouse.move(400, 150, steps=4); desk.mouse.up()
+    dragged = [round(math.degrees(v), 1) for v in desk.evaluate(f"[{EYE}.want.yaw, {EYE}.want.pitch]")]
+    check(abs(dragged[0] - math.degrees(before) - 12.5) < 0.3 and abs(dragged[1] - 6.2) < 0.3, "the mouse: dragging it pushes the view the way it goes", dragged)
+    desk.mouse.click(320, 200); desk.wait_for_function("() => document.pointerLockElement && document.pointerLockElement.id === 'stage-hand'", timeout=5000)
+    desk.evaluate("() => { for (let i = 0; i < 10; i++) document.getElementById('stage-hand').dispatchEvent(new PointerEvent('pointermove', { movementX: 10, movementY: 0, pointerId: 1, pointerType: 'mouse', bubbles: true })); }")
+    steered = math.degrees(desk.evaluate(f"{EYE}.want.yaw"))
+    check(words(desk).startswith("The mouse steers.") and abs(steered - dragged[0] - 12.5) < 0.3, "the mouse: after a click it steers without being held", [words(desk), steered])
+    desk.keyboard.press("Escape")
+    check(desk.evaluate("document.getElementById('stage').classList.contains('full')"), "Escape gives the mouse back before it closes the stage")
+    desk.evaluate("document.exitPointerLock()"); desk.wait_for_function("() => !document.pointerLockElement", timeout=5000)
+    # paint with the file, only while the button is held
+    desk.click("label[for='brush-press']") if desk.is_visible("label[for='brush-press']") else (desk.click("#st-more"), desk.click("label[for='brush-press']"), desk.click("#st-more"))
+    desk.click("#st-with"); began = time.time()
+    check(words(desk).startswith("Hold the mouse button or the space bar to paint."), "the pressed brush: it says how", words(desk))
+    down = False
+    while time.time() - began < 9.2 and desk.inner_text("#st-go") == "Stop":
+        t = time.time() - began; want = 1.6 < t < 3.3 or 5 < t < 6.4
+        if want != down:
+            desk.mouse.move(200, 200); desk.mouse.down() if want else desk.mouse.up(); down = want
+        elif want:
+            desk.mouse.move(200 + 90 * (t % 1.7), 200 + 20 * math.sin(3 * t))
+        time.sleep(0.03)
+    if down:
+        desk.mouse.up()
+    desk.wait_for_function("() => document.getElementById('st-go').textContent === 'Start painting'", timeout=20000)
+    link, got = painted(desk)
+    check(got and len(got["strokes"]) == 2 and 14 <= sum(n != "." for n in got["notes"]) + 0 <= 26 and set(got["notes"]) <= {".", *TUNE}, "the pressed brush: two presses are two strokes, and only what was heard meanwhile is laid", got and [got["strokes"], got["notes"]])
+    # each stroke may keep its own pattern; undo takes one back
+    if not desk.is_visible("#st-mix"):
+        desk.click("#st-more")
+    desk.click("#st-mix"); desk.click("label[for='solid-ornaments']")
+    check("ornaments" not in desk.evaluate(SHAPES), "Only for new strokes: what is painted keeps its pattern")
+    desk.click("#st-back"); desk.wait_for_timeout(200)
+    _, less = painted(desk)
+    check(less and less["strokes"] == got["strokes"][:1] and less["notes"] == got["notes"][:got["strokes"][0][1]], "Undo takes back the last stroke", less and less["strokes"])
+    desk.click("#st-mix"); desk.click("label[for='solid-stitches']")
+    # from outside, and the picture and the two 3D files
+    desk.click("#st-view") if desk.is_visible("#st-view") else (desk.click("#st-more"), desk.click("#st-view"))
+    desk.wait_for_function(f"() => !{EYE}.inside && !{EYE}.move", timeout=10000)
+    check(desk.evaluate("document.querySelector('[slop-needle]').components['slop-needle'].group.visible === false") and words(desk) == "Drag to go round the painting.", "From outside: the needle is put away", words(desk))
+    far = desk.evaluate(f"{EYE}.orbit.far"); desk.mouse.move(320, 200); desk.mouse.wheel(0, 240); desk.wait_for_timeout(200)
+    check(desk.evaluate(f"{EYE}.orbit.far") > far * 1.1, "From outside: the wheel goes nearer and further")
+    desk.screenshot(path=str(OUT / "stage-outside.png"))
+    if not desk.is_visible("#st-save"):
+        desk.click("#st-more")
+    desk.click("#st-save"); desk.wait_for_selector("#save-box[open]", timeout=5000)
+    check(desk.is_visible("#kofi") and desk.is_visible("#save-model") and desk.is_visible("#save-print") and not desk.is_visible("#save-chart"), "Save: the donation comes first, then the picture, the model and the file for a printer")
+    kept = {}
+    for button in ["#save-parts button", "#save-model", "#save-print"]:
+        with desk.expect_download(timeout=30000) as got_file:
+            desk.click(button)
+        kept[got_file.value.suggested_filename] = pathlib.Path(got_file.value.path()).read_bytes()
+        desk.wait_for_function("(b) => document.querySelector(b).textContent.endsWith(': saved')", arg=button, timeout=5000)
+    png, glb, stl = (kept.get(n, b"") for n in ("sound-painting.png", "sound-painting.glb", "sound-painting.stl"))
+    check(png[:8] == b"\x89PNG\r\n\x1a\n" and max(struct.unpack(">II", png[16:24])) == 3200, "Save: the picture is 3200 pixels along its longer side", list(kept))
+    check(glb[:4] == b"glTF" and struct.unpack("<II", glb[4:12]) == (2, len(glb)) and len(stl) == 84 + 50 * struct.unpack("<I", stl[80:84])[0] > 5000, "Save: the 3D model and the file for a printer are whole", [len(glb), len(stl)])
+    desk.click("#save-close")
+    # Escape closes the stage, and the flat drawing has what was painted
+    desk.keyboard.press("Escape"); desk.wait_for_timeout(300)
+    check(not desk.evaluate("document.getElementById('stage').classList.contains('full')") and desk.evaluate("document.documentElement.style.overflow") == "", "Escape closes the stage")
+    desk.click("label[for='draw-flat']")
+    desk.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0 && document.getElementById('drawing').hidden", timeout=20000)
+    check(stats(desk)[1] == "1phrase" and float(stats(desk)[0].replace("seconds", "")) < 2.5, "Flat draws the sound that was painted with", stats(desk))
+    desk.click("label[for='draw-solid']"); desk.wait_for_timeout(200)
+    here = desk.evaluate(SHAPES); link, _ = painted(desk, "#sound-share")
+    # the link opens the same painting elsewhere
+    other, guest = new(520, 420)
+    guest.goto(link); ready(guest); guest.wait_for_timeout(300)
+    check(guest.evaluate(SHAPES) == here and guest.inner_text("#sound-status").startswith("Opened a shared painting") and guest.is_checked("#solid-stitches") and stats(guest) == stats(desk), "a painting's link: it opens as the same painting", [guest.inner_text("#sound-status"), stats(guest)])
+    guest.click("#stage-open"); guest.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000)
+    held = guest.evaluate("location.hash").startswith("#painting="); guest.click("#st-back"); guest.wait_for_timeout(200)
+    check(held and guest.evaluate("location.hash") == "#sound", "a painting's link: once the painting is changed, the address no longer holds it", guest.evaluate("location.hash"))
+    guest.click("#stage-close"); check(words(guest) == "Nothing is painted yet." and stats(guest) == [], "Undo: after the only stroke there is nothing", [words(guest), stats(guest)])
+    guest.goto("about:blank"); guest.goto(URL + "#painting=nothing"); ready(guest)
+    check("does not hold a painting" in guest.inner_text("#sound-status") and guest.evaluate(f"{PAINTING}.parts.size") == 0, "a painting's link: one that is broken says so", guest.inner_text("#sound-status"))
+    guest.goto("about:blank"); guest.goto(URL + "#sound=" + desk.evaluate("async () => { const { packSound } = await import('./sound.js'); return packSound([1, 2, 3].map(() => ({ kind: 'note', note: 60, hz: 261.6, db: -20, bright: 1 })), { look: 'line', teeth: 'top', align: 'left', spacing: 1, between: 2, margin: 0 }); }"))
+    guest.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0", timeout=20000)
+    check(guest.is_checked("#draw-flat") and not guest.is_visible("#stage"), "a link to a flat drawing still opens flat")
+    other.close(); desk.close(); context.close()
+
+    # ---- a headset
+    emulator = ROOT / "node_modules" / "iwer" / "build" / "iwer.min.js"
+    if emulator.exists():
+        context, worn = new(620, 400, script=MAKER + emulator.read_text() + "\n;(() => { const d = new IWER.XRDevice(IWER.metaQuest3); d.installRuntime({ forceInstall: true }); d.position.set(0, 1.55, 0); window.headset = d; })();")
+        worn.goto(URL + "#sound"); ready(worn); worn.click("#stage-open"); worn.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000)
+        check(worn.is_visible("#st-headset"), "headset: where there is one, the stage offers it")
+        worn.click("#st-more"); worn.click("label[for='brush-press']"); worn.click("#st-more"); worn.click("#st-headset")
+        worn.wait_for_function(f"() => document.querySelector('a-scene').is('vr-mode') && {EYE}.worn", timeout=15000)
+        began, down = time.time(), False
+        while time.time() - began < 6.2:
+            t = time.time() - began; a = math.radians(-24 * t) / 2; want = 1.4 < t < 3 or 4.2 < t < 5.8
+            worn.evaluate(f"headset.quaternion.set(0, {math.sin(a)}, 0, {math.cos(a)})")
+            if want != down:
+                worn.evaluate("(v) => headset.controllers.right.updateButtonValue('trigger', v)", 1 if want else 0); down = want
+            time.sleep(0.03)
+        worn.evaluate("headset.controllers.right.updateButtonValue('trigger', 0)"); worn.wait_for_timeout(500)
+        strokes = f"new Set([...{PAINTING}.parts.keys()].map((k) => k.split(' ')[0])).size"
+        two = worn.evaluate(strokes)
+        worn.evaluate("headset.controllers.right.updateButtonValue('squeeze', 1)"); worn.wait_for_timeout(400); worn.evaluate("headset.controllers.right.updateButtonValue('squeeze', 0)"); worn.wait_for_timeout(300)
+        check(two == 2 and worn.evaluate(strokes) == 1, "headset: the trigger is the brush, and the grip takes a stroke back", [two, worn.evaluate(strokes)])
+        worn.evaluate("(async () => { await document.querySelector('a-scene').exitVR(); })()"); worn.wait_for_function(f"() => !{EYE}.worn", timeout=10000)
+        check(worn.inner_text("#st-go") == "Stop", "headset: taking it off leaves the painting going")
+        worn.click("#st-go"); worn.wait_for_timeout(400); _, got = painted(worn)
+        steps = [b - a for a, b in zip(got["yaw"], got["yaw"][1:])] if got else [0]
+        check(got and len(got["strokes"]) == 1 and abs(sum(steps) / len(steps) - 3) < 1.2 and got["yaw"][0] > 25, "headset: it paints where the head points", got and got["yaw"])
+        worn.close(); context.close()
+    else:
+        print("left out: the headset (run npm ci to get its stand-in)")
+
+    # ---- inside Claude: no microphone, and a model is saved in a ZIP file
+    claude = MAKER + """window.saved = []; window.claude = { use: async (name) => (name === 'downloads' ? { save: async ({ filename, data }) => { saved.push([filename, data.size, data.type]); } } : null) };"""
+    context, hosted = new(620, 460, script=claude)
+    hosted.goto(URL + "#sound"); ready(hosted)
+    hosted.set_input_files("#sound-file", str(SONG)); hosted.wait_for_function("() => document.getElementById('sound-status').textContent.startsWith('Read ')", timeout=20000)
+    hosted.click("#stage-open"); hosted.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000)
+    check(not hosted.is_visible("#st-go") and hosted.is_visible("#st-with"), "inside Claude: no microphone, but a sound file can be painted with")
+    hosted.click("#stage-close"); hosted.click("#save"); hosted.wait_for_selector("#save-box[open]", timeout=5000)
+    hosted.click("#save-model"); hosted.wait_for_function("() => window.saved.length === 1", timeout=20000)
+    check(hosted.evaluate("saved[0][0]") == "sound-painting-3d.zip" and "ZIP" in hosted.inner_text("#save-model-what"), "inside Claude: the 3D model is saved in a ZIP file", hosted.evaluate("saved"))
+    hosted.close(); context.close()
+
+    # ---- when something is missing
+    context, silent = new(520, 420, permissions=["clipboard-read"], script=MAKER + "navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('no', 'NotAllowedError'); };")
+    silent.goto(URL + "#sound"); ready(silent); silent.click("#stage-open"); silent.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000)
+    silent.click("#st-go"); silent.wait_for_function("() => document.getElementById('stage-say').textContent.includes('was not allowed')", timeout=5000)
+    check(silent.inner_text("#st-go") == "Start painting", "no microphone: it says so, and Start can be tried again")
+    silent.close(); context.close()
+    context, away = new(520, 420, watched=False)
+    away.route("**/aframe@*/**", lambda route: route.abort())
+    away.goto(URL + "#sound"); away.wait_for_function("() => document.getElementById('stage-say').textContent.includes('could not be loaded')", timeout=15000)
+    away.click("#stage-open"); away.wait_for_timeout(300)
+    check(away.is_visible("#stage-close"), "no A-Frame: the way back stays"); away.click("#stage-close")
+    away.click("label[for='draw-flat']"); away.set_input_files("#sound-file", str(SONG)); away.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0", timeout=20000)
+    check(stats(away)[2] == "8notes", "no A-Frame: the flat drawing still works", stats(away))
+    away.close(); context.close()
+    context, plain = new(520, 420, watched=False, script=MAKER + "const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...more) { return /webgl/.test(kind) ? null : get.call(this, kind, ...more); };")
+    plain.goto(URL + "#sound"); plain.wait_for_function("() => document.getElementById('stage-say').textContent === 'This browser cannot draw in 3D. Draw the sound flat instead.'", timeout=15000)
+    check(plain.evaluate("typeof AFRAME") == "undefined", "no WebGL: A-Frame is not even loaded")
+    plain.close(); context.close()
+
+    check(not errors, "the page logged no errors", errors[:5])
+    browser.close()
+server.shutdown()
+print(f"stage: {len(fails)} FAILED" if fails else "stage: all passed")
+sys.exit(1 if fails else 0)

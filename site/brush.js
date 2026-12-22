@@ -81,7 +81,7 @@ export const distanceOf = (note) => clamp(FAR - (note - 60) * STITCH * 1.5, NEAR
 export class Path {
   constructor(nth = 0) { this.nth = nth; this.layer = (nth % 12) * STITCH; this.grow(256); this.clear(); }
   clear() { this.n = -1; this.first = []; this.room = []; this.lead = []; this.sums = []; this.states = []; this.set = null; this.closed = false; }
-  grow(places) { for (const name of ["at", "way", "along", "across", "out"]) { const a = new Float64Array(places * 3); if (this[name]) a.set(this[name]); this[name] = a; } const b = new Float64Array(places); if (this.bank) b.set(this.bank); this.bank = b; }
+  grow(places) { for (const [name, each] of [["at", 3], ["way", 3], ["along", 3], ["across", 3], ["out", 3], ["bank", 1]]) { const a = new Float64Array(places * each); if (this[name]) a.set(this[name]); this[name] = a; } }
 
   /** Lay a stroke. `closed`: it is finished, and a little plain cloth follows its last pattern. */
   lay(slices, eyes, { closed = true } = {}) {
@@ -223,20 +223,19 @@ export function strokesOf({ slices, eyes, looks }) {
  * ahead; a long one goes round again lower down, then higher up.
  */
 export function wander(slices) {
-  const phrases = phrasesOf(slices), eyes = slices.map(() => [0, 0]), rows = [0, -46, 46, -92, 92];      // half degrees
-  let turn = 0;
-  const steps = [];
-  for (const { from, to } of phrases) {
+  const eyes = slices.map(() => [0, 0]), rows = [0, -46, 46, -92, 92], steps = [], round = 2 * Math.PI;      // half degrees
+  let turn = 0, whole = 0;
+  for (const { from, to } of phrasesOf(slices)) {
     const need = roomOf(slices.slice(from, to));
-    turn += (ROOM.star + 2 * LEAD + 8) * STITCH / FAR;
-    for (let k = from; k < to; k++) { steps.push([k, turn]); turn += need[k - from] * 0.82 * STITCH / FAR; }
+    whole += (ROOM.star + 2 * LEAD + 8) * STITCH / FAR;
+    for (let k = from; k < to; k++) { steps.push([k, whole]); whole += need[k - from] * 0.82 * STITCH / FAR; }
   }
-  const start = -Math.min(turn, 2 * Math.PI) / 2;
+  let yaw = -Math.min(whole, round) / 2;
   for (const [k, t] of steps) {
-    const lap = Math.floor(t / (2 * Math.PI)), into = (t / (2 * Math.PI)) % 1, row = rows[lap % rows.length], next = rows[(lap + 1) % rows.length];
-    const pitch = row + (next - row) * smooth(0.85, 1, into) + 14 * Math.sin(t * 2.6);
-    const stretch = 1 / Math.max(0.5, Math.cos(pitch * Math.PI / 360));
-    eyes[k] = eyeOf(aim([(start + t * (lap ? stretch : 1)) * 360 / Math.PI, pitch]));
+    const lap = Math.floor(t / round), pitch = rows[lap % rows.length] + (rows[(lap + 1) % rows.length] - rows[lap % rows.length]) * smooth(0.85, 1, t / round % 1) + 14 * Math.sin(t * 2.6);
+    yaw += (t - turn) / Math.max(0.5, Math.cos(pitch * Math.PI / 360));           // higher up and lower down, once round is not as far
+    turn = t;
+    eyes[k] = eyeOf(aim([yaw * 360 / Math.PI, pitch]));
   }
   return eyes;
 }

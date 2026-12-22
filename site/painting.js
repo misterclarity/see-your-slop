@@ -65,7 +65,7 @@ export class Go {
       let list = run.slices;
       if (this.byEar) list = withConsonants(withoutTaps(list, { start: true, end: !open }));
       let count = list.length;
-      if (open && count && list[count - 1].kind === "noise") count--;
+      if (this.byEar && open && count && run.slices[count - 1].kind === "noise") count--;
       let from = 0;
       while (from < count && list[from].kind === "quiet") from++;                    // silence before the first sound of a run is not kept
       if (from === count) return;

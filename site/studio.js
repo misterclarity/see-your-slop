@@ -25,7 +25,12 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
   const paths = [], area = $("stage"), view = $("stage-view"), hand = $("stage-hand");
   const picked = (name) => document.querySelector(`input[name="${name}"]:checked`).value;
   const look = () => Math.max(0, SOLIDS.indexOf(picked("solid"))), byPress = () => picked("brush") === "press";
-  const say = (words) => { $("stage-say").textContent = words; $("stage-say").hidden = !words; };
+  let fading = 0;
+  const say = (words, { passing = false } = {}) => {
+    clearTimeout(fading);
+    $("stage-say").textContent = words; $("stage-say").hidden = !words;
+    if (passing) fading = setTimeout(() => { $("stage-say").hidden = true; }, 7000);      // nothing lies over the view while someone paints
+  };
   const empty = () => !base.slices.length, painting = () => !!doing && doing.kind !== "play";
 
   // ------------------------------------------------------------- showing
@@ -57,9 +62,7 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
       try { stage = await createStage(view, hand, { frame, press: dress, undo: back, steered: hint, worn: () => { hint(); dress(); } }); }
       catch (e) {
         coming = null;
-        let can = false;
-        try { can = !!document.createElement("canvas").getContext("webgl2"); } catch { /* no */ }
-        say(can ? "The 3D stage could not be loaded. Check the connection and reload the page, or draw the sound flat." : "This browser cannot draw in 3D. Draw the sound flat instead.");
+        say(e.cannot ? "This browser cannot draw in 3D. Draw the sound flat instead." : "The 3D stage could not be loaded. Check the connection and reload the page, or draw the sound flat.");
         throw e;
       }
       stage.headset().then((yes) => { $("st-headset").hidden = !yes; });
@@ -120,7 +123,7 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
     const touch = matchMedia("(pointer: coarse)").matches, steers = document.pointerLockElement === hand;
     const looking = stage.byTurning ? "Turn to look around." : steers ? "The mouse steers. Escape lets it go." : touch ? "Drag to look around." : "Drag to look around, or click once and the mouse steers.";
     if (!doing) { say(empty() || laid ? `${looking} Then start painting.` : looking); return; }
-    say(`${byPress() ? (touch ? "Hold a finger down to paint." : "Hold the mouse button or the space bar to paint.") : doing.kind === "ear" ? "Listening. Each sound is laid where you look." : "The sound is laid where you look."} ${looking}`);
+    say(`${byPress() ? (touch ? "Hold a finger down to paint." : "Hold the mouse button or the space bar to paint.") : doing.kind === "ear" ? "Listening. Each sound is laid where you look." : "The sound is laid where you look."} ${looking}`, { passing: true });
   }
   // The buttons, as they fit what is going on.
   function dress() {
