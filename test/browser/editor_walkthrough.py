@@ -793,6 +793,29 @@ with sync_playwright() as pw:
     back = ear.evaluate(SEEN)
     check(back["hash"] == plain["hash"], "woven: the line look gives the first picture back")
 
+    # the ribbon look: the ribbon of the 3D painting, laid flat. It has teeth of its own, so there is nothing to choose about them
+    ear.click("label[for='look-ribbon']")
+    band = ear.evaluate(SEEN)
+    check(band["hash"] not in (plain["hash"], woven["hash"]) and band["overflow"] == 0 and not ear.is_visible("#opt-teeth") and ear.is_visible("label[for='align-centre']") and ear.text_content("#layout-what").strip() == "· alignment, spacing, margins",
+          "ribbon: the same sound as a ribbon, and no choice of teeth", [band["cells"], ear.text_content("#layout-what")])
+    ear.evaluate("() => document.getElementById('pattern').scrollIntoView({ block: 'start' })")
+    img = ear.locator("#pattern img").first.bounding_box(); cell = img["width"] / 40
+    ear.mouse.click(img["x"] + cell * 21.5, img["y"] + cell * 16.5)
+    check(ear.inner_text("#tapped-what").startswith("The note A3, held"), "ribbon: tapping a medallion names its note", ear.inner_text("#tapped-what"))
+    ear.mouse.click(img["x"] + cell * 9.5, img["y"] + cell * 16.5)
+    check(ear.inner_text("#tapped-what") == "A phrase", "ribbon: tapping the star says how long the phrase is", ear.inner_text("#tapped-what"))
+    ear.click("#tapped-close")
+    ear.click("label[for='align-justify']"); spread = ear.evaluate(SEEN)
+    check(spread["hash"] != band["hash"] and spread["height"] == band["height"], "ribbon: its lines can be laid out like the others")
+    ear.click("label[for='align-left']")
+    ear.click("#sound-share"); ear.wait_for_timeout(200)
+    friend = ear.context.new_page(); friend.goto(ear.evaluate("() => navigator.clipboard.readText()"))
+    friend.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0 && document.getElementById('drawing').hidden", timeout=20000)
+    check(friend.evaluate(SEEN)["hash"] == band["hash"] and friend.is_checked("#look-ribbon"), "ribbon: its link opens as the same picture")
+    friend.close()
+    ear.click("label[for='look-line']")
+    check(ear.is_visible("#opt-teeth"), "ribbon: the teeth can be chosen again for a look with frames")
+
     # sharing: the link holds the drawing; opened in another page it draws the same picture with the same look
     ear.click("label[for='look-woven']"); ear.click("label[for='align-centre']")
     dressed = ear.evaluate(SEEN)

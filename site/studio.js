@@ -24,7 +24,9 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
   let stage = null, coming = null, full = false, shown = false, awake = null, turning = false;
   const paths = [], area = $("stage"), view = $("stage-view"), hand = $("stage-hand");
   const picked = (name) => document.querySelector(`input[name="${name}"]:checked`).value;
-  const look = () => Math.max(0, SOLIDS.indexOf(picked("solid"))), byPress = () => picked("brush") === "press";
+  const look = () => Math.max(0, SOLIDS.indexOf(picked("solid"))), byPress = () => picked("brush") === "press", thread = () => $("st-thread").checked;
+  // The black thread is there only in stitches and ornaments: whether any stroke is in one of these, or the next would be.
+  const threads = () => look() !== 0 || base.looks.some((n, k) => n !== 0 && base.slices[k].kind !== "quiet");
   let fading = 0;
   const say = (words, { passing = false } = {}) => {
     clearTimeout(fading);
@@ -44,7 +46,7 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
     paths.length = Math.min(paths.length, strokes.length);
     stage.painting.show(strokes.flatMap((s, i) => {
       const closed = !(growing && s === last), path = (paths[i] ??= new Path(i)).lay(s.slices, s.eyes, { closed });
-      return partsOf(s, levels, { beats, closed, path });
+      return partsOf(s, levels, { beats, closed, path, thread: thread() });
     }));
     // the thread runs from the end of what is laid to the needle
     if (growing) { const p = paths[strokes.length - 1], n = p.n * 3; stage.needle.from = { t: doing.start + doing.count * SLICE * 1000, far: Math.hypot(p.at[n] - EYE[0], p.at[n + 1] - EYE[1], p.at[n + 2] - EYE[2]) }; } else stage.needle.from = null;
@@ -139,6 +141,7 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
     $("st-clear").disabled = none && !source;
     $("st-share").disabled = $("st-save").disabled = none;
     $("stage-open").textContent = none ? "Paint in 3D" : "Step inside";
+    $("st-thread-tick").hidden = !threads();
     $("stage-open").hidden = !!window.claude && none && !source;      // there is then nothing to do inside
     if (stage) {
       stage.holding = at && byPress();
@@ -275,7 +278,8 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
   function fromLink(text) {
     stop();
     const got = unpackPainting(text), looks = got ? got.looks.filter((_, k) => got.slices[k].kind !== "quiet") : [];
-    base = got || blank(); laid = false; source = null;
+    base = got ? { slices: got.slices, eyes: got.eyes, looks: got.looks } : blank(); laid = false; source = null;
+    if (got) $("st-thread").checked = got.thread;          // as the painter left it
     if (looks.length) { document.querySelector(`input[name="solid"][value="${SOLIDS[looks[0]]}"]`).checked = true; $("st-mix").checked = looks.some((n) => n !== looks[0]); }
     settled("link"); hint(); idle();
     return looks.length > 0;
@@ -302,6 +306,8 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
     if (doing && doing.go) for (const run of doing.go.runs) run.looks.fill(look());
     redraw();
   });
+  for (const r of document.querySelectorAll('input[name="solid"]')) r.addEventListener("change", dress);
+  $("st-thread").addEventListener("change", redraw);
   for (const r of document.querySelectorAll('input[name="brush"]')) r.addEventListener("change", () => { dress(); hint(); });
   addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !full || document.querySelector("dialog[open]") || (stage && stage.steers)) return;      // Escape also takes the mouse back from the view, and closes a box
@@ -326,7 +332,9 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
     get shown() { return shown; },
     get strokes() { return strokesOf(base).length; },
     /** The painting as letters for a link. */
-    link: () => packPainting(base),
+    link: () => packPainting(base, { thread: thread() }),
+    /** Whether there would be a black thread in it, and it is hidden. */
+    get unthreaded() { return threads() && !thread(); },
     // ---- the painting as files: the view of it as a picture, the painting in its colours, and solid for a printer
     picture: (long) => stage.picture(long),
     model: () => glbOf(shapes("build")),
@@ -334,6 +342,6 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
   };
   function shapes(how) {
     const levels = levelsOf(base.slices), beat = beatOf(base.slices), beats = new Set(beat ? beat.beats : []);
-    return strokesOf(base).flatMap((s) => partsOf(s, levels, { beats })).map((p) => p[how]());
+    return strokesOf(base).flatMap((s) => partsOf(s, levels, { beats, thread: thread() })).map((p) => p[how]());
   }
 }

@@ -3,7 +3,7 @@
 // The stage itself (A-Frame) is checked in a browser: test/browser/stage_walkthrough.py.
 // Run from the repository root.
 import { ALPHABET } from '../site/pattern.js';
-import { levelsOf, noteColours, PHRASE_GAP, MAX_SLICES } from '../site/sound.js';
+import { drawSound, levelsOf, noteColours, PHRASE_GAP, MAX_SLICES } from '../site/sound.js';
 import { EYE, FARTHEST, NEAR, Path, STEPS, STITCH, aim, distanceOf, eyeOf, pathOf, roomOf, strokesOf, wander } from '../site/brush.js';
 import { SOLIDS, TOGETHER, partsOf } from '../site/solid.js';
 import { Go, MOST, REST, blank, inLook, join, packPainting, takeBack, trimmed, unpackPainting } from '../site/painting.js';
@@ -159,6 +159,33 @@ SOLIDS.forEach((name, look) => {
   check(wide(0) < wide(1) && wide(1) < wide(2) && wide(2) < wide(3), 'ribbon: the louder, the wider it opens', times(4, wide));
 }
 
+// ---- the ribbon on a flat page is the one in the air, and the black thread can be left out
+{
+  let off = 0, tried = 0;
+  for (let n = 0; n < 40; n++) {
+    const slices = tune(1 + pick(9), { chords: 0.3, noises: 0.2, rests: 0 }), flat = drawSound(slices, { width: 200, look: 'ribbon' }), tally = (list) => { const t = new Array(6).fill(0); for (const i of list) t[i]++; return t.slice(1).join(); };
+    // held still, the ribbon in the air has just the room its patterns need, as on the page: then it has the same stitches in the same inks
+    const inks = partsOf(strokesOf({ slices, eyes: slices.map(() => [0, 0]), looks: slices.map(() => 0) })[0], levelsOf(slices)).flatMap((one) => { const s = one.build(); return [...s.ink].filter((_, c) => s.seam[c] === 1).map((i) => i & 7); });
+    tried++; if (tally(inks) !== tally(flat.cells)) off++;
+  }
+  check(tried === 40 && off === 0, 'ribbon: laid flat it has the same stitches in the same inks as in the air', off);
+  const slices = made([...times(3, () => note(57)), ...times(2, () => note(60)), ...times(2, quiet), ...times(3, () => noise(1)), ...times(2, () => note(64))]), levels = levelsOf(slices), stroke = (look) => strokesOf({ slices, eyes: slices.map((_, k) => [k * 9, 0]), looks: slices.map(() => look) })[0];
+  const sum = (parts, what) => parts.reduce((n, one) => n + one[what]().faces.length / 36, 0), black = (parts) => parts.reduce((n, one) => { const s = one.build(); for (let t = 0; t < s.faces.length; t += 36) n += (s.ink[s.faces[t]] & 7) === 1; return n; }, 0);
+  for (const look of [1, 2]) {
+    const withIt = partsOf(stroke(look), levels), without = partsOf(stroke(look), levels, { thread: false }), path = pathOf(slices, slices.map((_, k) => [k * 9, 0]));
+    // Where it runs: from the star to the first sound, from sound to sound, and through the silence. The first of a noise has no string to it, the rest of it has.
+    const gaps = sum(withIt, 'build') - sum(without, 'build');
+    check(gaps > 8 && black(withIt) - black(without) === gaps, `${SOLIDS[look]}: without the thread, only blocks of black thread are gone`, [gaps, black(withIt) - black(without)]);
+    check(withIt.every((one, i) => one.key !== without[i].key) && path.n > 0, `${SOLIDS[look]}: the stage is told that the parts have changed`);
+    check(same(withIt.map((one) => one.cast().faces.length), without.map((one) => one.cast().faces.length)), `${SOLIDS[look]}: in the file for a printer it stays, and holds the pieces together`);
+    check(sum(partsOf(strokesOf({ slices: made(times(6, () => note(57))), eyes: times(6, (k) => [k * 9, 0]), looks: times(6, () => look) })[0], times(6, () => 2), { thread: false }), 'build') > 0 && black(partsOf(strokesOf({ slices: made(times(6, () => noise(1))), eyes: times(6, (k) => [k * 9, 0]), looks: times(6, () => look) })[0], times(6, () => 2), { thread: false })) > 5 * 9, `${SOLIDS[look]}: the string of a held sound stays`);
+    // the string of a held note: as many blocks with the thread as without, between its beads
+    const held = made(times(4, () => note(57))), p = { slices: held, eyes: times(4, (k) => [k * 9, 0]), looks: times(4, () => look) }, colour = (how) => { const s = partsOf(strokesOf(p)[0], times(4, () => 0), how)[0].build(); let n = 0; for (let t = s.marks[0] * 3; t < s.faces.length; t += 36) n += (s.ink[s.faces[t]] & 7) === noteColours(57)[0]; return n; };
+    check(colour({}) === colour({ thread: false }) && colour({}) > 6, `${SOLIDS[look]}: the coloured string along the beads of a held note is the same`, [colour({}), colour({ thread: false })]);
+  }
+  check(partsOf(stroke(0), levels).every((one, i) => one.key === partsOf(stroke(0), levels, { thread: false })[i].key), 'ribbon: it has no thread, so nothing is built again');
+}
+
 // ---- painting
 {
   const eye = (k) => [(k * 3) % STEPS, 0], told = (p) => p.slices.map((s) => (s.kind === 'note' ? s.note : s.kind === 'noise' ? 'x' : '.')).join(' ');
@@ -212,12 +239,16 @@ SOLIDS.forEach((name, look) => {
   const old = { slices: made([note(57), note(57, { db: -26 }), quiet(), note(60, { also: [64, 67], bright: 2 }), ...times(6, quiet), noise(2), note(64, { db: -32, bright: 0 })]), eyes: [[0, 0], [5, 1], [9, 2], [40, -30], ...times(6, () => [0, 0]), [700, 90], [3, 95]], looks: [0, 0, 0, 0, ...times(6, () => 0), 2, 2] };
   const kept = unpackPainting(OLD_LINK);
   check(packPainting(old) === OLD_LINK && kept && seenOf(kept) === seenOf(old) && same(eyesSeen(kept), eyesSeen(old)) && same(looksSeen(kept), [0, 2]), 'link: one made earlier still opens', packPainting(old));
+  // without the black thread: the link says so, and one that has it is written as before
+  const bare = packPainting(old, { thread: false }), opened2 = unpackPainting(bare);
+  check(kept.thread === true && opened2 && opened2.thread === false && seenOf(opened2) === seenOf(old) && same(eyesSeen(opened2), eyesSeen(old)) && packPainting(opened2, { thread: opened2.thread }) === bare && bare.length <= OLD_LINK.length + 1, 'link: a painting without the thread opens without it', bare);
+  check(unpackPainting('L' + bare.slice(1)) === null && unpackPainting('M' + OLD_LINK.slice(1)) === null, 'link: one that asks for what is not known yet opens nothing');
   // what is not a painting
   let opened = 0, threw = 0;
   const good = packPainting(p);
   for (const text of ['', 'E', 'EA', '!!!', good.slice(0, good.length >> 1), good + '*', 'A'.repeat(13000), null, undefined, 7]) { try { if (unpackPainting(text)) opened++; } catch { threw++; } }
   check(opened === 0 && threw === 0, 'link: one that is cut short or is none opens nothing, and breaks nothing', [opened, threw]);
-  for (let n = 0; n < 3000; n++) { const text = 'E' + times(pick(60), () => ALPHABET[pick(62)] || 'a').join(''); try { const got = unpackPainting(text); if (got) { const list = parts(got); if (list.some((one) => one.build().at.some((v) => !Number.isFinite(v)))) threw++; } } catch { threw++; } }
+  for (let n = 0; n < 3000; n++) { const text = (n % 3 ? 'E' : pick(2) ? 'IA' : 'IQ') + times(pick(60), () => ALPHABET[pick(62)] || 'a').join(''); try { const got = unpackPainting(text); if (got) { const list = parts(got); if (list.some((one) => one.build().at.some((v) => !Number.isFinite(v)))) threw++; } } catch { threw++; } }
   check(threw === 0, 'link: whatever letters it holds, it opens as a painting that can be drawn, or not at all', threw);
 }
 

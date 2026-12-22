@@ -148,6 +148,7 @@ with sync_playwright() as pw:
     check(phone.evaluate("document.documentElement.scrollWidth") == 320, "the page fits the narrowest phone", phone.evaluate("document.documentElement.scrollWidth"))
     # on its side, More has room for everything
     phone.set_viewport_size({"width": 780, "height": 360}); phone.click("#stage-open"); phone.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000); phone.click("#st-more")
+    phone.click("label[for='solid-stitches']"); check(phone.is_visible("#st-thread-tick"), "the black thread: stitches have one, so the switch for it is there")
     cut = phone.evaluate("() => { const over = (e) => { const r = e.getBoundingClientRect(); return !r.width || r.left < 0 || r.right > innerWidth || r.top < 56 || r.bottom > innerHeight; }, set = document.getElementById('st-set'); return [[...document.querySelectorAll('#st-main > button:not([hidden]), #st-set > .row')].filter(over).map((e) => e.id || e.textContent.trim().slice(0, 20)), set.scrollHeight - set.clientHeight]; }")
     check(cut == [[], 0], "a phone on its side: More shows all of the controls", cut)
 
@@ -242,6 +243,21 @@ with sync_playwright() as pw:
     desk.wait_for_function("() => document.getElementById('sound-status').textContent.startsWith('Read ')", timeout=20000)
     check(desk.inner_text("#sound-status").endswith("step inside and choose “Paint with eight-notes.wav”.") and stats(desk)[1:3] == ["1stroke", "8notes"] and desk.inner_text("#note").startswith("Nobody has painted this sound yet"), "a sound file: it is laid around the painter until somebody paints with it", [desk.inner_text("#sound-status"), stats(desk), desk.inner_text("#note")])
     laid = desk.evaluate(SHAPES)
+    # the black thread between the sounds: only stitches and ornaments have one, and it can be taken away
+    hidden = not desk.is_visible("#st-thread-tick"); desk.click("label[for='solid-stitches']"); tied = desk.evaluate(SHAPES)
+    BLACK = f"() => {{ const p = {PAINTING}; p.finish(); let n = 0; for (const m of p.parts.values()) n += m.geometry.index.count / 36; return n; }}"
+    offered, blocks = desk.is_visible("#st-thread-tick"), desk.evaluate(BLACK); desk.click("#st-thread"); loose, fewer = desk.evaluate(SHAPES), desk.evaluate(BLACK)
+    check(hidden and offered and "unthreaded" not in tied and loose.count("unthreaded") == loose.count("|") + 1 and fewer < blocks - 20, "the black thread: the switch is there for stitches, not for the ribbon, and takes the thread away", [hidden, offered, blocks, fewer])
+    desk.reload(); ready(desk)
+    check(not desk.is_checked("#st-thread") and desk.is_checked("#solid-stitches"), "the black thread: the choice is kept in this browser")
+    desk.set_input_files("#sound-file", str(SONG)); desk.wait_for_function("() => document.getElementById('sound-status').textContent.startsWith('Read ')", timeout=20000)
+    check(desk.evaluate(SHAPES) == loose, "the black thread: a new sound is laid without it too")
+    desk.click("#save"); desk.wait_for_selector("#save-box[open]", timeout=5000)
+    check("holds the patterns together" in desk.inner_text("#save-print-what"), "the black thread: the box for saving says that the file for a printer has it all the same", desk.inner_text("#save-print-what"))
+    desk.click("#save-close"); bare, _ = painted(desk, "#sound-share")
+    elsewhere, friend = new(400, 360); friend.goto(bare); ready(friend); friend.wait_for_timeout(300)
+    check(friend.evaluate(SHAPES) == loose and not friend.is_checked("#st-thread"), "the black thread: a link opens the painting without it")
+    elsewhere.close(); desk.click("#st-thread"); check(desk.evaluate(SHAPES) == tied, "the black thread: and it comes back"); desk.click("label[for='solid-ribbon']")
     check(laid.count("|") >= 5 and laid.count("ribbon") == laid.count("|") + 1, "a sound file: the ribbon is on the stage", laid[:200])
     desk.click("label[for='solid-ornaments']"); solid = desk.evaluate(SHAPES)
     desk.click("label[for='solid-stitches']"); raised = desk.evaluate(SHAPES)

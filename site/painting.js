@@ -96,7 +96,9 @@ export function trimmed(p) {
 
 // ------------------------------------------------------------- a painting as a link
 // Bits, six to a letter:
-//   4 the version (1) · 1 whether there is a chord in it · 10 how many slices
+//   4 the version: 1, or 2 if there is something to say about the whole painting · in version 2: 3 for that. 1: no black
+//     thread between the sounds. The other two bits are kept for later
+//   1 whether there is a chord in it · 10 how many slices
 //   then each slice as in the link of a flat drawing (packSlice in sound.js), and
 //     at the start of a stroke      2 its look, 10 yaw, 9 pitch
 //     at each slice after that      0, 5 and 5 how far the eye has moved, if that is less than eight degrees each way
@@ -104,8 +106,8 @@ export function trimmed(p) {
 //     a silence inside a stroke     one of these for each of its slices: the ribbon runs on through it
 //     a rest between strokes        none
 
-/** Pack a painting into a string for a link. */
-export function packPainting(painting) {
+/** Pack a painting into a string for a link. `thread`: whether it is shown with the black thread between its sounds. */
+export function packPainting(painting, { thread = true } = {}) {
   const { slices, eyes, looks } = trimmed(painting), levels = levelsOf(slices), out = new BitsOut(), chords = slices.some((s) => s.also && s.also.length);
   let eye = null;
   const at = (k) => {
@@ -114,7 +116,8 @@ export function packPainting(painting) {
     else { if (eye) out.add(1, 1); out.add(yaw, 10); out.add(pitch + 180, 9); }
     eye = [yaw, pitch];
   };
-  out.add(1, 4); out.add(chords ? 1 : 0, 1); out.add(slices.length, 10);
+  if (thread) out.add(1, 4); else { out.add(2, 4); out.add(1, 3); }
+  out.add(chords ? 1 : 0, 1); out.add(slices.length, 10);
   for (let k = 0; k < slices.length; k++) {
     if (slices[k].kind !== "quiet") {
       packSlice(out, slices[k], levels[k], chords);
@@ -131,11 +134,13 @@ export function packPainting(painting) {
   return out.letters();
 }
 
-/** Unpack what packPainting made: { slices, eyes, looks }, or null if the string is not one. */
+/** Unpack what packPainting made: { slices, eyes, looks, thread }, or null if the string is not one. */
 export function unpackPainting(text) {
   if (typeof text !== "string" || !text || text.length > 12000) return null;
   const from = new BitsIn(text);
-  if (from.bad || from.take(4) !== 1) return null;
+  if (from.bad) return null;
+  const version = from.take(4), more = version === 2 ? from.take(3) : 0;
+  if (version < 1 || version > 2 || more > 1) return null;
   const chords = from.take(1) === 1, count = from.take(10), p = blank();
   if (count > MOST) return null;
   let eye = null, look = 0, wrong = false;
@@ -153,5 +158,5 @@ export function unpackPainting(text) {
     if (!inside) eye = null;
     for (let i = 0; i < n; i++) { p.slices.push({ kind: "quiet", index: p.slices.length }); if (inside) at(); else { p.eyes.push([0, 0]); p.looks.push(0); } }
   }
-  return from.short || wrong ? null : p;
+  return from.short || wrong ? null : { ...p, thread: more !== 1 };
 }

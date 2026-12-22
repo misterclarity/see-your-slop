@@ -14,22 +14,15 @@
 // Nothing here knows of A-Frame. A stroke becomes a list of parts, a second of sound each, and a part can build its
 // shape as plain arrays: stage.js shows them, model.js writes them to a file.
 
-import { glyphGrid } from "./pattern.js";
-import { BEADS, eventsOf, ground, medallion, noteColours } from "./sound.js";
+import { BEADS, RELIEF, RIBBON_HALF as HALF, RIBBON_NONE as NONE, RIBBON_ROWS as ROWS, STAND, eventsOf, liftOf, medallion, noteColours, noteTile, ribbon, starTile } from "./sound.js";
 import { EYE, LEAD, ROOM, STITCH, pathOf } from "./brush.js";
 
 /** The looks, in the order they are offered; a painting keeps the number. */
 export const SOLIDS = ["ribbon", "stitches", "ornaments"];
 export const TOGETHER = 8;                           // slices in one part
 
-const PAPER = 0, BLACK = 1, NONE = 255;
-const STAND = [0.6, 0.8, 1, 1.35];            // how far blocks stand out, for a quiet, soft, strong and loud sound
-const RELIEF = [3, 2.5, 1.9, 1.3, 0.8];       // the blocks of a medallion from its middle outwards, in stitches
+const BLACK = 1;
 const GAP = 0.04;                             // the seam round each block, as a share of a stitch
-const TEETH = [1, 2, 3, 2, 1, 0];             // along the sides of the ribbon
-const SIDE = 3;                               // rows of ground between the edge of the paper and the teeth
-const HALF = 4 + 4 + 1 + SIDE + 3;            // the ribbon never reaches further than this many rows from its middle
-const ROWS = 2 * HALF + 1;
 
 // ------------------------------------------------------------- shapes
 /**
@@ -70,65 +63,11 @@ function piecesOf(stroke, path, levels, beats) {
   }
   return out;
 }
-const starOf = (key) => { const g = glyphGrid("fn", key); return Array.from({ length: 9 }, (_, y) => g.cells.subarray((y + 1) * g.w + 1, (y + 1) * g.w + 10)); };
-const tileOf = (note) => { const m = medallion({ kind: "note", note, bright: 0 }, 0); return Array.from({ length: 5 }, (_, y) => m[y + 2].slice(2, 7)); };
-// A little sharp sits a row higher, a little flat a row lower, as in the flat drawing.
-const liftOf = (p) => { const off = p.e.kind === "note" ? 12 * Math.log2(p.s.hz / 440) + 69 - p.e.note : 0; return off > 0.2 ? 1 : off < -0.2 ? -1 : 0; };
 // The colours of a stroke are those of the first note in it.
 const keyOf = (stroke) => { const s = stroke.slices.find((one) => one.kind === "note"); return s ? noteColours(s.note) : [BLACK, BLACK, BLACK]; };
 
 // ------------------------------------------------------------- the ribbon
-const AROUND = 16;                            // what a stretch of the ribbon looks like depends on no more than this many stitches on either side of it
-/** A stretch of the ribbon as a grid: for every stitch of the path from `from` to `to` a column of ROWS cells, each with its ink (NONE where there is no cloth) and how far it stands out. */
-function clothOf(path, pieces, key, closed, from, to) {
-  const n = path.n, lo = Math.max(0, from - AROUND), hi = Math.min(n, to + AROUND), many = hi - lo;
-  const ink = new Uint8Array((to - from) * ROWS).fill(NONE), high = new Float32Array((to - from) * ROWS), reach = new Int8Array(many).fill(-9), tint = new Uint8Array(many);
-  const set = (u, v, i, h) => { if (u >= from && u < to && v >= -HALF && v <= HALF) { const c = (u - from) * ROWS + v + HALF; ink[c] = i; high[c] = h; } };
-  const near = pieces.map((p, i) => [p, i]).filter(([p, i]) => p.x < hi + 2 && (pieces[i + 1] ? pieces[i + 1].x : p.x + p.w) > lo - 2);
-  // the paper: how many rows of it lie beyond the nine of the patterns. The louder, the more.
-  for (const [p, i] of near) {
-    if (p.kind === "quiet") continue;
-    const next = pieces[i + 1], on = p.kind !== "star" && next && next.e, sung = p.e && p.e.kind === "note";
-    const far = p.kind === "star" ? 1 : sung ? p.level + 1 : 0;
-    for (let u = Math.max(lo, p.x - 1); u <= Math.min(hi - 1, on ? next.x - 2 : p.x + p.w); u++) { reach[u - lo] = far; tint[u - lo] = sung ? p.inks[1] : 0; }
-  }
-  // its edge moves one row for each stitch along, and starts two rows out at either end of a run of sounds
-  const edge = (beside) => Math.max(1, beside < 0 ? 1 : beside) + 1;
-  for (let u = 1; u < many; u++) if (reach[u] >= 0) reach[u] = Math.min(reach[u], edge(reach[u - 1]));
-  for (let u = many - 2; u >= 0; u--) if (reach[u] >= 0) reach[u] = Math.min(reach[u], edge(reach[u + 1]));
-  // how wide the cloth is: the paper, its edge and three rows of ground, changing no faster than the paper does
-  const wide = Int8Array.from(reach, (r) => 4 + Math.max(r, 0) + 1 + SIDE);
-  for (let u = 1; u < many; u++) wide[u] = Math.min(wide[u], wide[u - 1] + 1);
-  for (let u = many - 2; u >= 0; u--) wide[u] = Math.min(wide[u], wide[u + 1] + 1);
-  const paper = (u, v) => u >= lo && u < hi && reach[u - lo] >= 0 && Math.abs(v) <= 4 + reach[u - lo];
-  for (let u = from; u < to; u++) {
-    const end = Math.min(u, closed ? n - 1 - u : AROUND), w = Math.min(wide[u - lo], 3 + 2 * end), tooth = end < 4 ? 0 : TEETH[u % TEETH.length], r = reach[u - lo];       // blunt points at both ends
-    for (let v = -w - tooth; v <= w + tooth; v++) {
-      const a = Math.abs(v);
-      if (a > w) { set(u, v, key[1], 0.5); continue; }
-      if (paper(u, v)) { const line = tint[u - lo] && r > 1 && a === 4 + r; set(u, v, line ? tint[u - lo] : PAPER, line ? 0.5 : 0); continue; }
-      let beside = false;
-      for (let dy = -1; dy <= 1 && !beside; dy++) for (let dx = -1; dx <= 1; dx++) if (paper(u + dx, v + dy)) { beside = true; break; }
-      if (beside) set(u, v, BLACK, 0.7);
-      else { const i = ground(u, v, key); set(u, v, i, i === key[0] ? 0 : 0.35); }
-    }
-  }
-  // what lies on it
-  const stamp = (rows, x, v0, h) => rows.forEach((row, y) => { for (let dx = 0; dx < row.length; dx++) if (row[dx]) set(x + dx, v0 - y, row[dx], typeof h === "function" ? h(dx, y) : h); });
-  for (const [p, i] of near) {
-    if (p.beat) for (let dx = -1; dx <= 1; dx++) { const u = p.x + (p.w >> 1) + dx; if (u >= lo && u < hi) set(u, -(4 + Math.max(reach[u - lo], 0) + 3), PAPER, 0.9); }
-    if (p.kind === "quiet") continue;
-    if (p.kind === "star") { stamp(starOf(key), p.x, 4, 1.4); continue; }
-    const up = STAND[p.level];
-    if (p.kind === "medal") stamp(medallion(p.s, p.level), p.x, 4, (x, y) => RELIEF[Math.max(Math.abs(x - 4), Math.abs(y - 4))] * 0.8 * up);
-    else if (p.kind === "chord") p.notes.forEach((note, m) => stamp(tileOf(note), p.x, p.notes.length === 1 ? 2 : m ? -1 : 5, 1.4 * up));
-    else stamp(BEADS[p.level].map((r) => [...r].map((c) => (c === "#" ? p.inks[0] : 0))), p.x, 1 + liftOf(p), 1.5 * up);
-    const held = pieces[i - 1];                    // the string, from the piece before it of the same sound
-    if (p.kind !== "medal" && held && held.e === p.e) for (let u = held.x + held.w; u < p.x; u++) set(u, 0, p.inks[0], 0.9);
-    if (p.kind === "chord" && p.notes.length > 1) for (let u = p.x; u < p.x + p.w; u++) set(u, 0, p.inks[0], 0.9);
-  }
-  return { ink, high, from };
-}
+// What is on it comes from the ribbon of the flat drawing (sound.js), stitch by stitch: which ink, and how far it stands out.
 // Where the cloth lies in space. For every place of the path from `from` to `to` there is a line across it with LINES
 // points, one between each two rows and one at either edge. A row near the middle goes the way the path goes there.
 // The further out a row, the longer the stretch of the path its direction is a mean of: the cloth fans out round a bend
@@ -278,11 +217,11 @@ function stitch(shape, path, p, key) {
   const f = turned(standAt(path, p.x + p.w / 2), -0.36, 0.3);
   if (p.beat) for (let dx = -1; dx <= 1; dx++) block(shape, f, dx, -6, 0.5, HALFBLOCK, HALFBLOCK, 0.5, BLACK | shade(dx, 7, p.k));
   if (p.kind === "quiet") return;
-  if (p.kind === "star") { if (printing) block(shape, f, 0, 0, -0.4, 4.5, 4.5, 0.5, key[0]); raise(shape, f, starOf(key), (x, y) => 2.6 - 0.45 * Math.max(Math.abs(x - 4), Math.abs(y - 4)), 1); return; }
+  if (p.kind === "star") { if (printing) block(shape, f, 0, 0, -0.4, 4.5, 4.5, 0.5, key[0]); raise(shape, f, starTile(key), (x, y) => 2.6 - 0.45 * Math.max(Math.abs(x - 4), Math.abs(y - 4)), 1); return; }
   const up = STAND[p.level];
   if (printing && p.kind !== "bead") for (const y of p.kind === "chord" && p.notes.length > 1 ? [3, -3] : [0]) block(shape, moved(f, 0, y), 0, 0, -0.4, p.w / 2, p.w / 2, 0.5, p.inks[0]);      // a plate to hold the blocks
   if (p.kind === "medal") raise(shape, f, medallion(p.s, p.level), (x, y) => RELIEF[Math.max(Math.abs(x - 4), Math.abs(y - 4))] * up, p.k);
-  else if (p.kind === "chord") p.notes.forEach((note, m) => raise(shape, moved(f, 0, p.notes.length === 1 ? 0 : m ? -3 : 3), tileOf(note), (x, y) => (2 - 0.3 * Math.max(Math.abs(x - 2), Math.abs(y - 2))) * up, note));
+  else if (p.kind === "chord") p.notes.forEach((note, m) => raise(shape, moved(f, 0, p.notes.length === 1 ? 0 : m ? -3 : 3), noteTile(note), (x, y) => (2 - 0.3 * Math.max(Math.abs(x - 2), Math.abs(y - 2))) * up, note));
   else raise(shape, moved(f, 0, liftOf(p)), BEADS[p.level].map((r) => [...r].map((c) => (c === "#" ? p.inks[0] : 0))), (x, y) => (x === 1 && y === 1 ? 2 : 1.5) * up, p.k);
 }
 // Ornaments are a little smaller than their room and turned, so that three of their sides show from where the painter stands.
@@ -312,11 +251,11 @@ function ornament(shape, path, p, key) {
   if (p.beat) block(shape, g, 0, -7.4, 0, 1.5, 0.45, 0.45, BLACK | shade(0, 7, p.k));
   if (p.kind === "quiet") return;
   if (p.kind === "star") {                         // three stars that cross
-    const star = starOf(key);
+    const star = starTile(key);
     for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) { const ink = star[4 - b][a + 4]; if (!ink) continue; one(a, b, 0, ink); if (a) one(0, b, a, ink); if (b && a) one(a, 0, b, ink); }
     return;
   }
-  if (p.kind === "chord") { p.notes.forEach((note, m) => cube(shape, turned(moved(g, 0, p.notes.length === 1 ? 0 : m ? -3 : 3)), tileOf(note), noteColours(note)[1], SMALL * 0.9, note)); return; }
+  if (p.kind === "chord") { p.notes.forEach((note, m) => cube(shape, turned(moved(g, 0, p.notes.length === 1 ? 0 : m ? -3 : 3)), noteTile(note), noteColours(note)[1], SMALL * 0.9, note)); return; }
   if (p.kind === "bead") {                         // one block, a cross, a cube with holes in its sides, a whole cube
     const h = { ...f, at: moved(g, 0, liftOf(p)).at }, size = STITCH * 0.92;
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
@@ -347,9 +286,10 @@ function ornament(shape, path, p, key) {
  *   levels   how loud each slice of the painting is, from levelsOf
  *   beats    the slices a beat falls on, as a Set
  *   closed   false while the stroke is still being painted: its end is left open
+ *   thread   whether a thin black thread leads from one sound to the next in stitches and ornaments. The string of a sound that is held is always there
  *   path     the Path of the stroke, if it has been laid already
  */
-export function partsOf(stroke, levels, { beats = new Set(), closed = true, path = pathOf(stroke.slices, stroke.eyes, stroke.nth, { closed }) } = {}) {
+export function partsOf(stroke, levels, { beats = new Set(), closed = true, thread = true, path = pathOf(stroke.slices, stroke.eyes, stroke.nth, { closed }) } = {}) {
   const pieces = piecesOf(stroke, path, levels, beats), key = keyOf(stroke), many = stroke.slices.length, look = SOLIDS[stroke.look] || SOLIDS[0], woven = look === "ribbon", parts = [];
   // all that can be seen of one slice, as a number
   const seen = stroke.slices.map((s, k) => {
@@ -362,9 +302,9 @@ export function partsOf(stroke, levels, { beats = new Set(), closed = true, path
     let sum = path.sums[Math.min(many, end + reach) - 1];
     for (let j = Math.max(0, k - reach); j < Math.min(many, end + reach); j++) sum = Math.imul(sum ^ seen[j], 16777619);
     parts.push({
-      nth: stroke.nth, from: stroke.from + k, to: stroke.from + end, key: `${look} ${from} ${to} ${many - end < reach ? `${path.n} ${closed}` : ""} ${key} ${sum >>> 0}`,
+      nth: stroke.nth, from: stroke.from + k, to: stroke.from + end, key: `${look}${woven || thread ? "" : " unthreaded"} ${from} ${to} ${many - end < reach ? `${path.n} ${closed}` : ""} ${key} ${sum >>> 0}`,
       build() {
-        const shape = new Shape(woven ? (to - from) * 27 * 5 : 2048, woven ? (to - from) * 27 * 4 : 3072), marks = [], cloth = woven ? clothOf(path, pieces, key, closed, from, to) : null, points = woven ? sheet(path, from, to) : null;
+        const shape = new Shape(woven ? (to - from) * 27 * 5 : 2048, woven ? (to - from) * 27 * 4 : 3072), marks = [], cloth = woven ? ribbon(pieces, path.n, key, { from, to, end: closed }) : null, points = woven ? sheet(path, from, to) : null;
         for (let one = k; one < end; one++) {              // a slice at a time, noting how many triangles there are after each
           if (cloth) sew(shape, points, cloth, one ? path.first[one] : 0, one + 1 === many ? path.n : path.first[one + 1]);
           else for (const [p, i] of mine) if (p.k === one) {
@@ -372,18 +312,18 @@ export function partsOf(stroke, levels, { beats = new Set(), closed = true, path
             const before = pieces[i - 1];
             if (!before) continue;
             const held = p.kind !== "medal" && p.e && before.e === p.e;
-            string(shape, path, before.x + before.w, p.x, held ? p.inks[0] : BLACK, held ? 0.42 : 0.16);
-            if (p.kind === "quiet") string(shape, path, p.x, p.x + p.w, BLACK, 0.16);
+            if (held) string(shape, path, before.x + before.w, p.x, p.inks[0], 0.42); else if (thread) string(shape, path, before.x + before.w, p.x, BLACK, 0.16);
+            if (p.kind === "quiet" && thread) string(shape, path, p.x, p.x + p.w, BLACK, 0.16);
             if (p.kind === "chord" && p.notes.length > 1) string(shape, path, p.x, p.x + p.w, p.inks[0], 0.42);
           }
           marks.push(shape.triangles);
         }
         return { ...shape.done(), marks };
       },
-      /** The same part for a 3D printer: closed solids that reach into each other, so that the stroke is one piece. */
+      /** The same part for a 3D printer: closed solids that reach into each other, so that the stroke is one piece. The thread is in it whether it is shown or not: it holds the pieces together. */
       cast: () => forPrint(() => {
         const shape = new Shape();
-        if (woven) { const a = Math.max(0, from - 1), b = Math.min(path.n, to + 1); cast(shape, sheet(path, from, to), clothOf(path, pieces, key, closed, a, b), from, to, b); return shape.done(); }
+        if (woven) { const a = Math.max(0, from - 1), b = Math.min(path.n, to + 1); cast(shape, sheet(path, from, to), ribbon(pieces, path.n, key, { from: a, to: b, end: closed }), from, to, b); return shape.done(); }
         for (const [p, i] of mine) {
           (look === "stitches" ? stitch : ornament)(shape, path, p, key);
           const before = pieces[i - 1];

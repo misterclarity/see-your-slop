@@ -155,7 +155,7 @@ Sound is the third way in, beside code and motifs. It is drawn with what the pat
 | how long | one bead after the medallion for each further eighth of a second, on a string from the medallion, so a held sound is seen as one thing. The size of a bead is the loudness of that moment |
 | a little sharp or flat | the bead sits a row above or below the string, so a wavering note goes up and down |
 | other notes sounding with it, a chord | small tiles right after the medallion, one for each other note, at most two. Each is the middle of that note's own medallion, in its colours. One sits on the string; two sit above and below it, the higher note above. The medallion and the line of the tune show the note that leads |
-| the beat | a dash, three cells wide, below whatever starts on a beat: black under the line of the tune, and in the woven look paper-coloured in the ground below. It is drawn only where the sounds keep time |
+| the beat | a dash, three cells wide, below whatever starts on a beat: black under the line of the tune, and in the other two looks paper-coloured in the ground below. It is drawn only where the sounds keep time |
 | the tune | the line under the medallions: within a phrase the highest note is on its top row and the lowest on its bottom row, and it steps where the note changes |
 | sound with no note in it | a medallion with a black middle. Its sign says how high the sound lies: two bars for low, a star for in between, a hash for high. Whether it is short or goes on is seen from its beads, and it is named for both: a thump or a rumble, a clap or a breath, a snap or a hiss. It has a ring and no points |
 | silence | an empty place as wide as a bead, so the picture keeps time |
@@ -164,14 +164,21 @@ Sound is the third way in, beside code and motifs. It is drawn with what the pat
 
 The first version drew one tile for every eighth of a second, coloured by loudness alone, over a black line. On a real microphone nearly every tile came out green: loudness was measured against a fixed level that a quiet microphone never reached. Loudness is now judged against the sound itself, and colour belongs to the note.
 
-**Two looks.** The line look is the one in the table above: sounds in a row on paper, the tune as a line below. The woven look draws the same sounds closer to the source charts, which are dense bands of filled ground with black outlines, stepped diagonals and mirrored halves.
+**Three looks.** The line look is the one in the table above: sounds in a row on paper, the tune as a line below. The woven look draws the same sounds closer to the source charts, which are dense bands of filled ground with black outlines, stepped diagonals and mirrored halves.
 
 - **The ground.** Inside its frame a phrase is filled: a trellis in the second colour of the note heard most, on its main colour, with a dot of the third in each opening. A phrase with no note in it has a black ground. A black line closes the rail off from the ground.
 - **The paper.** Each run of sounds lies on paper with a black edge. The paper is the tune, mirrored above and below the medallions: it reaches 2 rows from the highest note of the phrase and 6 from the lowest, in the same five steps as the line below of the line look. It is tight around a sound with no note, and the star has a square of its own. Silence is ground.
 - **The coloured line.** Just inside the edge runs a line in the second colour of the note: the line below of the line look, moved to the edge and doubled.
 - **Stepped slopes.** The edge moves one row for each column, so a change of note is a stepped diagonal and a run ends in a blunt point. Beside the end of a run and beside a sound with no note it starts 2 rows out, so that over the ten columns of a medallion it always gets as far as its note asks.
 
-Nothing is lost between the looks: medallions, beads and their boxes are the same, so tapping, playing and sharing work alike. A line is 25 rows high, against 17.
+The ribbon look is the ribbon of the 3D painting (below), laid flat. Both are drawn by the same function (`ribbon` in `sound.js`), so they cannot come apart.
+
+- **A phrase is a ribbon.** It has no frame. It starts in a point with its star and ends in one, and it has teeth of its own along both sides, so there is nothing to choose about teeth.
+- **The paper** is as wide as the sound is loud, where in the woven look it follows the tune. The star, the ground and the teeth have the colours of the first note, as in 3D, not of the note heard most.
+- **Over the end of a line** the ribbon goes on. It is cut straight at the edge of the page and starts again from the other edge. The paper runs through the cut if there is sound on both sides of it, and so does the string of a note that is held; a silence is ground.
+- **A line** is as high as the widest place of its phrase and one empty row, at most 32 rows.
+
+Nothing is lost between the looks: medallions, beads and their boxes are the same, so tapping, playing and sharing work alike. A line of the woven look is 25 rows high, against 17 of the line look.
 
 **Layout.** A phrase is laid out as a paragraph is: its pieces, in the order heard, are broken into lines, the lines are placed between the margins, and only then is anything drawn (`drawSound`). The page offers the choices a word processor would, under Layout. The first of each is what a drawing has when nothing is asked for.
 
@@ -279,8 +286,10 @@ It turns by at most a fourteenth of a radian a stitch, about four degrees. It st
 **The three patterns** (`solid.js`). A stroke is turned into blocks, a second of sound at a time.
 
 - **Ribbon.** The flat woven look, bent along the path: paper between black edges, the trellis ground, and teeth along both sides. The paper is as wide as the sound is loud, where in the flat drawing it follows the tune: here the tune is already the distance.
-- **Stitches.** The medallions and beads on a string, every stitch a block, the middle of a medallion standing out furthest. They are tilted a little, so that their sides show.
+- **Stitches.** The medallions and beads, every stitch a block, the middle of a medallion standing out furthest. They are tilted a little, so that their sides show.
 - **Ornaments.** Solids that show a medallion from every side. A cube has the note's tile on all six faces; the ring is a cage around it, and the points stand beyond its faces and corners. A held note is a row of small solids that fill up as it gets louder.
+
+In stitches and ornaments a thin black thread leads from one sound to the next. It can be taken away; the coloured string along the beads of a held note stays, because it says that they are one sound. A link remembers which it was. The file for a printer has the thread either way, since it holds the pieces together.
 
 The ribbon needed care in bends. Each row of it goes the way the path goes, taken as the mean over a stretch that is longer the further out the row lies. The cloth then fans out round a bend and falls in even pleats, where it would otherwise fold over itself at the edge. What is still too close to the middle of a bend is drawn in.
 

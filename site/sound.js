@@ -501,14 +501,135 @@ export const LAYOUTS = { teeth: ["top", "around"], align: ["left", "centre", "ri
 // The teeth of a rail: how deep the tooth is at each place along it, over and over. More different notes in a phrase, bigger teeth.
 const TEETH = [[1, 0], [1, 2, 1, 0], [1, 2, 3, 2, 1, 0]];
 
-/** The two looks of a sound drawing. "line": the sounds in a row on paper, the tune as a line below. "woven": the same sounds on a filled ground, the tune as the shape of the paper around them. */
-export const LOOKS = ["line", "woven"];
-// The ground of the woven look: a trellis in the second colour of the phrase on its main colour, with a dot of the third in each opening.
+/**
+ * The looks of a flat sound drawing. "line": the sounds in a row on paper, the tune as a line below. "woven": the same
+ * sounds on a filled ground, the tune as the shape of the paper around them. "ribbon": the ribbon of the 3D painting, laid flat.
+ */
+export const LOOKS = ["line", "woven", "ribbon"];
+// The ground of the woven look and of the ribbon: a trellis in the second colour of the phrase on its main colour, with a dot of the third in each opening.
 const TRELLIS = 6;
 export const ground = (u, v, key) => {
   const a = (((u + v) % TRELLIS) + TRELLIS) % TRELLIS, b = (((u - v) % TRELLIS) + TRELLIS) % TRELLIS;
   return a === 0 || b === 0 ? key[1] : a === TRELLIS / 2 && b === TRELLIS / 2 ? key[2] : key[0];
 };
+
+/**
+ * The ribbon: a woven band with the sounds on paper between black edges, a trellis ground beside it and teeth along both
+ * sides. The louder a sound, the wider the paper around it, and the ribbon with it. The paper has a line in the second
+ * colour of the note just inside its edge. This is one stretch of it, spread out: for each stitch along it a column of
+ * RIBBON_ROWS cells, from the far side up. The flat drawing puts them on the page as they are; in 3D (solid.js) each is a
+ * piece of cloth, some with a block that stands out.
+ *   pieces   what lies on it, in order: { kind, x, w }, x being the stitch it starts at. "star" opens the ribbon. "medal",
+ *            "bead" and "chord" have their event `e`, slice `s`, `level` and `inks`, a chord its `notes`; "quiet" is a silence. `beat`: a beat falls there
+ *   n        how many stitches long it is
+ *   key      the three colours of its star, ground and teeth
+ *   from, to   the stitches asked for
+ *   end      false while it is still growing: its end is left as wide as it is
+ *   cut      [start, end]: where the ribbon does not end but is cut at the edge of a page, and goes on in the next line.
+ *            false: it ends there. true: it is cut. "paper": the paper goes on. "held": the last sound does too
+ * Returns { ink, high, from }: the ink of each cell, column by column (RIBBON_NONE where there is no ribbon), and how far it stands out in 3D, in stitches.
+ */
+export function ribbon(pieces, n, key, { from = 0, to = n, end = true, cut = [false, false] } = {}) {
+  const lo = Math.max(0, from - AROUND), hi = Math.min(n, to + AROUND), many = hi - lo;
+  const ink = new Uint8Array((to - from) * RIBBON_ROWS).fill(RIBBON_NONE), high = new Float32Array((to - from) * RIBBON_ROWS), reach = new Int8Array(many).fill(-9), tint = new Uint8Array(many);
+  const set = (u, v, i, h) => { if (u >= from && u < to && v >= -RIBBON_HALF && v <= RIBBON_HALF) { const c = (u - from) * RIBBON_ROWS + v + RIBBON_HALF; ink[c] = i; high[c] = h; } };
+  const near = pieces.map((p, i) => [p, i]).filter(([p, i]) => p.x < hi + 2 && (pieces[i + 1] ? pieces[i + 1].x : p.x + p.w) > lo - 2);
+  const on = [typeof cut[0] === "string", typeof cut[1] === "string"], held = [cut[0] === "held", cut[1] === "held"], final = pieces.length - 1;
+  // the paper: how many rows of it lie beyond the nine of the patterns. The louder, the more.
+  for (const [p, i] of near) {
+    if (p.kind === "quiet") continue;
+    const next = pieces[i + 1], goes = p.kind !== "star" && next && next.e, sung = p.e && p.e.kind === "note";
+    const far = p.kind === "star" ? 1 : sung ? p.level + 1 : 0;
+    for (let u = Math.max(lo, on[0] && i === 0 ? 0 : p.x - 1); u <= Math.min(hi - 1, on[1] && i === final ? n - 1 : goes ? next.x - 2 : p.x + p.w); u++) { reach[u - lo] = far; tint[u - lo] = sung ? p.inks[1] : 0; }
+  }
+  // its edge moves one row for each stitch along, and starts two rows out at either end of a run of sounds
+  const edge = (beside) => Math.max(1, beside < 0 ? 1 : beside) + 1;
+  for (let u = 1; u < many; u++) if (reach[u] >= 0) reach[u] = Math.min(reach[u], edge(reach[u - 1]));
+  for (let u = many - 2; u >= 0; u--) if (reach[u] >= 0) reach[u] = Math.min(reach[u], edge(reach[u + 1]));
+  // how wide the cloth is: the paper, its edge and three rows of ground, changing no faster than the paper does
+  const wide = Int8Array.from(reach, (r) => 4 + Math.max(r, 0) + 1 + SIDE);
+  for (let u = 1; u < many; u++) wide[u] = Math.min(wide[u], wide[u - 1] + 1);
+  for (let u = many - 2; u >= 0; u--) wide[u] = Math.min(wide[u], wide[u + 1] + 1);
+  const paper = (u, v) => u >= lo && u < hi && reach[u - lo] >= 0 && Math.abs(v) <= 4 + reach[u - lo];
+  for (let u = from; u < to; u++) {
+    const tip = Math.min(cut[0] ? AROUND : u, end && !cut[1] ? n - 1 - u : AROUND), w = Math.min(wide[u - lo], 3 + 2 * tip), tooth = tip < 4 ? 0 : TEETH[2][u % 6], r = reach[u - lo];       // blunt points at both ends
+    for (let v = -w - tooth; v <= w + tooth; v++) {
+      const a = Math.abs(v);
+      if (a > w) { set(u, v, key[1], 0.5); continue; }
+      if (paper(u, v)) { const line = tint[u - lo] && r > 1 && a === 4 + r; set(u, v, line ? tint[u - lo] : 0, line ? 0.5 : 0); continue; }
+      let beside = false;
+      for (let dy = -1; dy <= 1 && !beside; dy++) for (let dx = -1; dx <= 1; dx++) if (paper(u + dx, v + dy)) { beside = true; break; }
+      if (beside) set(u, v, 1, 0.7);
+      else { const i = ground(u, v, key); set(u, v, i, i === key[0] ? 0 : 0.35); }
+    }
+  }
+  // what lies on it
+  const stamp = (rows, x, v0, h) => rows.forEach((row, y) => { for (let dx = 0; dx < row.length; dx++) if (row[dx]) set(x + dx, v0 - y, row[dx], typeof h === "function" ? h(dx, y) : h); });
+  const string = (a, b, i) => { for (let u = a; u < b; u++) set(u, 0, i, 0.9); };
+  for (const [p, i] of near) {
+    if (p.beat) for (let dx = -1; dx <= 1; dx++) { const u = p.x + (p.w >> 1) + dx; if (u >= lo && u < hi) set(u, -(4 + Math.max(reach[u - lo], 0) + 3), 0, 0.9); }
+    if (p.kind === "quiet") continue;
+    if (p.kind === "star") { stamp(starTile(key), p.x, 4, 1.4); continue; }
+    const up = STAND[p.level];
+    if (p.kind === "medal") stamp(medallion(p.s, p.level), p.x, 4, (x, y) => RELIEF[Math.max(Math.abs(x - 4), Math.abs(y - 4))] * 0.8 * up);
+    else if (p.kind === "chord") p.notes.forEach((note, m) => stamp(noteTile(note), p.x, p.notes.length === 1 ? 2 : m ? -1 : 5, 1.4 * up));
+    else stamp(BEADS[p.level].map((r) => [...r].map((c) => (c === "#" ? p.inks[0] : 0))), p.x, 1 + liftOf(p), 1.5 * up);
+    const before = pieces[i - 1];                    // the string, from the piece before it of the same sound
+    if (p.kind !== "medal" && before && before.e === p.e) string(before.x + before.w, p.x, p.inks[0]);
+    if (p.kind === "chord" && p.notes.length > 1) string(p.x, p.x + p.w, p.inks[0]);
+    if (held[0] && i === 0) string(0, p.x, p.inks[0]);
+    if (held[1] && i === final) string(p.x + p.w, n, p.inks[0]);
+  }
+  return { ink, high, from };
+}
+const SIDE = 3;                                      // rows of ground between the edge of the paper and the teeth
+/** The ribbon never reaches further than this many rows from its middle; so many rows it has; and the ink of a cell where there is none. */
+export const RIBBON_HALF = 4 + 4 + 1 + SIDE + 3, RIBBON_ROWS = 2 * RIBBON_HALF + 1, RIBBON_NONE = 255;
+const AROUND = 16;                                   // what a stretch of the ribbon looks like depends on no more than this many stitches on either side of it
+/** In 3D: how far blocks stand out, for a quiet, soft, strong and loud sound, and the blocks of a medallion from its middle outwards, in stitches. */
+export const STAND = [0.6, 0.8, 1, 1.35], RELIEF = [3, 2.5, 1.9, 1.3, 0.8];
+/** The star that opens a phrase or a stroke, 9 by 9; and the tile of a note, the middle of its medallion. */
+export const starTile = (key) => { const g = glyphGrid("fn", key); return Array.from({ length: 9 }, (_, y) => g.cells.subarray((y + 1) * g.w + 1, (y + 1) * g.w + 10)); };
+export const noteTile = (note) => { const m = medallion({ kind: "note", note, bright: 0 }, 0); return Array.from({ length: 5 }, (_, y) => m[y + 2].slice(2, 7)); };
+/** How much higher a bead sits: a row when its note is a little sharp, a row lower when it is a little flat. */
+export const liftOf = (p) => { const off = p.e.kind === "note" ? 12 * Math.log2(p.s.hz / 440) + 69 - p.e.note : 0; return off > 0.2 ? 1 : off < -0.2 ? -1 : 0; };
+
+// The pieces of a phrase in the order they are heard: the star that opens it, `open` empty cells, then a medallion and its beads for each sound.
+function piecesOf(events, open) {
+  const pieces = [{ kind: "star", w: 9, gap: open }];
+  for (const e of events) for (let k = 0; k < e.n; k++) {
+    pieces.push(e.kind === "quiet" ? { kind: "quiet", w: 3, gap: 1, at: e.at + k } : { kind: k ? "bead" : "medal", w: k ? 3 : 9, gap: 1, e, k, at: e.at + k });
+    if (!k && e.kind === "note" && e.also) pieces.push({ kind: "chord", w: 5, gap: 1, e, k: 0, at: e.at, notes: e.also.split(",").map(Number).sort((a, b) => b - a) });       // the other notes of a chord, the highest first
+  }
+  return pieces;
+}
+// The pieces set in lines between two columns: one that does not fit starts the next line. A medallion takes the other notes of its chord with it.
+function linesOf(pieces, left, right) {
+  const lines = [[]];
+  let x = left;
+  for (const [i, p] of pieces.entries()) {
+    const chord = pieces[i + 1] && pieces[i + 1].kind === "chord" ? p.gap + pieces[i + 1].w : 0;
+    if (x + p.w + chord > right && x > left) { lines.push([]); x = left; }
+    p.x = x; x += p.w + p.gap; lines[lines.length - 1].push(p);
+  }
+  return lines;
+}
+// The lines moved to where they are wanted between the two columns. Silence at either end of a line is not counted, as a space is not in a line of words.
+function alignLines(lines, align, left, right) {
+  if (align !== "left") lines.forEach((ps, n) => {
+    const a = ps.findIndex((p) => p.kind !== "quiet"), b = ps.findLastIndex((p) => p.kind !== "quiet");
+    if (a < 0) return;
+    const from = ps[a].x, room = right - left - (ps[b].x + ps[b].w - from);
+    if (align !== "justify") { const by = left + (align === "right" ? room : room >> 1) - from; for (const p of ps) p.x += by; return; }
+    if (n === lines.length - 1) return;                   // the last line of a phrase stays as it is
+    // The line is stretched where one sound ends and the next begins, so beads stay with their medallion.
+    // A line with no such place, the middle of one long sound, is left as it is, like a line of one word.
+    const cuts = ps.flatMap((p, i) => (i > a && i <= b && p.kind === "medal" ? [i] : []));
+    let by = left - from;
+    ps.forEach((p, i) => { const q = cuts.indexOf(i); if (q >= 0 && room > 0) by += Math.floor((q + 1) * room / cuts.length) - Math.floor(q * room / cuts.length); p.x += by; });
+  });
+  return lines;
+}
 
 /**
  * Draw slices on a page `width` cells wide, in one of the LOOKS and laid out as the rest says (see
@@ -532,8 +653,11 @@ export const ground = (u, v, key) => {
  *                Inside the edge runs a line in the second colour of the note. The edge moves one row
  *                for each column, so a change of note is a stepped slope and each run of sounds ends
  *                in a blunt point.
+ *
+ * "ribbon" has no frames: see drawRibbon.
  */
 export function drawSound(slices, { width = 80, look = "line", teeth = LAYOUT.teeth, align = LAYOUT.align, spacing = LAYOUT.spacing, between = LAYOUT.between, margin = LAYOUT.margin } = {}) {
+  if (look === "ribbon") return drawRibbon(slices, { width, align, spacing, between, margin });
   const woven = look === "woven", around = teeth === "around";
   // A line of the woven look reaches REACH rows above and below its medallions: the paper at its widest (an empty row, the steps of the tune, the coloured line), its edge, a row of ground.
   const BAND = 9, TUNE = 5, BODY = BAND + 1 + TUNE, REACH = TUNE + 3, LINE = Math.round((woven ? REACH + BAND + REACH : BODY + 2) * spacing);
@@ -560,33 +684,8 @@ export function drawSound(slices, { width = 80, look = "line", teeth = LAYOUT.te
     const top = y, seaTop = top + 1 + 1 + deep + 2, seaLeft = around ? 5 + deep : 2, seaRight = width - 1 - seaLeft;      // woven: where the ground starts, under a line that closes the rail
     const first = woven ? seaTop + pad + REACH : top + 1 + 1 + deep + 1 + pad;        // the top of the medallions of the first line
 
-    // 1. the pieces, in the order they are heard: the star that opens the phrase, then a medallion and its beads for each sound
-    const pieces = [{ kind: "star", w: BAND, gap: woven ? 3 : 1 }];                    // woven: room for the edge between the star's paper and the next
-    for (const e of events) for (let k = 0; k < e.n; k++) {
-      pieces.push(e.kind === "quiet" ? { kind: "quiet", w: 3, gap: 1, at: e.at + k } : { kind: k ? "bead" : "medal", w: k ? 3 : BAND, gap: 1, e, k, at: e.at + k });
-      if (!k && e.kind === "note" && e.also) pieces.push({ kind: "chord", w: 5, gap: 1, e, k: 0, at: e.at, notes: e.also.split(",").map(Number).sort((a, b) => b - a) });       // the other notes of a chord, the highest first
-    }
-    // 2. the lines: a piece that does not fit starts the next one. A medallion takes the other notes of its chord with it.
-    const lines = [[]];
-    let x = INSET;
-    for (const [i, p] of pieces.entries()) {
-      const chord = pieces[i + 1] && pieces[i + 1].kind === "chord" ? p.gap + pieces[i + 1].w : 0;
-      if (x + p.w + chord > right && x > INSET) { lines.push([]); x = INSET; }
-      p.x = x; x += p.w + p.gap; lines[lines.length - 1].push(p);
-    }
-    // 3. alignment. Silence at either end of a line is not counted, as a space is not in a line of words.
-    if (align !== "left") lines.forEach((ps, n) => {
-      const a = ps.findIndex((p) => p.kind !== "quiet"), b = ps.findLastIndex((p) => p.kind !== "quiet");
-      if (a < 0) return;
-      const from = ps[a].x, room = right - INSET - (ps[b].x + ps[b].w - from);
-      if (align !== "justify") { const by = INSET + (align === "right" ? room : room >> 1) - from; for (const p of ps) p.x += by; return; }
-      if (n === lines.length - 1) return;                   // the last line of a phrase stays as it is
-      // The line is stretched where one sound ends and the next begins, so beads stay with their medallion.
-      // A line with no such place, the middle of one long sound, is left as it is, like a line of one word.
-      const cuts = ps.flatMap((p, i) => (i > a && i <= b && p.kind === "medal" ? [i] : []));
-      let by = INSET - from;
-      ps.forEach((p, i) => { const q = cuts.indexOf(i); if (q >= 0 && room > 0) by += Math.floor((q + 1) * room / cuts.length) - Math.floor(q * room / cuts.length); p.x += by; });
-    });
+    // 1 to 3. the pieces, the lines they are set in, and the alignment of those. In the woven look there has to be room for the edge between the star's paper and the next.
+    const lines = alignLines(linesOf(piecesOf(events, woven ? 3 : 1), INSET, right), align, INSET, right);
     const last = first + (lines.length - 1) * LINE, seaBottom = last + BAND + REACH - 1 + pad;
     const bottom = woven ? seaBottom + 1 + (around ? deep + 3 : 0) : last + BODY + pad + (around ? deep + 1 : 0) + 1;
     // 4. woven: the ground, then the paper under each run of sounds
@@ -682,6 +781,54 @@ export function drawSound(slices, { width = 80, look = "line", teeth = LAYOUT.te
   });
   const h = Math.max(end, 12), cells = new Uint8Array(width * h);
   rows.forEach((line, r) => { if (r < h) cells.set(line, r * width); });
+  return { w: width, h, cells, boxes, levels, beat, stats: { slices: slices.length, phrases: phrases.length, notes, noises, chords, lowest, highest } };
+}
+
+/**
+ * The ribbon look: each phrase is a ribbon as in the 3D painting (see ribbon), without a frame. It starts with a point and
+ * the star, and ends in a point. Where it does not fit it runs to the edge of the page and goes on from the other edge in
+ * the next line, and so do its paper and the string of a sound that is held. As in 3D its colours are those of the first
+ * note in it, and the paper is as wide as the sound is loud. It has teeth of its own along both sides. A line is as high
+ * as the widest place of its phrase, and one row.
+ */
+function drawRibbon(slices, { width, align, spacing, between, margin }) {
+  const POINT = 4, rows = [], boxes = [], levels = levelsOf(slices), phrases = phrasesOf(slices), beat = beatOf(slices), onBeat = new Set(beat ? beat.beats : []);
+  const put = (x, y, ink) => { while (rows.length <= y) rows.push(new Uint8Array(width)); if (x >= 0 && x < width) rows[y][x] = ink; };
+  // an empty cell at either side of the page, then the point, and to the right the cell after the last piece
+  const pad = Math.max(0, Math.min(margin, (width - 11 - 14) >> 1)), left = 1 + pad + POINT, right = width - 1 - pad - POINT - 1;
+  let y = 1, notes = 0, noises = 0, chords = 0, lowest = Infinity, highest = -Infinity;
+  phrases.forEach((phrase, number) => {
+    const events = eventsOf(slices, phrase), sung = events.find((e) => e.kind === "note"), key = sung ? noteColours(sung.note) : [1, 1, 1];
+    const lines = alignLines(linesOf(piecesOf(events, 3), left, right), align, left, right);
+    // How the ribbon goes on from one line to the next: a sound that is held, paper from one sound to another, or ground.
+    const over = (a, b) => (!a.e || !b.e ? true : a.e === b.e ? "held" : "paper");
+    const bands = lines.map((ps, n) => {
+      const before = lines[n - 1], after = lines[n + 1], end = ps[ps.length - 1], x0 = before ? 1 + pad : ps[0].x - POINT, x1 = after ? width - 1 - pad : end.x + end.w + 1 + POINT;
+      const on = ps.map((p) => ({ ...p, x: p.x - x0, beat: onBeat.has(p.at) && p.kind !== "chord", ...(p.e ? { s: slices[p.at], level: levels[p.at], inks: p.e.kind === "note" ? noteColours(p.e.note) : [1, 1, 1] } : {}) }));
+      return { x0, long: x1 - x0, ink: ribbon(on, x1 - x0, key, { cut: [before ? over(before[before.length - 1], ps[0]) : false, after ? over(end, after[0]) : false] }).ink };
+    });
+    let half = 0;
+    for (const { ink } of bands) ink.forEach((i, c) => { if (i !== RIBBON_NONE) half = Math.max(half, Math.abs(c % RIBBON_ROWS - RIBBON_HALF)); });
+    const top = y, LINE = Math.round((2 * half + 2) * spacing);
+    bands.forEach(({ x0, long, ink }, n) => {
+      const middle = top + half + n * LINE;
+      for (let u = 0; u < long; u++) for (let v = -half; v <= half; v++) { const i = ink[u * RIBBON_ROWS + v + RIBBON_HALF]; if (i !== RIBBON_NONE) put(x0 + u, middle - v, i); }
+      for (const p of lines[n]) {
+        if (p.kind === "star") boxes.push({ at: -1 - number, glyph: "phrase", from: phrase.from, to: phrase.to, x: p.x, y: middle - 4, w: 9, h: 9 });
+        else if (p.kind === "bead") boxes.push({ at: p.at, glyph: "sound", x: p.x, y: middle - 2, w: 3, h: 5 });
+        else if (p.kind === "chord") { boxes.push({ at: p.at, glyph: "chord", x: p.x, y: middle - 5, w: 5, h: 11 }); chords++; lowest = Math.min(lowest, ...p.notes); highest = Math.max(highest, ...p.notes); }
+        else if (p.kind === "medal") {
+          boxes.push({ at: p.at, glyph: "sound", x: p.x, y: middle - 4, w: 9, h: 9 });
+          if (p.e.kind === "note") { notes++; lowest = Math.min(lowest, p.e.note); highest = Math.max(highest, p.e.note); } else noises++;
+        }
+      }
+    });
+    const bottom = top + 2 * half + (lines.length - 1) * LINE;
+    boxes.push({ at: -1 - number, glyph: "phrase", band: true, from: phrase.from, to: phrase.to, x: 1, y: top, w: width - 2, h: bottom - top + 1 });
+    y = bottom + 1 + between;
+  });
+  const h = Math.max(rows.length + 1, 12), cells = new Uint8Array(width * h);
+  rows.forEach((line, r) => cells.set(line, r * width));
   return { w: width, h, cells, boxes, levels, beat, stats: { slices: slices.length, phrases: phrases.length, notes, noises, chords, lowest, highest } };
 }
 
@@ -859,9 +1006,9 @@ export function wavOf(samples, rate = PLAY_RATE) {
 // ------------------------------------------------------------- a drawing as a link
 // A drawing packed into letters that can stand in a link: what was read from the sound, and how it is laid out.
 // There is no sound in it. Bits, six to a letter:
-//   4 the version (1, or 2 if there is a chord) · 1 the look · 1 teeth · 2 alignment · 2 line spacing · 2 space between phrases · 2 margins · 10 how many slices
+//   4 the version (1, or 2 if there is a chord; 3 and 4 the same for the ribbon look) · in versions 1 and 2: 1 the look · 1 teeth · 2 alignment · 2 line spacing · 2 space between phrases · 2 margins · 10 how many slices
 //   then each slice:  1, 6 the note, 2 how loud, 2 how bright, 7 how sharp or flat in hundredths of a semitone,
-//                     and in version 2: 2 how many other notes sound with it, 6 for each of them
+//                     and in versions 2 and 4: 2 how many other notes sound with it, 6 for each of them
 //                     0 1, 2 the kind of noise, 2 how loud
 //                     0 0, 6 one less than how many slices of silence follow each other
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -915,11 +1062,11 @@ export function unpackSlice(from, index, chords) {
 export function packSound(slices, { look = "line", teeth = LAYOUT.teeth, align = LAYOUT.align, spacing = LAYOUT.spacing, between = LAYOUT.between, margin = LAYOUT.margin } = {}) {
   const list = slices.slice(0, MAX_SLICES), levels = levelsOf(list), out = new BitsOut();
   const place = (values, value) => Math.max(0, values.indexOf(value));
-  const version = list.some((s) => s.also && s.also.length) ? 2 : 1;
-  out.add(version, 4); out.add(place(LOOKS, look), 1); out.add(place(LAYOUTS.teeth, teeth), 1); out.add(place(LAYOUTS.align, align), 2);
+  const chords = list.some((s) => s.also && s.also.length), band = look === "ribbon";      // the first two looks have one bit between them: a third has versions of its own, and links made before it stay as they are
+  out.add((band ? 3 : 1) + (chords ? 1 : 0), 4); if (!band) out.add(place(LOOKS, look), 1); out.add(place(LAYOUTS.teeth, teeth), 1); out.add(place(LAYOUTS.align, align), 2);
   out.add(place(LAYOUTS.spacing, spacing), 2); out.add(place(LAYOUTS.between, between), 2); out.add(place(LAYOUTS.margin, margin), 2); out.add(list.length, 10);
   for (let i = 0; i < list.length; i++) {
-    if (list[i].kind !== "quiet") { packSlice(out, list[i], levels[i], version === 2); continue; }
+    if (list[i].kind !== "quiet") { packSlice(out, list[i], levels[i], chords); continue; }
     let n = 1;
     while (n < 64 && i + 1 < list.length && list[i + 1].kind === "quiet") { n++; i++; }
     out.add(0, 2); out.add(n - 1, 6);
@@ -933,12 +1080,12 @@ export function unpackSound(text) {
   const from = new BitsIn(text);
   if (from.bad) return null;
   const version = from.take(4);
-  if (version !== 1 && version !== 2) return null;
-  const look = LOOKS[from.take(1)], teeth = LAYOUTS.teeth[from.take(1)], align = LAYOUTS.align[from.take(2)], spacing = LAYOUTS.spacing[from.take(2)], between = LAYOUTS.between[from.take(2)], margin = LAYOUTS.margin[from.take(2)];
+  if (version < 1 || version > 4) return null;
+  const chords = version % 2 === 0, look = version > 2 ? "ribbon" : LOOKS[from.take(1)], teeth = LAYOUTS.teeth[from.take(1)], align = LAYOUTS.align[from.take(2)], spacing = LAYOUTS.spacing[from.take(2)], between = LAYOUTS.between[from.take(2)], margin = LAYOUTS.margin[from.take(2)];
   const count = from.take(10), slices = [];
   if (spacing === undefined || between === undefined || margin === undefined || count > MAX_SLICES) return null;
   while (slices.length < count && !from.short) {
-    const next = unpackSlice(from, slices.length, version === 2);
+    const next = unpackSlice(from, slices.length, chords);
     if (next === null) return null;
     if (typeof next !== "number") slices.push(next);
     else for (let n = next; n > 0 && slices.length < count; n--) slices.push({ kind: "quiet", index: slices.length });
