@@ -4,8 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>See Your Slop</title>
-<meta name="claude:search" content="A converter that turns Python, JavaScript or TypeScript source code into a cross-stitch style pattern on chart paper, and a motif editor that works the other way. Paste code and each statement becomes a motif, nested blocks become frames and names become colours; tapping a motif shows its statement character by character. Or build a program from motifs and the page writes the Python or JavaScript. It also draws a sound as tiles for its notes. A code visualiser and block-style visual programming editor, also describable as code as embroidery chart.">
-<meta name="description" content="Paste a GitHub link or some code and see it as a cross-stitch pattern. Each statement is a motif, each nested block a frame, each name a set of colours.">
+<meta name="claude:search" content="A converter that turns Python, JavaScript or TypeScript code into a cross-stitch style pattern on chart paper, and a motif editor that works the other way. Paste code and each statement becomes a motif, nested blocks become frames, names become colours; tapping a motif shows its statement character by character. It also draws sound: sing or play a file and paint its notes in 3D where you look, as ribbon, stitches or ornaments, or draw them flat. A code visualiser, block-style visual programming editor, music visualiser and 3D painting tool.">
+<meta name="description" content="Paste a GitHub link or some code and see it as a cross-stitch pattern, or sing and paint with the sound in 3D. Each statement is a motif, each nested block a frame, each name a set of colours.">
+<meta name="theme-color" content="#f8f6f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1c1a1b" media="(prefers-color-scheme: dark)">
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
 <meta property="og:type" content="website">
@@ -56,7 +58,7 @@ h2{font-size:1.25rem}
 </style>
 <header class="masthead">
   <h1 id="page-top" tabindex="-1">See Your <span>Slop</span></h1>
-  <p>Read Python, JavaScript or TypeScript as a cross-stitch chart, or write a program by placing motifs. Each statement is a motif, each nested block a frame, each name a set of colours.</p>
+  <p>Read Python, JavaScript or TypeScript as a cross-stitch chart, write a program by placing motifs, or paint with sound in 3D. Each statement is a motif, each nested block a frame, each name a set of colours.</p>
   <canvas id="strip" width="1105" height="133" role="img" aria-label="A row of the ten motifs used in the patterns"></canvas>
   <div class="row mode" role="radiogroup" aria-labelledby="l-mode">
     <span class="label" id="l-mode">Start from</span>
@@ -239,6 +241,51 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 .result.no-guide{grid-template-columns:minmax(0,1fr)}
 .result.no-guide #pattern img{max-width:none}        /* with the guide hidden, the picture takes the whole width */
 .head .row{gap:8px}
+/* The stage: the 3D painting, in the page or, to paint in it, over the whole window. */
+#stage{display:grid;gap:14px}
+#stage-view{position:relative;height:clamp(300px,62vh,640px);border:2px solid var(--ink);background:#f3efe6;overflow:hidden}
+#stage-view a-scene{display:block;width:100%;height:100%}
+#stage-hand{position:absolute;inset:0;cursor:grab;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;outline-offset:-6px}
+#stage-hand:active{cursor:grabbing}
+#stage-say{position:absolute;left:12px;top:12px;max-width:min(36ch,calc(100% - 24px));margin:0;padding:8px 10px;background:var(--sheet);border:2px solid var(--ink);font-size:.95rem;line-height:1.35;pointer-events:none}
+#stage-open{position:absolute;left:50%;bottom:16px;translate:-50% 0;box-shadow:4px 4px 0 #262426}
+#paint-start,#stage-open,#st-go,#st-with{background:#c6322b;color:#fff;border-color:#262426}
+@media (hover:hover){#paint-start:hover,#stage-open:hover,#st-go:hover,#st-with:hover{background:#a82a24;color:#fff}}
+#paint-start,#stage-open{font-size:1rem;padding:13px 16px}
+#stage-close,#st-main,#st-brush{display:none}
+.st-row{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:end}
+.tick{display:inline-flex;gap:8px;align-items:center;min-height:40px;padding-right:4px;font-size:.95rem;cursor:pointer}
+.tick input{width:20px;height:20px;margin:0;accent-color:#c6322b}
+#stage.full{position:fixed;inset:0;z-index:40;gap:0;grid-template-rows:minmax(0,1fr);background:#f3efe6}
+.full #stage-view{height:auto;border:0}
+.full #stage-hand{touch-action:none;cursor:crosshair}
+.full #stage-say{max-width:min(36ch,calc(100% - 118px))}
+.full #stage-open{display:none}
+.full #stage-close{display:block;position:absolute;right:12px;top:12px}
+.full #stage-bar{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column-reverse;align-items:center;gap:10px;padding:12px;pointer-events:none;max-height:calc(100% - 70px)}
+.full .st-row{justify-content:center;gap:8px;pointer-events:none}
+.full .st-row > *{pointer-events:auto}
+.full #st-main{display:flex}
+.full #st-brush{display:flex}
+.full #st-set{gap:10px}
+.full #st-set > .row{background:var(--sheet);border:2px solid var(--ink);padding:8px 10px}
+.full #st-set .label{flex:0 0 auto}
+.full #st-go,.full #st-with{font-size:1rem;padding:13px 16px}
+.full #st-main button{min-height:46px}
+.full.painting .calm{display:none}
+#st-more{display:none}
+/* where there is little room, the pattern, the brush and what is done after painting wait behind More */
+@media (max-width:820px),(max-height:560px){
+  .full #st-more{display:block}
+  .full #stage-bar:not(.open) #st-set,.full #stage-bar:not(.open) .deep{display:none}
+  .full #stage-bar.open #st-set{overflow:auto;overscroll-behavior:contain}
+  .full #st-set > .row{width:min(420px,100%)}
+}
+@media (max-height:560px) and (min-width:600px){          /* a phone on its side */
+  .full #stage-bar{gap:8px;padding:8px}
+  .full #st-set > .row{width:auto;padding:5px 8px}
+  .full #st-main button{padding-inline:9px}
+}
 #guide-toggle{background:#e9c438;color:#262426}      /* the yellow of the patterns, in both themes */
 /* Save image opens this box: a request for a donation first, then the picture. */
 dialog.box{border:2px solid var(--ink);border-radius:0;background:var(--sheet);color:var(--ink);padding:0;width:min(520px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto}
@@ -252,12 +299,15 @@ dialog.box hr{border:0;border-top:1px solid var(--rule);margin:2px 0;width:100%}
 dialog.box .row{gap:8px}
 dialog.box .end{justify-self:end}
 /* Sound to draw: the microphone or a sound file, and a strip of the newest tiles while listening. */
+#sound,#sound .row{min-width:0}      /* the file picker is wider than a small phone, and may shrink */
 #sound .row{gap:8px;align-items:center}
-#sound-file{font:inherit;max-width:100%}
+#sound-file{font:inherit;min-width:0;max-width:100%}
 #sound-status{margin:10px 0 0;min-height:1.5em}
 #live{border:2px solid var(--ink);background:#f8f6f1;line-height:0;margin-top:10px}
 #live canvas{display:block;width:100%;height:auto}
 #mic-stop{background:#c6322b;color:#fff}
+.legend ul.said{grid-template-columns:1fr}
+.legend ul.said li{grid-template-columns:1fr;gap:2px}
 .legend ul.notes{grid-template-columns:repeat(auto-fill,minmax(40px,1fr))}
 .legend li.wide{grid-column:1/-1;grid-template-columns:1fr;justify-items:start;gap:6px}      /* a swatch too wide to sit beside its words */
 .legend li.wide canvas{justify-self:start;max-width:100%}
@@ -269,6 +319,7 @@ dialog.box .end{justify-self:end}
 #inside-tile{min-height:2.9em;border-left:8px solid #1d4ed8;padding-left:10px}
 #inside-key summary{cursor:pointer;font:500 .9rem/1.2 var(--mono)}
 #inside-key ul{margin:10px 0 0;padding-left:1.1em;display:grid;gap:6px;font-size:.9rem}
+#save-flat,#save-solid{display:grid;gap:14px}
 .kofi{justify-self:start;font:500 1rem/1 var(--mono);background:#c6322b;color:#fff;border:2px solid var(--ink);padding:13px 16px;text-decoration:none}
 .kofi:hover{background:#a82a24}
 #save-status:empty{display:none}
@@ -279,9 +330,18 @@ dialog.box .end{justify-self:end}
 </style>
 <section class="sheet input" id="sound" aria-labelledby="h-sound" hidden>
   <h2 id="h-sound">Your sound</h2>
-  <p class="hint">Sing, speak, whistle or clap. Each sound becomes a medallion: its middle is the note, its colours the note's name, its ring how loud it is, its points how bright. Beads show how long it lasts, and a line below follows the tune. The sound is worked out in this page. It is not recorded, sent or kept. Play plays a drawing back from its notes, and Share link packs those notes, not the sound, into a link.</p>
+  <div class="row" role="radiogroup" aria-labelledby="l-draw">
+    <span class="label" id="l-draw">Draw it</span>
+    <div class="seg">
+      <input type="radio" name="draw" id="draw-solid" value="solid" checked><label for="draw-solid">In 3D</label>
+      <input type="radio" name="draw" id="draw-flat" value="flat"><label for="draw-flat">Flat</label>
+    </div>
+  </div>
+  <p class="hint" id="sound-hint-solid">Sing, speak, whistle or clap, and the sound is laid in the air where you look. A phone or tablet paints where you turn it, a headset where your head points, and on a computer the mouse turns the view. The sound is worked out in this page. It is not recorded, sent or kept. Play plays a painting back from its notes, and Share link packs those notes and where you looked, not the sound, into a link.</p>
+  <p class="hint" id="sound-hint-flat" hidden>Sing, speak, whistle or clap. Each sound becomes a medallion: its middle is the note, its colours the note's name, its ring how loud it is, its points how bright. Beads show how long it lasts, and a line below follows the tune. The sound is worked out in this page. It is not recorded, sent or kept. Play plays a drawing back from its notes, and Share link packs those notes, not the sound, into a link.</p>
   <div class="row">
-    <button type="button" id="mic-start">Start listening</button>
+    <button type="button" id="paint-start">Paint in 3D</button>
+    <button type="button" id="mic-start" hidden>Start listening</button>
     <button type="button" id="mic-stop" hidden>Stop</button>
     <label class="label" for="sound-file" id="l-sound-file">Or a sound file</label>
     <input type="file" id="sound-file" accept="audio/*">
@@ -304,7 +364,7 @@ dialog.box .end{justify-self:end}
     </div>
     <p class="hint" id="sound-shared" role="status" hidden></p>
     <input type="text" id="sound-link" readonly hidden aria-label="The link to this drawing">
-    <div class="options">
+    <div class="options" id="opt-all">
       <div class="row" id="opt-style" role="radiogroup" aria-labelledby="l-style">
         <span class="label" id="l-style">Style</span>
         <div class="seg">
@@ -379,6 +439,46 @@ dialog.box .end{justify-self:end}
     <p id="note" role="status">Loading the parsers.</p>
     <p class="hint" id="drawing" role="status" hidden></p>
     <div class="frame" id="pattern"></div>
+    <div id="stage" hidden>
+      <div id="stage-view">
+        <div id="stage-hand" tabindex="-1" role="application" aria-label="The 3D painting. The arrow keys look around, and the space bar presses the brush." aria-describedby="stage-say"></div>
+        <p id="stage-say" role="status" hidden></p>
+        <button type="button" id="stage-open">Paint in 3D</button>
+        <button type="button" id="stage-close">Done</button>
+      </div>
+      <div id="stage-bar">
+        <div class="st-row" id="st-main">
+          <button type="button" id="st-go">Start painting</button>
+          <button type="button" id="st-with" hidden></button>
+          <button type="button" id="st-back">Undo</button>
+          <button type="button" id="st-view" class="calm deep">From outside</button>
+          <button type="button" id="st-play" class="calm deep">Play</button>
+          <button type="button" id="st-headset" class="calm" hidden>Headset</button>
+          <button type="button" id="st-clear" class="calm deep">Clear</button>
+          <button type="button" id="st-share" class="calm deep">Share link</button>
+          <button type="button" id="st-save" class="calm deep">Save</button>
+          <button type="button" id="st-more" aria-expanded="false" aria-controls="st-set">More</button>
+        </div>
+        <div class="st-row" id="st-set">
+          <div class="row" role="radiogroup" aria-labelledby="l-solid">
+            <span class="label" id="l-solid">Pattern</span>
+            <div class="seg">
+              <input type="radio" name="solid" id="solid-ribbon" value="ribbon" checked><label for="solid-ribbon">Ribbon</label>
+              <input type="radio" name="solid" id="solid-stitches" value="stitches"><label for="solid-stitches">Stitches</label>
+              <input type="radio" name="solid" id="solid-ornaments" value="ornaments"><label for="solid-ornaments">Ornaments</label>
+            </div>
+            <label class="tick"><input type="checkbox" id="st-mix"> Only for new strokes</label>
+          </div>
+          <div class="row" id="st-brush" role="radiogroup" aria-labelledby="l-brush">
+            <span class="label" id="l-brush">Brush</span>
+            <div class="seg">
+              <input type="radio" name="brush" id="brush-sound" value="sound" checked><label for="brush-sound">Sound paints</label>
+              <input type="radio" name="brush" id="brush-press" value="press"><label for="brush-press">Press to paint</label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
     <p class="hint" id="read-hint">Read each panel left to right, then down. Tap a motif to see the line it was drawn from, and to look inside it. A long pattern is drawn in sections; on a phone, press and hold a section to keep it.</p>
   </section>
 
@@ -401,6 +501,20 @@ dialog.box .end{justify-self:end}
 </style>
   <aside class="sheet legend" id="legend" aria-labelledby="h-legend">
     <h2 id="h-legend">How to read it</h2>
+    <div id="legend-solid" hidden>
+      <h3>In 3D</h3>
+      <p>The tiles, beads and stars mean what they mean in the flat drawing; the rest of this guide explains them. This is what 3D adds.</p>
+      <ul class="said">
+        <li>Where it lies<small>where you looked while the sound went on, eighth of a second by eighth of a second</small></li>
+        <li>How near it is<small>the note: a higher one is laid nearer to you, a lower one further away</small></li>
+        <li>How far the blocks stand out<small>how loud the sound is</small></li>
+        <li>Stretched, ruffled or wound into a rosette<small>how fast you turned: quickly, slowly, or not at all</small></li>
+        <li>A star<small>a stroke begins, in the colours of its first note. It ends at a pause of three quarters of a second, or when you let go of the brush</small></li>
+        <li>Ribbon<small>the woven look, bent along the way you looked. The louder the sound, the wider the paper between the black edges. Ground and teeth have the colours of the star</small></li>
+        <li>Stitches<small>medallions and beads on a string, each stitch a block</small></li>
+        <li>Ornaments<small>a medallion that can be read from every side. The cube has the tile of the note on all six faces, the cage around it is the ring, and the blocks beyond the cage are the points. A held note is a row of small shapes: one block when it is quiet, then a cross, a cage and a cube as it gets louder</small></li>
+      </ul>
+    </div>
     <div id="legend-sound" hidden>
       <h3>A medallion</h3>
       <p>Each sound is drawn as a medallion when it starts. Read each frame left to right, then down.</p>
@@ -541,8 +655,16 @@ dialog.box .end{justify-self:end}
     <hr>
     <p id="save-what"></p>
     <div class="row" id="save-parts"></div>
-    <p id="save-chart-what"></p>
-    <div class="row"><button type="button" id="save-chart">Save a chart to stitch</button></div>
+    <div id="save-flat">
+      <p id="save-chart-what"></p>
+      <div class="row"><button type="button" id="save-chart">Save a chart to stitch</button></div>
+    </div>
+    <div id="save-solid" hidden>
+      <p id="save-model-what"></p>
+      <div class="row"><button type="button" id="save-model">Save the 3D model</button></div>
+      <p id="save-print-what"></p>
+      <div class="row"><button type="button" id="save-print">Save it for a 3D printer</button></div>
+    </div>
     <p id="save-status" role="status"></p>
     <button type="button" class="end" id="save-close">Close</button>
   </div>
@@ -602,7 +724,11 @@ import { buildPattern, boxAt, outline, saveParts, colourway, renderPixels, rende
 import { thumbnail } from "./thumb.js";
 import { chartPdf, chartPlan, MAX_PAGES } from "./chart.js";
 import { partsAt, drawInside, shortCode, plainNumber } from "./inside.js";
-import { SoundReader, drawSound, medallion, sayAt, soundAround, withoutTaps, withConsonants, noteName, synth, wavOf, packSound, unpackSound, SLICE, LOW_NOTE, HIGH_NOTE, MAX_SLICES, PLAY_RATE } from "./sound.js";
+import { SoundReader, drawSound, medallion, sayAt, soundAround, withoutTaps, withConsonants, noteName, synth, packSound, unpackSound, SLICE, LOW_NOTE, HIGH_NOTE, MAX_SLICES } from "./sound.js";
+import { openEar, playSound, readSoundFile } from "./audio.js";
+import { createStudio } from "./studio.js";
+import { zipOf } from "./model.js";
+import { STITCH } from "./brush.js";
 import { makeParsers, readCode, LANGUAGE_NAMES } from "./read.js";
 import { parseLink, listRepo, fetchFile, languageOf, LARGE } from "./github.js";
 import { SAMPLES } from "./samples.js";
@@ -610,6 +736,7 @@ import { writeProgram, exampleProgram, summary } from "./emit.js";
 import { createEditor, KINDS } from "./editor.js";
 
 const $ = (id) => document.getElementById(id);
+const READ_HINT = $("read-hint").textContent;
 const code = $("code"), box = $("pattern"), note = $("note"), statsEl = $("stats"), saveBtn = $("save");
 const picked = (name) => document.querySelector(`input[name="${name}"]:checked`).value;
 const LAYOUT_NAMES = ["look", "teeth", "align", "spacing", "between", "margin"];
@@ -618,6 +745,10 @@ const layoutNow = () => ({ look: picked("look"), teeth: picked("teeth"), align: 
 // The same as the page keeps it: each as the value of its radio button.
 const layoutPicked = () => Object.fromEntries(LAYOUT_NAMES.map((name) => [name, picked(name)]));
 const pickLayout = (kept) => { if (kept && typeof kept === "object") for (const name of LAYOUT_NAMES) if (typeof kept[name] === "string") pick(name, kept[name]); };
+// How a sound is drawn: in 3D or flat, and for 3D the pattern and what the brush goes by.
+const SPACE_NAMES = ["draw", "solid", "brush"];
+const spacePicked = () => Object.fromEntries(SPACE_NAMES.map((name) => [name, picked(name)]));
+const pickSpace = (kept) => { if (kept && typeof kept === "object") for (const name of SPACE_NAMES) if (typeof kept[name] === "string") pick(name, kept[name]); };
 const pick = (name, value) => { const r = document.querySelector(`input[name="${name}"][value="${value}"]`); if (r) r.checked = true; };
 
 // ---- small drawing helpers ------------------------------------------------
@@ -666,7 +797,8 @@ const parsersReady = Promise.all([
 // which is written out as code; the pattern is always drawn from its Python.
 // sound: what the microphone hears or a sound file holds, cut into slices (sound.js).
 let mode = "read";
-let slices = [];          // sound mode: one for every eighth of a second
+let slices = [];          // sound mode: one for every eighth of a second, as the flat drawing shows them. In 3D the painting has its own (studio.js)
+const inSpace = () => mode === "sound" && picked("draw") === "solid";
 let written = null;       // write mode: { python, javascript }, each as writeProgram returns it
 let current = null, drawing = 0, urls = [], timer = 0;
 let tapped = null;        // { at }: the statement that is marked on the pattern
@@ -884,12 +1016,13 @@ box.addEventListener("click", (e) => {
 // and each slice is drawn as a tile (drawSound). Nothing of the sound leaves the page or is kept: the
 // samples are looked at and dropped, and only the slices stay, in memory, until the page is closed.
 const soundStatus = $("sound-status"), liveCanvas = $("live-canvas");
-let ear = null;           // while listening: { stream, context, node, reader }
+let ear = null;           // while listening: { mic, reader }
 const seconds = (n) => `${(n * SLICE).toFixed(1).replace(/\.0$/, "")} ${n * SLICE === 1 ? "second" : "seconds"}`;
 function convertSound() {
   clearTimeout(timer);
   stopPlaying();
   soundButtons();
+  if (inSpace()) { paintingChanged(); return; }
   $("sound-clear").hidden = !slices.length || !!ear;
   if (!slices.some((s) => s.kind !== "quiet")) {
     drawing++; setStats([]); box.replaceChildren(); current = null; saveBtn.disabled = true; clearTapped(); fillJump([]); $("drawing").hidden = true;
@@ -899,15 +1032,18 @@ function convertSound() {
   const pattern = drawSound(slices, { width: +picked("width"), ...layoutNow() }), s = pattern.stats;
   clearTapped();
   draw(pattern, "", [], null);
+  soundStats(pattern, "phrase");
+  note.className = ""; note.textContent = `Drawn from your sound. ${pattern.w} by ${pattern.h} cells.`;
+}
+function soundStats({ stats: s, beat }, phrase) {
   setStats([
     [(s.slices * SLICE).toFixed(1).replace(/\.0$/, ""), s.slices * SLICE === 1 ? "second" : "seconds"],
-    [s.phrases, s.phrases === 1 ? "phrase" : "phrases"],
+    [s.phrases, s.phrases === 1 ? phrase : `${phrase}s`],
     [s.notes, s.notes === 1 ? "note" : "notes"],
     [s.notes ? (s.lowest === s.highest ? noteName(s.lowest) : `${noteName(s.lowest)} to ${noteName(s.highest)}`) : "none", s.lowest === s.highest ? "the only note" : "lowest and highest note"],
     ...(s.chords ? [[s.chords, s.chords === 1 ? "chord" : "chords"]] : []),
-    ...(pattern.beat ? [[pattern.beat.bpm, "beats a minute"]] : []),
+    ...(beat ? [[beat.bpm, "beats a minute"]] : []),
   ]);
-  note.className = ""; note.textContent = `Drawn from your sound. ${pattern.w} by ${pattern.h} cells.`;
 }
 // While listening: the newest rows of the pattern, redrawn with every new slice.
 function paintLive() {
@@ -925,41 +1061,16 @@ function heard(fresh) {
 async function startListening() {
   if (ear) return;
   stopPlaying(); forgetShared();
-  audioSession("auto");                                  // back to what the browser picks by itself, which lets the microphone in
-  const Context = window.AudioContext || window.webkitAudioContext, media = navigator.mediaDevices;
-  if (!Context || !media || !media.getUserMedia) { soundStatus.textContent = "This browser cannot give a page the microphone. Choose a sound file instead."; return; }
-  // Made here, in the tap itself: some browsers only let sound start from a tap, and asking for the microphone takes time.
-  const context = new Context();
-  context.resume().catch(() => {});
   $("mic-start").disabled = true;
-  let stream;
-  try {
-    // as the microphone hears it: no filter that would remove what is not speech, no levelling of loud and quiet
-    stream = await media.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-  } catch (e) {
-    context.close().catch(() => {});
-    $("mic-start").disabled = false;
-    soundStatus.textContent = e && (e.name === "NotAllowedError" || e.name === "SecurityError") ? "The microphone was not allowed. Allow it for this page in the browser's settings, or choose a sound file instead."
-      : e && e.name === "NotFoundError" ? "No microphone was found. Choose a sound file instead." : "The microphone could not be opened. Choose a sound file instead.";
-    return;
-  }
-  $("mic-start").disabled = false;
-  if (mode !== "sound") { for (const track of stream.getTracks()) track.stop(); context.close().catch(() => {}); return; }      // left while the browser was asking
-  const source = context.createMediaStreamSource(stream), reader = new SoundReader(context.sampleRate), mute = context.createGain();
-  mute.gain.value = 0;                                  // the page listens; it plays nothing back
-  const take = (samples) => { if (ear && ear.reader === reader) heard(reader.push(samples)); };
-  let node;
-  try {
-    await context.audioWorklet.addModule("./listen.js");
-    node = new AudioWorkletNode(context, "listen", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
-    node.port.onmessage = (e) => take(e.data);
-  } catch {                                             // an older browser: the same samples, taken on the page's own thread
-    node = context.createScriptProcessor(2048, 1, 1);
-    node.onaudioprocess = (e) => take(new Float32Array(e.inputBuffer.getChannelData(0)));
-  }
+  let mic, reader;
+  try { mic = await openEar((samples) => { if (ear && ear.reader === reader) heard(reader.push(samples)); }); }
+  catch (e) { soundStatus.textContent = e.message; return; }
+  finally { $("mic-start").disabled = false; }
+  if (mode !== "sound") { mic.close(); return; }         // left while the browser was asking
+  reader = new SoundReader(mic.rate);
   slices = []; clearTapped();
-  ear = { stream, context, node, reader };
-  source.connect(node); node.connect(mute); mute.connect(context.destination);
+  ear = { mic, reader };
+  mic.start();
   $("mic-start").hidden = true; $("mic-stop").hidden = false; $("sound-clear").hidden = true; $("live").hidden = false;
   soundButtons();
   soundStatus.textContent = "Listening. Make a sound.";
@@ -968,48 +1079,35 @@ async function startListening() {
 }
 function stopListening(why) {
   if (!ear) return;
-  const { stream, context, node, reader } = ear;
+  const { mic, reader } = ear;
   ear = null;
-  for (const track of stream.getTracks()) track.stop();
-  try { node.disconnect(); if (node.port) node.port.onmessage = null; else node.onaudioprocess = null; } catch { /* already gone */ }
-  context.close().catch(() => {});
+  mic.close();
   for (const s of reader.finish()) slices.push(s);
   slices = withConsonants(withoutTaps(slices));          // the taps on Start and Stop are not part of the sound, and a consonant is part of its note
-  $("mic-start").hidden = false; $("mic-stop").hidden = true; $("live").hidden = true;
+  $("mic-stop").hidden = true; $("live").hidden = true;
   soundStatus.textContent = typeof why === "string" ? why : slices.length ? `Heard ${seconds(slices.length)}.` : "";
-  if (mode === "sound") { convert(); $("mic-start").focus(); }
+  studio.take(slices, { name: "what you sang" });
+  soundView();
+  if (mode === "sound") { convert(); if (!inSpace()) $("mic-start").focus(); }
 }
 $("mic-start").addEventListener("click", startListening);
 $("mic-stop").addEventListener("click", stopListening);
 document.addEventListener("visibilitychange", () => { if (document.hidden) { stopListening("Listening stopped when the page was put away."); stopPlaying(); } });
-$("sound-clear").addEventListener("click", () => { slices = []; soundStatus.textContent = ""; forgetShared(); convert(); });
+$("sound-clear").addEventListener("click", () => { slices = []; studio.clear(); soundStatus.textContent = ""; forgetShared(); convert(); });
 $("sound-file").addEventListener("change", async (e) => {
   const file = e.target.files && e.target.files[0];
   if (!file) return;
-  stopListening();
-  const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  stopListening(); studio.stop();
   try {
-    if (!Offline) throw new Error("no decoder");
-    if (file.size > 60e6) { soundStatus.textContent = "That file is too large to open here. Choose one under 60 megabytes."; return; }
     soundStatus.textContent = `Reading ${file.name}.`;
-    const data = await file.arrayBuffer();
-    const audio = await new Promise((ok, no) => { const p = new Offline(1, 1, 44100).decodeAudioData(data, ok, no); if (p && p.catch) p.catch(no); });
-    const most = Math.ceil(audio.sampleRate * MAX_SLICES * SLICE), n = Math.min(audio.length, most), mono = new Float32Array(n);
-    for (let c = 0; c < audio.numberOfChannels; c++) { const from = audio.getChannelData(c); for (let i = 0; i < n; i++) mono[i] += from[i] / audio.numberOfChannels; }
-    const reader = new SoundReader(audio.sampleRate), got = [], piece = audio.sampleRate * 2;
-    for (let at = 0; at < n; at += piece) {             // two seconds at a time, so the page stays awake
-      got.push(...reader.push(mono.subarray(at, at + piece)));
-      soundStatus.textContent = `Reading ${file.name}: ${Math.round(Math.min(n, at + piece) / n * 100)}%.`;
-      await new Promise((go) => setTimeout(go));
-    }
-    got.push(...reader.finish());
-    slices = withConsonants(got.slice(0, MAX_SLICES));           // a consonant is part of its note
+    const read = await readSoundFile(file, (percent) => { soundStatus.textContent = `Reading ${file.name}: ${percent}%.`; });
+    const name = file.name.length > 26 ? `${file.name.slice(0, 24)}…` : file.name;
+    slices = read.slices;
     forgetShared();
-    soundStatus.textContent = `Read ${seconds(slices.length)} from ${file.name}.` + (audio.length > most ? " Only the first two minutes are drawn." : "");
+    studio.take(slices, { name, file });
+    soundStatus.textContent = `Read ${seconds(slices.length)} from ${file.name}.` + (read.cut ? " Only the first two minutes are drawn." : "") + (inSpace() && sounding() ? ` To lay it where you look, step inside and choose “Paint with ${name}”.` : "");
     convert();
-  } catch {
-    soundStatus.textContent = "That file could not be read as sound. Try a WAV, MP3 or M4A file.";
-  }
+  } catch (e) { soundStatus.textContent = e.message; }
   e.target.value = "";
 });
 // ---- playing a sound drawing back, and sharing it ---------------------------
@@ -1017,20 +1115,14 @@ $("sound-file").addEventListener("change", async (e) => {
 // was tapped. A frame follows what is sounding. Share link packs the slices and the look into the part of a link after
 // the #, which a browser keeps to itself and does not send to the server; opening such a link draws them again.
 const HOME = "https://misterclarity.github.io/see-your-slop/";
-// The sound goes out as a sound file through the browser's own player (an audio element). On an iPad or iPhone that
-// is the way that is heard on the loudspeaker when the device is set to silent: sound made with Web Audio is treated
-// there like the sounds of a game and is muted, though it still reaches headphones. Web Audio is kept as the second
-// way, for a browser that will not play the file.
-const speaker = new Audio();
-let voice = null;         // Web Audio's way out, made only if the player fails
 let playing = null;       // { from, whole, at, frame, clock(), stop() }
 const sounding = () => slices.some((s) => s.kind !== "quiet");
-// What kind of sound the page is making, for iPads and iPhones: "playback" is heard on a silent device, and "auto" is what listening started from.
-function audioSession(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch { /* not every browser has it */ } }
 function soundButtons() {
-  const ready = mode === "sound" && !ear && sounding();
+  const space = inSpace(), ready = mode === "sound" && !ear && (space ? studio.slices.length > 0 && !["ear", "file"].includes(studio.doing) : sounding());
   $("play").disabled = $("sound-share").disabled = !ready;
-  $("play").textContent = playing && playing.whole ? "Stop" : "Play";
+  if (space) saveBtn.disabled = !ready;
+  $("paint-start").hidden = !space || (!!window.claude && !studio.holds);
+  $("play").textContent = (space ? studio.doing === "play" : playing && playing.whole) ? "Stop" : "Play";
   $("tapped-play").textContent = playing && !playing.whole ? "Stop" : "Play this";
   $("tapped-play").disabled = !ready;
 }
@@ -1039,47 +1131,20 @@ function stopPlaying() {
   const was = playing;
   playing = null;
   cancelAnimationFrame(was.frame);
-  try { was.stop(); } catch { /* it had ended by itself */ }
+  was.stop();
   for (const m of box.querySelectorAll(".now")) m.remove();
   soundButtons();
 }
 function playSlices(from, to, whole) {
   stopPlaying();
   if (ear || mode !== "sound" || to <= from) return;
-  audioSession("playback");
-  const samples = synth(slices, { from, to });
-  const mine = playing = { from, whole, at: -1, frame: 0, clock: () => 0, stop() {} };
-  const failed = () => { if (playing === mine) { stopPlaying(); soundStatus.textContent = "The sound could not be played here."; } };
-  // the second way: Web Audio
-  const byWebAudio = () => {
-    if (playing !== mine) return;
-    const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context) { failed(); return; }
-    try {
-      voice = voice || new Context();
-      if (voice.state === "suspended") voice.resume();
-      const buffer = voice.createBuffer(1, samples.length, PLAY_RATE);
-      buffer.getChannelData(0).set(samples);
-      const source = voice.createBufferSource(), began = voice.currentTime + 0.06;
-      source.buffer = buffer; source.connect(voice.destination); source.start(began);
-      source.onended = () => { if (playing === mine) stopPlaying(); };
-      mine.clock = () => voice.currentTime - began;
-      mine.stop = () => { source.onended = null; source.stop(); };
-    } catch { failed(); }
-  };
-  try {
-    const url = URL.createObjectURL(new Blob([wavOf(samples)], { type: "audio/wav" }));
-    let moved = false;
-    const drop = () => { speaker.onended = speaker.onerror = null; speaker.pause(); URL.revokeObjectURL(url); };
-    const other = () => { if (moved) return; moved = true; drop(); byWebAudio(); };       // the player would not take it
-    speaker.onended = () => { if (playing === mine) stopPlaying(); };
-    speaker.onerror = other;
-    speaker.src = url;
-    mine.clock = () => speaker.currentTime;
-    mine.stop = drop;
-    const started = speaker.play();
-    if (started && started.catch) started.catch((e) => { if (playing === mine && !(e && e.name === "AbortError")) other(); });
-  } catch { byWebAudio(); }
+  const mine = playing = { from, whole, at: -1, frame: 0, sound: null, clock: () => (mine.sound ? mine.sound.clock() : 0), stop: () => { if (mine.sound) mine.sound.stop(); } };
+  mine.sound = playSound({
+    samples: synth(slices, { from, to }),
+    ended: () => { if (playing === mine) stopPlaying(); },
+    failed: () => { if (playing === mine) { stopPlaying(); soundStatus.textContent = "The sound could not be played here."; } },
+  });
+  if (playing !== mine) return;
   follow();
   soundButtons();
 }
@@ -1101,6 +1166,7 @@ function follow() {
 // Someone who scrolls while a drawing plays wants to look elsewhere, or to reach Stop: the page lets go of them.
 for (const kind of ["wheel", "touchmove", "keydown"]) addEventListener(kind, (e) => { if (playing && (kind !== "keydown" || /^(Arrow|Page|Home|End| )/.test(e.key))) playing.free = true; }, { passive: true });
 $("play").addEventListener("click", () => {
+  if (inSpace()) { studio.play(); return; }
   if (playing && playing.whole) { stopPlaying(); return; }
   let to = slices.length;
   while (to > 0 && slices[to - 1].kind === "quiet") to--;
@@ -1111,39 +1177,86 @@ $("tapped-play").addEventListener("click", () => {
   if (tapped && tapped.to > tapped.from) playSlices(tapped.from, tapped.to, false);
 });
 // Sharing: the phone's own share sheet where there is one; otherwise the link is copied, or shown to be copied by hand.
-$("sound-share").addEventListener("click", async () => {
-  const url = (window.claude ? HOME : location.origin + location.pathname) + "#sound=" + packSound(slices, layoutNow());
-  const say = (words) => { $("sound-shared").textContent = words; $("sound-shared").hidden = false; }, field = $("sound-link");
+async function shareSound() {
+  const space = inSpace(), url = (window.claude ? HOME : location.origin + location.pathname) + (space ? "#painting=" + studio.link() : "#sound=" + packSound(slices, layoutNow()));
+  const say = (words) => { if (studio.full) { studio.say(words); return; } $("sound-shared").textContent = words; $("sound-shared").hidden = false; }, field = $("sound-link");
   field.hidden = true;
   if (navigator.share) {
-    try { await navigator.share({ title: "A sound drawing · See Your Slop", url }); return; }
+    try { await navigator.share({ title: `${space ? "A sound painting" : "A sound drawing"} · See Your Slop`, url }); return; }
     catch (e) { if (e && e.name === "AbortError") return; }
   }
-  const holds = "It holds the notes that were heard and the look of the drawing, not the sound.";
+  const holds = space ? "It holds the notes that were heard and where you looked, not the sound." : "It holds the notes that were heard and the look of the drawing, not the sound.";
   try { await navigator.clipboard.writeText(url); say(`Link copied. ${holds}`); }
-  catch { field.value = url; field.hidden = false; field.focus(); field.select(); say(`Copy this link. ${holds}`); }
-});
-// A link with a drawing in it: take the slices and the look from it. Returns whether the address held one.
+  catch { studio.close(); field.value = url; field.hidden = false; field.focus(); field.select(); say(`Copy this link. ${holds}`); }
+}
+$("sound-share").addEventListener("click", shareSound);
+$("st-share").addEventListener("click", shareSound);
+// A link with a drawing or a painting in it: take the slices and the look from it. Returns whether the address held one.
 function openSharedSound() {
-  const m = /^#sound=(.*)$/.exec(location.hash);
+  const m = /^#(sound|painting)=(.*)$/.exec(location.hash);
   if (!m) return false;
-  const got = unpackSound(m[1]);
   stopListening(); stopPlaying();
+  pick("draw", m[1] === "painting" ? "solid" : "flat");
+  if (m[1] === "painting") {
+    soundStatus.textContent = studio.fromLink(m[2])
+      ? `Opened a shared painting, ${seconds(slices.length)} long. It was laid again from the notes in the link and where the painter looked; no sound came with it.`
+      : "This link does not hold a painting that can be opened. It may have been cut short on the way.";
+    return true;
+  }
+  const got = unpackSound(m[2]);
   if (!got) { slices = []; soundStatus.textContent = "This link does not hold a drawing that can be opened. It may have been cut short on the way."; return true; }
   slices = got.slices;
   for (const name of LAYOUT_NAMES) pick(name, String(got[name]));
+  studio.take(slices, { name: "this drawing" });
   soundStatus.textContent = `Opened a shared drawing, ${seconds(slices.length)} long. It was drawn from the notes in the link; no sound came with it.`;
   return true;
 }
 // Once another sound takes its place, the address no longer says what is drawn.
 function forgetShared() {
   $("sound-shared").hidden = $("sound-link").hidden = true;
-  if (location.hash.startsWith("#sound=")) { try { history.replaceState(null, "", location.pathname + location.search + "#sound"); } catch { /* the address stays; nothing else depends on it */ } }
+  if (/^#(sound|painting)=/.test(location.hash)) { try { history.replaceState(null, "", location.pathname + location.search + "#sound"); } catch { /* the address stays; nothing else depends on it */ } }
 }
+// ---- painting in 3D ----------------------------------------------------------
+// The studio (studio.js) has the painting, the stage it stands on and the controls on the stage. The flat drawing
+// follows it: after painting, Flat draws the sound that was painted with.
+const studio = createStudio({ $, changed: paintingChanged, busy: soundButtons });
+function paintingChanged(why) {
+  if (why === "painted" || why === "link") slices = studio.slices;
+  if (why === "painted") forgetShared();
+  if (!inSpace()) return;
+  const none = !studio.slices.length;
+  drawing++; box.replaceChildren(); current = null; clearTapped(); fillJump([]);        // the flat drawing is drawn again when it is asked for
+  $("sound-clear").hidden = !studio.holds;
+  if (none) setStats([]); else soundStats(drawSound(studio.slices, { width: 80 }), "stroke");
+  note.className = "";
+  note.textContent = none ? (window.claude ? "Choose a sound file above to paint with." : "Tap Paint in 3D, then make a sound and look around.")
+    : studio.laid ? "Nobody has painted this sound yet, so it is laid in a wave around the place where you would stand. Step inside and paint with it to lay it yourself."
+    : "Painted in 3D. Drag it to turn it, or step inside to see it from where it was painted.";
+  soundButtons();
+}
+$("paint-start").addEventListener("click", () => studio.open());
+// Which parts of the page belong to a sound in 3D, and which to a flat one.
+function soundView() {
+  const sound = mode === "sound", space = inSpace();
+  $("sound-hint-solid").hidden = !space;
+  $("sound-hint-flat").hidden = space;
+  $("mic-start").hidden = space || !!ear || !!window.claude;
+  $("opt-style").hidden = sound;                          // the styles are for code;
+  $("opt-look").hidden = $("opt-layout").hidden = !sound || space;      // a flat sound has two looks and a layout of its own,
+  $("opt-all").hidden = $("pattern").hidden = space;      // and a painting has a stage in place of the page
+  $("drawing").hidden = true;
+  $("legend-solid").hidden = !space;
+  saveBtn.textContent = space ? "Save" : "Save image";
+  $("read-hint").textContent = space ? "Every tile, bead and star means what it means in the flat drawing, which is one tap away: choose Flat at the top."
+    : sound ? "Read each frame left to right, then down. Tap a medallion or a bead to see its note: a held note is marked whole, from its medallion to its last bead. A long pattern is drawn in sections; on a phone, press and hold a section to keep it."
+    : READ_HINT;
+  if (studio.shown !== space) studio.show(space);
+}
+for (const r of document.querySelectorAll('input[name="draw"]')) r.addEventListener("change", () => { stopListening(); soundView(); saveDraft(); convert(); });
+for (const name of ["solid", "brush"]) for (const r of document.querySelectorAll(`input[name="${name}"]`)) r.addEventListener("change", () => saveDraft());
 if (window.claude) {                                    // inside Claude a page is not given the microphone
-  $("mic-start").hidden = true;
   $("l-sound-file").textContent = "A sound file";
-  soundStatus.textContent = "Inside Claude a page cannot use the microphone. Choose or record a sound file here, or open the public site to sing into it.";
+  soundStatus.textContent = "Inside Claude a page cannot use the microphone or feel a tablet turn. Choose or record a sound file here, or open the public site to sing into it.";
 }
 // The reading guide for sound: its swatches are drawn with the same code as the pattern.
 {
@@ -1368,23 +1481,18 @@ function setMode(next) {
   $("read").hidden = mode !== "read";
   $("write").hidden = mode !== "write";
   $("sound").hidden = mode !== "sound";
-  $("opt-style").hidden = mode === "sound";            // a sound has one look,
-  $("opt-layout").hidden = $("opt-look").hidden = mode !== "sound";      // but two looks and a layout of its own
   $("play").hidden = $("sound-share").hidden = mode !== "sound";
   if (mode !== "sound") { stopPlaying(); $("sound-shared").hidden = $("sound-link").hidden = true; }
   soundButtons();
   $("legend-sound").hidden = mode !== "sound";
   $("legend-code").hidden = mode === "sound";
   $("stats").setAttribute("aria-label", mode === "sound" ? "Counts for this sound" : "Counts for this code");
-  $("read-hint").textContent = mode === "sound"
-    ? "Read each frame left to right, then down. Tap a medallion or a bead to see its note: a held note is marked whole, from its medallion to its last bead. A long pattern is drawn in sections; on a phone, press and hold a section to keep it."
-    : READ_HINT;
+  soundView();
   clearTapped();
   saveDraft();
   convert();
 }
-const READ_HINT = $("read-hint").textContent;
-const modeInHash = () => (location.hash.startsWith("#sound=") ? "sound" : ["#read", "#write", "#sound"].includes(location.hash) ? location.hash.slice(1) : null);
+const modeInHash = () => (/^#(sound|painting)=/.test(location.hash) ? "sound" : ["#read", "#write", "#sound"].includes(location.hash) ? location.hash.slice(1) : null);
 addEventListener("hashchange", () => {
   if (openSharedSound()) { if (mode === "sound") convert(); else setMode("sound"); return; }
   const m = modeInHash();
@@ -1614,12 +1722,12 @@ const DRAFT = "see-your-slop:draft:v1";
 let started = false;
 function saveDraft() {
   if (!started) return;
-  try { localStorage.setItem(DRAFT, JSON.stringify({ v: 1, mode, out: picked("out"), guide: !$("legend").hidden, layout: layoutPicked(), program: editor.program })); } catch { /* no storage here: nothing is lost but the draft */ }
+  try { localStorage.setItem(DRAFT, JSON.stringify({ v: 1, mode, out: picked("out"), guide: !$("legend").hidden, layout: layoutPicked(), space: spacePicked(), program: editor.program })); } catch { /* no storage here: nothing is lost but the draft */ }
 }
 function loadDraft() {
   try { const d = JSON.parse(localStorage.getItem(DRAFT) || "null"); return d && d.v === 1 ? d : null; } catch { return null; }
 }
-window.claude?.hot?.snapshot?.(() => ({ v: 2, mode, lang: picked("lang"), width: picked("width"), style: picked("style"), out: picked("out"), layout: layoutPicked(), layoutOpen: $("opt-layout").open, code: code.value, box: $("code-box").open, guide: !$("legend").hidden, program: editor.program }));
+window.claude?.hot?.snapshot?.(() => ({ v: 2, mode, lang: picked("lang"), width: picked("width"), style: picked("style"), out: picked("out"), layout: layoutPicked(), space: spacePicked(), layoutOpen: $("opt-layout").open, code: code.value, box: $("code-box").open, guide: !$("legend").hidden, program: editor.program }));
 
 function start(saved) {
   if (started) return;
@@ -1634,11 +1742,11 @@ function start(saved) {
   } else if (saved.v === 2) {
     for (const name of ["lang", "width", "style", "out"]) if (typeof saved[name] === "string") pick(name, saved[name]);
     if (typeof saved.code === "string") code.value = saved.code;
-    pickLayout(saved.layout);
+    pickLayout(saved.layout); pickSpace(saved.space);
   } else {
     if (matchMedia("(max-width: 640px)").matches) pick("width", "40");   // a width that suits a phone
     if (draft && draft.out) pick("out", draft.out);
-    if (draft) pickLayout(draft.layout);
+    if (draft) { pickLayout(draft.layout); pickSpace(draft.space); }
   }
   if (!code.value) code.value = SAMPLES["tidy-python"].code;
   // The code box starts folded on a phone, so the pattern is nearer the top.
@@ -1671,7 +1779,40 @@ const count = (n) => n.toLocaleString("en-US");
 let saveFile = null;                                  // (blob, name) -> Promise; set below, once it is known how this place saves
 function shutSave() { if (saveBox.close) saveBox.close(); else saveBox.removeAttribute("open"); }
 function openSave() {
-  if (!current || !saveFile) return;
+  const space = inSpace();
+  if (!saveFile || (space ? !studio.slices.length : !current)) return;
+  $("save-flat").hidden = space; $("save-solid").hidden = !space;
+  saveStatus.textContent = "";
+  if (space) savePainting(); else saveDrawing();
+  if (saveBox.showModal) saveBox.showModal(); else { saveBox.classList.add("plain"); saveBox.setAttribute("open", ""); }
+  $("h-save").focus();                                // the heading, so that Enter does not follow the first link by accident
+}
+// A button that makes a file and saves it. `make` gives [what is in it, its name].
+function saveButton(b, label, make, failed) {
+  b.textContent = label; b.disabled = false;
+  b.onclick = async () => {
+    b.disabled = true; b.textContent = "Preparing…"; saveStatus.textContent = "";
+    await new Promise((go) => setTimeout(go, 30));     // the words are shown before the work begins
+    try { await saveFile(...await make()); b.textContent = `${label}: saved`; }
+    catch (e) { b.textContent = label; if (!(e && e.code === "declined")) saveStatus.textContent = failed; }
+    b.disabled = false;
+  };
+}
+// A painting: a picture of it as it is seen at this moment, and two 3D files.
+function savePainting() {
+  const [across, high, deep] = studio.stage.size(), metres = (n) => `${n < 10 ? n.toFixed(1) : Math.round(n)} m`, print = (n) => Math.max(1, Math.round(n / STITCH)), b = document.createElement("button");
+  $("save-what").textContent = "A picture: one PNG image of the painting as you see it now. Turn it first to choose the side.";
+  b.type = "button"; saveList.replaceChildren(b);
+  saveButton(b, "Save the picture", async () => [await studio.picture(3200), "sound-painting.png"], "The picture could not be saved from here.");
+  $("save-model-what").textContent = `Or the painting itself: a GLB file with its colours, for Blender and most other 3D programs. It is as large as it was around you, ${metres(across)} by ${metres(deep)} and ${metres(high)} high.${window.claude ? " Inside Claude it is saved in a ZIP file." : ""}`;
+  saveButton($("save-model"), "Save the 3D model", async () => {
+    const bytes = studio.model();
+    return window.claude ? [new Blob([zipOf("sound-painting.glb", bytes)], { type: "application/zip" }), "sound-painting-3d.zip"] : [new Blob([bytes], { type: "model/gltf-binary" }), "sound-painting.glb"];
+  }, "The 3D model could not be saved from here.");
+  $("save-print-what").textContent = `Or an STL file for a 3D printer. It has no colours. One stitch is a millimetre, so it comes out ${print(across)} by ${print(deep)} mm and ${print(high)} mm high; it will need supports.${studio.strokes > 1 ? ` Its ${studio.strokes} strokes do not touch unless you crossed them, so they can come out as separate pieces.` : ""}`;
+  saveButton($("save-print"), "Save it for a 3D printer", async () => [new Blob([studio.print()], { type: "model/stl" }), "sound-painting.stl"], "The file for the printer could not be saved from here.");
+}
+function saveDrawing() {
   const { pattern } = current;
   // Without CompressionStream the picture goes through a canvas, which cannot be as large.
   const plan = saveParts(pattern, "CompressionStream" in self ? {} : { pixels: 12e6, side: 16000 });
@@ -1679,7 +1820,6 @@ function openSave() {
   $("save-what").textContent = n === 1
     ? `Your picture: one PNG image, ${count(plan.width)} by ${count(tallest)} pixels, drawn larger than on screen so you can zoom into it.`
     : `Your picture: this pattern is long, so it is saved as ${n} PNG images that stay sharp when you zoom in. Each is ${count(plan.width)} pixels wide and up to ${count(tallest)} tall; they follow one another from top to bottom.`;
-  saveStatus.textContent = "";
   saveList.replaceChildren(...plan.parts.map(({ from, to }, i) => {
     const b = document.createElement("button"), label = n === 1 ? "Save the image" : `Part ${i + 1}`;
     b.type = "button"; b.textContent = label;
@@ -1702,27 +1842,17 @@ function openSave() {
   }));
   // the same pattern as a chart to stitch: a PDF with a thread key, the finished size and the pattern on gridded pages
   const chart = chartPlan(pattern), sheets = chart.pages.length + 1, chartBtn = $("save-chart");
-  chartBtn.hidden = sheets > MAX_PAGES + 1; chartBtn.disabled = false; chartBtn.textContent = "Save a chart to stitch";
+  chartBtn.hidden = sheets > MAX_PAGES + 1;
   $("save-chart-what").textContent = chartBtn.hidden
     ? `A chart to stitch would need ${count(sheets)} pages, which is more than is made here. A shorter pattern, or a narrower page, gets one.`
     : `Or a chart to stitch: a PDF of ${count(sheets)} pages to print, with a grid, a sign for each colour, a thread number for each and how many stitches of it, and the size it comes out at. ${count(pattern.w)} by ${count(pattern.h)} stitches.`;
-  chartBtn.onclick = async () => {
-    chartBtn.disabled = true; chartBtn.textContent = "Preparing…"; saveStatus.textContent = "";
-    try {
-      const title = mode === "sound" ? "Sound pattern" : "Code pattern";
-      const made = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-      const pdf = await chartPdf(pattern, { title, made });
-      await saveFile(new Blob([pdf], { type: "application/pdf" }), `${mode === "sound" ? "sound" : "code"}-pattern-chart.pdf`);
-      chartBtn.textContent = "Chart saved";
-    } catch (e) {
-      chartBtn.textContent = "Save a chart to stitch";
-      if (!(e && e.code === "declined")) saveStatus.textContent = "The chart could not be saved from here.";
-    }
-    chartBtn.disabled = false;
-  };
-  if (saveBox.showModal) saveBox.showModal(); else { saveBox.classList.add("plain"); saveBox.setAttribute("open", ""); }
-  $("h-save").focus();                                // the heading, so that Enter does not follow the first link by accident
+  saveButton(chartBtn, "Save a chart to stitch", async () => {
+    const kind = mode === "sound" ? "sound" : "code", made = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+    const pdf = await chartPdf(pattern, { title: kind === "sound" ? "Sound pattern" : "Code pattern", made });
+    return [new Blob([pdf], { type: "application/pdf" }), `${kind}-pattern-chart.pdf`];
+  }, "The chart could not be saved from here.");
 }
+$("st-save").addEventListener("click", openSave);
 saveBtn.addEventListener("click", openSave);
 $("save-close").addEventListener("click", shutSave);
 saveBox.addEventListener("click", (e) => { if (e.target === saveBox) shutSave(); });      // a tap beside the box closes it

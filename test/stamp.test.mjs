@@ -32,7 +32,7 @@ try {
   check(scripts >= 10, "the page and its scripts ask for each other", scripts);
   const page = readFileSync(join(out, "index.html"), "utf8");
   check(page.includes(`<html lang="en" data-build="${id}">`), "the page is marked with the build's id");
-  for (const name of ["pattern", "thumb", "inside", "sound", "read", "github", "samples", "emit", "editor"]) {
+  for (const name of ["pattern", "thumb", "inside", "sound", "audio", "studio", "model", "brush", "read", "github", "samples", "emit", "editor"]) {
     check(page.includes(`"./${name}.js?v=${id}"`), `the page asks for ${name}.js with the id`);
   }
 

@@ -254,6 +254,58 @@ Made-up tones were used to set this: every chord of two and three notes tried fr
 
 **Limits.** At most three notes at a time, with the limits on chords above. Speech moves between notes quickly, so its tiles change more than a sung line's. A change shorter than an eighth of a second is not shown on its own.
 
+### Sound in 3D
+
+The same sound, painted into the air around the listener. It is read by the same `SoundReader` into the same slices; what is new is that every slice also has a direction, the one the eye had while it was heard. A painting is those two lists and a pattern for each stroke. All else is worked out from them, so a painting is small enough for a link, and opened from one it has the same shape to the last block.
+
+| In the painting | What it says |
+| --- | --- |
+| where a sound lies | where the eye was during that eighth of a second |
+| how far away | the note: middle C lies five metres from the eye, each semitone up a stitch and a half nearer |
+| how far its blocks stand out | how loud it is |
+| the shape of the path | how fast the eye moved: stretched, ruffled or wound up |
+| tiles, colours, ring, points, beads, chords, beats | the same as in the flat drawing |
+
+One stitch is five centimetres, so a medallion five metres away looks about as wide as three fingers at arm's length.
+
+**The path** (`Path` in `brush.js`). The path cannot be the line that was looked along: a medallion is nine stitches wide and needs its room, and an eye may move faster than that or hardly at all. So the brush follows the eye the way a hand draws out a ribbon.
+
+- **Turning quickly**, the pieces lie further apart, with plain cloth or string between them.
+- **Turning slowly**, there is less way than the patterns need. The rest is found in depth: the path rises and falls in waves towards the listener, higher the more there is to take up, up to about two stitches in depth for one along.
+- **Holding still**, or when the brush has got well ahead of the eye, the path winds round the place that is looked at, 17 stitches from it, in five ruffles a round. Each round lies six stitches nearer than the last; after four it goes on around the outside.
+
+It turns by at most a fourteenth of a radian a stitch, about four degrees. It starts a little way back from the first sound, because the star that opens a stroke comes before it. Nothing in it depends on what comes later, so what is laid stays where it is, and a new slice costs only its own work.
+
+**The three patterns** (`solid.js`). A stroke is turned into blocks, a second of sound at a time.
+
+- **Ribbon.** The flat woven look, bent along the path: paper between black edges, the trellis ground, and teeth along both sides. The paper is as wide as the sound is loud, where in the flat drawing it follows the tune: here the tune is already the distance.
+- **Stitches.** The medallions and beads on a string, every stitch a block, the middle of a medallion standing out furthest. They are tilted a little, so that their sides show.
+- **Ornaments.** Solids that show a medallion from every side. A cube has the note's tile on all six faces; the ring is a cage around it, and the points stand beyond its faces and corners. A held note is a row of small solids that fill up as it gets louder.
+
+The ribbon needed care in bends. Each row of it goes the way the path goes, taken as the mean over a stretch that is longer the further out the row lies. The cloth then fans out round a bend and falls in even pleats, where it would otherwise fold over itself at the edge. What is still too close to the middle of a bend is drawn in.
+
+**The stage** (`stage.js`) is an A-Frame scene with four components of its own: the eye, the painting, the needle and a room of chart paper. A-Frame 1.8.0 is loaded from jsDelivr the first time a sound is drawn in 3D, and the browser checks that the file is the one that was tested. It is not loaded for code.
+
+- **The eye.** On a phone or tablet the view follows the sensors of the device, whichever way it is held. An iPad or iPhone asks the person first, and only in a tap, so it is asked on Paint in 3D. Without sensors, or if they are refused, a finger turns the view. With a mouse, dragging turns it, and a click hands the mouse over so that it steers without being held. The arrow keys work too. In a headset the view is that of the head.
+- **From outside** the camera goes round the painting, near enough to fill the view from every side.
+- **The needle** is the ring in the middle of the view. It grows with the sound and has the colour of the note, and a thread runs from it to the last stitch.
+- **In the page** the stage stands still while it is out of sight.
+
+**Painting** (`studio.js`, `painting.js`). The brush goes by one of two things. By the sound: whatever is heard is laid, and a pause of three quarters of a second ends a stroke, as it ends a phrase in the flat drawing. Or by a press, of a finger, the mouse button, the space bar or a headset's trigger: what sounds while it is held for at least half of a slice is laid, and letting go ends the stroke. Silence before the first sound is not kept, and a rest between strokes is cut to a second and a half. The taps on Start and Stop and the consonants of a sung line are treated as in the flat drawing. A noise that has just been heard waits for the next slice, which says whether it was the start of a note.
+
+The time of a slice has to be right for it to land where the eye was. Pieces of sound reach the page late by differing amounts, but never early, so of all the pieces the one that came soonest after it was heard sets the clock.
+
+A sound file can be painted with as it plays. A sound nobody has painted, from a file or a flat drawing, is laid in a wave around the place where the listener would stand.
+
+**A painting as a link** (`packPainting`). As for a flat drawing, with the pattern of each stroke, the direction it starts in, and for each slice how far the eye moved since the last. Directions are kept to half a degree. A minute comes to about 2,300 letters, and more with chords.
+
+**3D files** (`model.js`), written in the page:
+
+- **GLB**, glTF 2.0 in one file: the painting in its six inks, as large as it was around the listener.
+- **STL**, for a printer: one millimetre for each stitch, without colours. The blocks reach into each other, the ribbon is a slab one stitch thick, and what floats in an ornament is held by rods, so that a stroke is closed all round and in one piece. Strokes that do not touch are separate pieces.
+
+**What was tried.** The turning of a tablet was tried with made-up angles, worked out from the web's definition of them apart from the page's own code: held upright and on either side, the view goes where it points to within a degree and a half. A tune played into a made-up microphone while the tablet turned was laid, on average, within three hundredths of a degree a slice of the speed it turned at. The headset was an emulator, and GLB files were read without a complaint by the Khronos validator. Not tried: a real iPad, iPhone or headset, a real voice, a real print, and Safari.
+
 ### Saving a picture
 
 The picture on screen is about 1,200 pixels wide whatever the page width, which is 10 to 30 pixels a cell and as few as 6 for a long file. That is too coarse to zoom into, so Save image draws the pattern again (`saveParts` in `pattern.js`).
@@ -325,7 +377,7 @@ The pattern is always drawn from the Python that the program writes, through the
 
 ### What the page keeps
 
-The program is kept as a draft in the browser's local storage, and with it the layout chosen for sound drawings. Across a reload for a new version of the page, the host keeps the code box, the choices and the program.
+The program is kept as a draft in the browser's local storage, and with it the layout chosen for sound drawings and whether they are drawn in 3D or flat. A sound or a painting is not kept: its link holds it. Across a reload for a new version of the page, the host keeps the code box, the choices and the program.
 
 ## Loading
 

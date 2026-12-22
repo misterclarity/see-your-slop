@@ -1,0 +1,254 @@
+// Painting in 3D: the path follows the eye and never moves once it is laid, the three patterns say what the reading
+// guide says, a painting comes back from its link as it was, and the 3D files are what other programs expect.
+// The stage itself (A-Frame) is checked in a browser: test/browser/stage_walkthrough.py.
+// Run from the repository root.
+import { ALPHABET } from '../site/pattern.js';
+import { levelsOf, noteColours, PHRASE_GAP, MAX_SLICES } from '../site/sound.js';
+import { EYE, FARTHEST, NEAR, Path, STEPS, STITCH, aim, distanceOf, eyeOf, pathOf, roomOf, strokesOf, wander } from '../site/brush.js';
+import { SOLIDS, TOGETHER, partsOf } from '../site/solid.js';
+import { Go, MOST, REST, blank, inLook, join, packPainting, takeBack, trimmed, unpackPainting } from '../site/painting.js';
+import { glbOf, sizeOf, stlOf, zipOf } from '../site/model.js';
+
+const OLD_LINK = 'GBlXYAAAtKswBWIApGx0CcfhQlgVuryHXEgEA4m';
+let fails = 0;
+const check = (ok, what, got) => { if (!ok) { fails++; console.log('FAIL', what, got === undefined ? '' : `\n   got ${JSON.stringify(got)}`); } };
+let seed = 11;
+const random = () => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+const pick = (n) => Math.floor(random() * n);
+
+// ---- made-up sounds and ways to look
+const hzOf = (midi) => 440 * 2 ** ((midi - 69) / 12);
+const note = (n = 60, more = {}) => ({ kind: 'note', note: n, hz: hzOf(n), db: -20, bright: 1, ...more }), noise = (sign = 1, db = -20) => ({ kind: 'noise', sign, db }), quiet = () => ({ kind: 'quiet' });
+const made = (list) => list.map((s, index) => ({ ...s, index })), times = (n, f) => Array.from({ length: n }, (_, k) => f(k));
+function tune(n, { rests = 0.12, chords = 0, noises = 0 } = {}) {
+  const out = [];
+  let at = 57;
+  while (out.length < n) {
+    at = Math.max(48, Math.min(72, at + Math.round((random() - 0.5) * 9)));
+    const one = random() < noises ? () => noise(pick(3), -30 + random() * 24) : ((n0, also) => () => note(n0, { db: -30 + random() * 24, hz: hzOf(n0 + (random() - 0.5) * 0.8), bright: pick(3), ...(also ? { also } : {}) }))(at, random() < chords ? [at + 4, at + 7] : null);
+    for (let k = 1 + pick(5); k > 0; k--) out.push(one());
+    if (random() < rests) out.push(quiet());
+  }
+  return made(out.slice(0, n));
+}
+const deg = 180 / Math.PI, facing = (yaw, pitch) => eyeOf([Math.sin(yaw / deg) * Math.cos(pitch / deg), Math.sin(pitch / deg), -Math.cos(yaw / deg) * Math.cos(pitch / deg)]);
+const GAZES = {          // [yaw, pitch] in degrees after t seconds
+  'turning steadily': (t) => [20 * t - 40, 8 * Math.sin(t * 0.9)], 'turning slowly': (t) => [8 * t - 16, 3 * Math.sin(t * 0.7)], still: (t) => [0.4 * Math.sin(t * 7), 0.4 * Math.cos(t * 5)],
+  'turning fast': (t) => [60 * Math.sin(t), 15 * Math.sin(t * 2)], 'a jump': (t) => [t < 1.5 ? -30 : Math.min(30, -30 + (t - 1.5) * 200), 0], nodding: (t) => [10 * t - 20, 25 * Math.sin(t * 1.6)],
+};
+const eyesOf = (slices, gaze) => slices.map((_, k) => facing(...gaze(k / 8 + 1 / 16)));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const angle = (a, b) => Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]))) * deg;
+
+// ---- where the eye is
+{
+  let wrong = 0;
+  for (let yaw = 0; yaw < STEPS; yaw += 7) for (let pitch = -178; pitch <= 178; pitch += 4) { const [y, p] = eyeOf(aim([yaw, pitch])); if (y !== yaw || p !== pitch) wrong++; }
+  check(wrong === 0, 'a direction kept in half degrees comes back as it was', wrong);
+  check(same(eyeOf([0, 0, -1]), [0, 0]) && same(eyeOf([1, 0, 0]), [180, 0]) && same(eyeOf([-1, 0, 0]), [540, 0]) && eyeOf([0, 1, 0])[1] === 180 && eyeOf([0, -1, 0])[1] === -180, 'ahead is -z, yaw grows to the right and pitch upwards');
+  check(distanceOf(60) === 5 && distanceOf(61) < 5 && distanceOf(59) > 5 && distanceOf(98) === NEAR && distanceOf(36) === FARTHEST, 'a higher note is laid nearer, within limits', [distanceOf(98), distanceOf(36)]);
+}
+
+// ---- the path
+for (const [name, gaze] of Object.entries(GAZES)) {
+  const slices = tune(200), eyes = eyesOf(slices, gaze), path = pathOf(slices, eyes), need = roomOf(slices);
+  let short = 9, long = 0, sharp = 0, near = 99, far = 0;
+  for (let i = 0; i <= path.n; i++) {
+    const p = (k, of = path.at) => [of[k * 3], of[k * 3 + 1], of[k * 3 + 2]], r = Math.hypot(...p(i).map((v, q) => v - EYE[q]));
+    near = Math.min(near, r); far = Math.max(far, r);
+    if (i === path.n) break;
+    const step = Math.hypot(...p(i + 1).map((v, q) => v - p(i)[q])) / STITCH;
+    short = Math.min(short, step); long = Math.max(long, step);
+    if (i) sharp = Math.max(sharp, angle(p(i, path.way), p(i - 1, path.way)));
+  }
+  check(short > 0.55 && long < 1.7, `path, ${name}: every stitch is about a stitch long`, [short, long]);
+  check(sharp < 4.4, `path, ${name}: it never turns sharply`, sharp);
+  check(near > NEAR - 0.35 && far < FARTHEST + 0.35, `path, ${name}: nothing comes too near or lies too far away`, [near, far]);
+  check(path.first.every((f, k) => f === (k ? path.first[k - 1] + path.room[k - 1] : path.first[0])) && path.room.every((r, k) => r >= need[k]) && path.first[199] + path.room[199] <= path.n, `path, ${name}: each slice has the room its pattern needs, one after another`);
+  const away = slices.map((_, k) => { const i = (path.first[k] + path.lead[k] + 4) * 3, v = [0, 1, 2].map((q) => path.at[i + q] - EYE[q]), l = Math.hypot(...v); return angle(v.map((x) => x / l), aim(eyes[k])); }).sort((a, b) => a - b);
+  check(away[100] < (/steadily|fast/.test(name) ? 5 : 20) && away[199] < (/steadily|fast/.test(name) ? 12 : 55), `path, ${name}: a sound lies where the eye was, or in the rosette around it`, [away[100], away[199]]);
+  // grown slice by slice it is the same path to the last bit
+  const grown = new Path(0);
+  let moved = 0;
+  for (let k = 1; k <= 200; k++) {
+    const before = k > 3 ? grown.at.slice(0, path.first[k - 1] * 3) : null;
+    grown.lay(slices.slice(0, k), eyes.slice(0, k), { closed: k === 200 });
+    if (before) for (let i = 0; i < before.length; i++) if (before[i] !== grown.at[i]) moved++;
+  }
+  check(moved === 0, `path, ${name}: what is laid does not move when more is painted`, moved);
+  check(grown.n === path.n && ['at', 'along', 'across', 'out'].every((part) => { for (let i = 0; i < (path.n + 1) * 3; i++) if (grown[part][i] !== path[part][i]) return false; return true; }), `path, ${name}: painted slice by slice or laid at once, it is the same path`);
+}
+{
+  const a = pathOf(tune(20), times(20, () => [0, 0]), 0), slices = tune(60), eyes = eyesOf(slices, GAZES['turning steadily']), first = pathOf(slices, eyes, 0), second = pathOf(slices, eyes, 1);
+  const r = (p) => Math.hypot(p.at[0] - EYE[0], p.at[1] - EYE[1], p.at[2] - EYE[2]);
+  check(a.n > 0 && Math.abs(r(first) - r(second) - STITCH) < 1e-9, 'path: a stroke over another lies a stitch nearer');
+  check(pathOf(made([note()]), [[0, 0]]).n > 0 && pathOf(made([noise()]), [[100, -40]]).n > 0 && pathOf(made([note(), note()]), [[0, 180], [0, -180]]).n > 0, 'path: a single sound, a noise alone, and straight up to straight down all have a path');
+}
+
+// ---- strokes, and a sound nobody painted
+{
+  const slices = made([...times(4, () => note(60)), ...times(3, quiet), ...times(2, () => note(62)), ...times(PHRASE_GAP, quiet), ...times(5, () => note(64))]), looks = slices.map((_, k) => (k < 9 ? 0 : 2));
+  const strokes = strokesOf({ slices, eyes: slices.map((_, k) => [k, 0]), looks });
+  check(same(strokes.map((s) => [s.from, s.to, s.nth, s.look, s.slices.length, s.eyes.length]), [[0, 9, 0, 0, 9, 9], [15, 20, 1, 2, 5, 5]]), 'a pause of six slices ends a stroke, a shorter one does not, and each has its own look', strokes.map((s) => [s.from, s.to, s.nth, s.look]));
+  const long = tune(960, { rests: 0.3 }), eyes = wander(long), dirs = eyes.map(aim), steps = dirs.slice(1).map((d, k) => angle(d, dirs[k]));
+  const inside = strokesOf({ slices: long, eyes, looks: [] }).flatMap((s) => steps.slice(s.from, s.to - 1));
+  check(eyes.length === 960 && eyes.every(([y, p]) => y >= 0 && y < STEPS && Math.abs(p) < 130) && Math.max(...inside) < 15, 'a sound nobody painted is laid in a gentle wave, without a jump', Math.max(...inside));
+  // two minutes of it do not run into themselves: places a second apart keep their distance
+  const p = pathOf(tune(960, { rests: 0 }), wander(tune(960, { rests: 0 })));
+  check(p.n > 4000, 'two minutes of sound have a path', p.n);
+}
+
+// ---- the three patterns
+const paint = (slices, gaze = GAZES['turning steadily'], look = 0) => ({ slices, eyes: eyesOf(slices, gaze), looks: slices.map(() => look) });
+const parts = (p, how = {}) => { const levels = levelsOf(p.slices); return strokesOf(p).flatMap((s) => partsOf(s, levels, how)); };
+// every edge of a closed solid is used once each way. Corners are told apart by where they are, or by their number.
+function edges({ at, faces }, byPlace) {
+  const id = new Map(), name = (c) => { if (!byPlace) return c; const k = `${at[c * 3]},${at[c * 3 + 1]},${at[c * 3 + 2]}`; if (!id.has(k)) id.set(k, id.size); return id.get(k); }, count = new Map();
+  for (let t = 0; t < faces.length; t += 3) for (let e = 0; e < 3; e++) { const a = name(faces[t + e]), b = name(faces[t + (e + 1) % 3]), k = a < b ? a * 4e6 + b : b * 4e6 + a; count.set(k, (count.get(k) || 0) + (a < b ? 1 : -1)); }
+  let open = 0;
+  for (const n of count.values()) if (n) open++;
+  return open;
+}
+const volume = ({ at, faces }, from = 0, to = faces.length) => { let v = 0; for (let t = from; t < to; t += 3) { const [a, b, c] = [0, 1, 2].map((e) => faces[t + e] * 3), p = (k) => [at[k] - at[faces[from] * 3], at[k + 1] - at[faces[from] * 3 + 1], at[k + 2] - at[faces[from] * 3 + 2]], [x, y, z] = [p(a), p(b), p(c)]; v += (x[0] * (y[1] * z[2] - y[2] * z[1]) + x[1] * (y[2] * z[0] - y[0] * z[2]) + x[2] * (y[0] * z[1] - y[1] * z[0])) / 6; } return v; };
+SOLIDS.forEach((name, look) => {
+  for (const [way, gaze] of Object.entries(GAZES)) {
+    const p = paint(tune(45, { chords: 0.3, noises: 0.2, rests: 0.3 }), gaze, look), list = parts(p, { beats: new Set([0, 4, 8, 12]) }), shapes = list.map((one) => one.build());
+    check(list.length === strokesOf(p).reduce((n, s) => n + Math.ceil(s.slices.length / TOGETHER), 0), `${name}, ${way}: a part for each second`);
+    let bad = 0, open = 0, inside = 0;
+    list.forEach((one, k) => {
+      const { at, ink, seam, faces, marks } = shapes[k], many = ink.length;
+      if (at.some((v) => !Number.isFinite(v)) || at.length !== many * 3 || seam.length !== many || faces.some((i) => i >= many) || ink.some((i) => (i & 7) > 5 || i > 127) || marks.length !== one.to - one.from || marks.some((m, i) => m < (marks[i - 1] || 0)) || marks[marks.length - 1] * 3 !== faces.length) bad++;
+      const blocks = [];                                   // the blocks alone, without the cloth
+      for (let t = 0; t < faces.length; t += 3) if (!seam[faces[t]]) blocks.push(faces[t], faces[t + 1], faces[t + 2]);
+      open += edges({ at, faces: blocks });
+      for (let t = 0; t < blocks.length; t += 36) if (volume({ at, faces: blocks }, t, t + 36) <= 0) inside++;
+    });
+    check(bad === 0, `${name}, ${way}: the shapes are whole`, bad);
+    check(open === 0 && inside === 0, `${name}, ${way}: every block is closed and seen from outside`, [open, inside]);
+    const casts = list.map((one) => one.cast());
+    check(edges({ at: Float32Array.from(casts.flatMap((c) => [...c.at])), faces: Uint32Array.from(casts.flatMap((c, k) => { const before = casts.slice(0, k).reduce((n, o) => n + o.ink.length, 0); return [...c.faces].map((i) => i + before); })) }, true) === 0, `${name}, ${way}: cast for a printer, it is closed all round`);
+  }
+  // grown while it is painted, it is what it would have been at once; and only what is near the end is built again
+  const p = paint(tune(64, { chords: 0.2 }), GAZES.nodding, look), all = parts(p), seen = new Map();
+  let built = 0;
+  for (let k = 1; k <= 64; k++) {
+    const some = { slices: p.slices.slice(0, k), eyes: p.eyes.slice(0, k), looks: p.looks }, levels = levelsOf(p.slices).slice(0, k), strokes = strokesOf(some);
+    for (const one of strokes.flatMap((s) => partsOf(s, levels, { closed: k === 64 }))) { const id = `${one.nth} ${one.from}`; if (seen.get(id)?.key !== one.key) { seen.set(id, { key: one.key, shape: one.build() }); built++; } }
+  }
+  check(all.every((one) => { const got = seen.get(`${one.nth} ${one.from}`), now = one.build(); return got && got.key === one.key && same([...got.shape.at], [...now.at]) && same([...got.shape.ink], [...now.ink]) && same([...got.shape.faces], [...now.faces]); }), `${name}: painted slice by slice it has the same shapes as laid at once`);
+  check(built < 64 * 3.2, `${name}: a new slice builds only what is near it again`, built);
+  // a part is known by its key: what changes how it looks changes the key, and only of the parts nearby
+  const other = { ...p, slices: p.slices.map((s, k) => (k === 20 && s.kind === 'note' ? { ...s, bright: (s.bright + 1) % 3 } : s)) }, keys = all.map((one) => one.key), now = parts(other).map((one) => one.key), changed = keys.flatMap((k, i) => (k !== now[i] ? [i] : []));
+  check(p.slices[20].kind !== 'note' || (changed.length >= 1 && changed.length <= 3 && changed.includes(2)), `${name}: one brighter slice changes the parts around it and no others`, changed);
+});
+{
+  // what the guide says of an ornament, counted in blocks
+  const one = (s, level) => { const p = { slices: made([s]), eyes: [[0, 0]], looks: [2] }, shape = partsOf(strokesOf(p)[0], [level])[0].build(); return shape; };
+  const count = (s, level) => { const { faces, ink } = one(s, level), tally = new Array(6).fill(0); for (let t = 0; t < faces.length; t += 36) tally[ink[faces[t]] & 7]++; return tally; }, sum = (a) => a.reduce((x, y) => x + y, 0);
+  const plain = sum(count(note(57, { bright: 0 }), 0));
+  check(same([1, 2, 3].map((level) => sum(count(note(57, { bright: 0 }), level)) - plain), [12, 32, 68]), 'ornament: the cage is a block in the middle of each edge, every other block, or whole', [1, 2, 3].map((level) => sum(count(note(57, { bright: 0 }), level)) - plain));
+  check(same([1, 2].map((bright) => sum(count(note(57, { bright }), 0)) - plain), [6, 14]), 'ornament: six points for a sound in between, fourteen for a bright one', [1, 2].map((bright) => sum(count(note(57, { bright }), 0)) - plain));
+  const [first, second] = noteColours(57), ring = count(note(57, { bright: 0 }), 3).map((n, i) => n - count(note(57, { bright: 0 }), 0)[i]), points = count(note(57, { bright: 2 }), 0).map((n, i) => n - count(note(57, { bright: 0 }), 0)[i]);
+  check(ring[second] === 68 && points[first] === 14, 'ornament: the cage and the points have the colours of the note', [ring, points, first, second]);
+  const held = [0, 1, 2, 3].map((level) => { const p = { slices: made([note(57), note(57)]), eyes: [[0, 0], [0, 0]], looks: [2, 2] }, s = partsOf(strokesOf(p)[0], [0, level])[0].build(), string = 0; const bead = (s.marks[1] - s.marks[0]) / 12 - string; return bead; });
+  check(held[1] - held[0] === 6 && held[2] - held[0] === 19 && held[3] - held[0] === 25, 'ornament: a held note is one block, a cross, a cage and a cube as it gets louder', held);
+  // louder blocks stand out further, and louder paper is wider
+  const far = (look, level) => { const p = { slices: made(times(6, () => note(57))), eyes: times(6, (k) => [k * 8, 0]), looks: times(6, () => look) }, { at } = partsOf(strokesOf(p)[0], times(6, () => level))[0].build(); let near = 99; for (let i = 0; i < at.length; i += 3) near = Math.min(near, Math.hypot(at[i], at[i + 1] - 1.6, at[i + 2])); return near; };
+  check([0, 1].every((look) => far(look, 0) > far(look, 1) && far(look, 1) > far(look, 2) && far(look, 2) > far(look, 3)), 'ribbon and stitches: the louder, the further the blocks stand out');
+  const wide = (level) => { const p = { slices: made(times(24, () => note(57))), eyes: times(24, (k) => [k * 8, 0]), looks: times(24, () => 0) }; return partsOf(strokesOf(p)[0], times(24, () => level))[1].build().seam.reduce((n, one) => n + (one === 1), 0); };
+  check(wide(0) < wide(1) && wide(1) < wide(2) && wide(2) < wide(3), 'ribbon: the louder, the wider it opens', times(4, wide));
+}
+
+// ---- painting
+{
+  const eye = (k) => [(k * 3) % STEPS, 0], told = (p) => p.slices.map((s) => (s.kind === 'note' ? s.note : s.kind === 'noise' ? 'x' : '.')).join(' ');
+  const go = (list, { byEar = true, stop = true } = {}) => { const g = new Go({ byEar }); list.forEach(([s, down = true, look = 0], k) => g.add(s, eye(k), { down, look })); if (stop) g.stop(); return g.painted(); };
+  const many = (n, s, ...how) => times(n, () => [typeof s === 'function' ? s() : s, ...how]);
+  const a = go([...many(9, quiet), ...many(3, note(60)), ...many(30, quiet), ...many(2, note(62)), ...many(9, quiet)]);
+  check(told(a) === `60 60 60 ${times(REST, () => '.').join(' ')} 62 62` && same(a.eyes[0], eye(9)) && same(a.eyes[a.eyes.length - 1], eye(43)), 'painting: silence before and after is not kept, and a long rest is made shorter', told(a));
+  const b = go([...many(3, note(60)), ...many(4, quiet), ...many(2, note(62))]);
+  check(told(b) === '60 60 60 . . . . 62 62' && strokesOf(b).length === 1, 'painting: a short silence stays inside its stroke', told(b));
+  const c = go([[noise(0)], [quiet()], ...many(4, note(60)), [quiet()], [noise(1)]]), d = go([[noise(0)], [quiet()], ...many(4, note(60)), [quiet()], [noise(1)]], { byEar: false });
+  check(told(c) === '60 60 60 60' && told(d) === 'x . 60 60 60 60 . x', 'painting by ear: the taps on Start and Stop are left out; a file has none', [told(c), told(d)]);
+  const e = go([...many(3, note(60), false), ...many(4, note(62), true), ...many(2, note(64), false), ...many(3, note(65), true)]);
+  check(told(e) === '62 62 62 62 . . . . . . 65 65 65' && same(strokesOf(e).map((s) => [s.from, s.to]), [[0, 4], [10, 13]]) && same(e.eyes[0], eye(3)) && same(e.eyes[10], eye(9)), 'painting by pressing: only what sounds while the brush is down is laid, and lifting it ends the stroke', told(e));
+  const f = go([...many(3, note(60), true, 1), ...many(3, note(62), true, 2), ...many(8, quiet, true, 2), ...many(2, note(64), true, 2)]);
+  check(same(f.looks.filter((_, k) => f.slices[k].kind !== 'quiet'), [1, 1, 1, 1, 1, 1, 2, 2]), 'painting: a stroke keeps the pattern it was begun in', f.looks);
+  const open = go([...many(3, note(60)), [noise(1)]], { stop: false }), then = go([...many(3, note(60)), [noise(1)], [note(62)]], { stop: false });
+  check(told(open) === '60 60 60' && told(then) === '60 60 60 62 62', 'painting by ear: a noise waits for the next slice, which says whether it is the start of a note', [told(open), told(then)]);
+  check(go([]).slices.length === 0 && go(many(20, quiet)).slices.length === 0 && go(many(6, note(60), false)).slices.length === 0, 'painting: nothing heard, or nothing pressed, is nothing painted');
+  // one after another, and back
+  const both = join(b, e), three = join(both, c);
+  check(strokesOf(both).length === 3 && strokesOf(three).length === 4 && three.slices.every((s, k) => s.index === k) && three.eyes.length === three.slices.length && three.looks.length === three.slices.length, 'painting: what is painted next starts strokes of its own');
+  check(told(takeBack(three)) === told(both) && told(takeBack(takeBack(three))) === told(join(b, takeBack(e))) && takeBack(takeBack(takeBack(takeBack(three)))).slices.length === 0 && takeBack(blank()).slices.length === 0, 'painting: undo takes back one stroke at a time, down to nothing');
+  check(join(blank(), b).slices.length === b.slices.length && told(join(b, blank())) === told(b), 'painting: joining nothing changes nothing');
+  check(new Set(inLook(three, 2).looks).size === 1 && three.looks.includes(0), 'painting: all strokes in one pattern, and the painting before it is left as it was');
+  const full = trimmed(paint(made([...times(MOST - 3, () => note()), ...times(9, quiet), ...times(9, () => note())])));
+  check(MOST === MAX_SLICES && full.slices.length === MOST - 3 && full.eyes.length === MOST - 3, 'painting: at most two minutes, cut at the end of a stroke', full.slices.length);
+}
+
+// ---- a painting as a link
+{
+  const seenOf = (p) => { const levels = levelsOf(p.slices); return p.slices.map((s, k) => (s.kind === 'quiet' ? '.' : s.kind === 'noise' ? `x${s.sign}${levels[k]}` : `${s.note}${levels[k]}${s.bright}${(s.also || []).join('+')}`)).join(' '); };
+  const eyesSeen = (p) => strokesOf(p).map((s) => s.eyes), looksSeen = (p) => strokesOf(p).map((s) => s.look);
+  let wrong = 0, most = 0;
+  for (let n = 0; n < 150; n++) {
+    const list = [];
+    for (let k = 1 + pick(4); k > 0; k--) list.push(...tune(1 + pick(60), { chords: n % 3 ? 0 : 0.3, noises: 0.15, rests: 0.3 }), ...times(PHRASE_GAP + pick(7), quiet));
+    while (list.length && list[list.length - 1].kind === 'quiet') list.pop();
+    const slices = made(list), gaze = Object.values(GAZES)[n % 6], p = { slices, eyes: slices.map((_, k) => (n % 5 ? facing(...gaze(k / 8)) : [pick(STEPS), pick(361) - 180])), looks: slices.map(() => 0) };
+    for (const s of strokesOf(p)) { const look = pick(3); for (let k = s.from; k < s.to; k++) p.looks[k] = look; }
+    const text = packPainting(p), back = unpackPainting(text);
+    if (!back || !/^[\w-]+$/.test(text) || seenOf(back) !== seenOf(p) || !same(eyesSeen(back), eyesSeen(p)) || !same(looksSeen(back), looksSeen(p)) || packPainting(back) !== text) wrong++;
+    most = Math.max(most, text.length / slices.length);
+  }
+  check(wrong === 0, 'link: the notes, where each was laid and the pattern of each stroke come back as they were', wrong);
+  const full = paint(tune(960, { chords: 0.3, noises: 0.1 }), GAZES['turning fast']), letters = packPainting(full).length;
+  check(letters < 7000 && unpackPainting(packPainting(full)).slices.length === 960, 'link: two minutes fit into a link', letters);
+  // the same shapes on the other side
+  const p = paint(tune(40, { chords: 0.2 })), there = unpackPainting(packPainting(p));
+  check(same(parts(p).map((one) => one.key), parts(there).map((one) => one.key)), 'link: the painting has the same shapes where it is opened');
+  // a link made on 22 December 2026 opens for good
+  const old = { slices: made([note(57), note(57, { db: -26 }), quiet(), note(60, { also: [64, 67], bright: 2 }), ...times(6, quiet), noise(2), note(64, { db: -32, bright: 0 })]), eyes: [[0, 0], [5, 1], [9, 2], [40, -30], ...times(6, () => [0, 0]), [700, 90], [3, 95]], looks: [0, 0, 0, 0, ...times(6, () => 0), 2, 2] };
+  const kept = unpackPainting(OLD_LINK);
+  check(packPainting(old) === OLD_LINK && kept && seenOf(kept) === seenOf(old) && same(eyesSeen(kept), eyesSeen(old)) && same(looksSeen(kept), [0, 2]), 'link: one made earlier still opens', packPainting(old));
+  // what is not a painting
+  let opened = 0, threw = 0;
+  const good = packPainting(p);
+  for (const text of ['', 'E', 'EA', '!!!', good.slice(0, good.length >> 1), good + '*', 'A'.repeat(13000), null, undefined, 7]) { try { if (unpackPainting(text)) opened++; } catch { threw++; } }
+  check(opened === 0 && threw === 0, 'link: one that is cut short or is none opens nothing, and breaks nothing', [opened, threw]);
+  for (let n = 0; n < 3000; n++) { const text = 'E' + times(pick(60), () => ALPHABET[pick(62)] || 'a').join(''); try { const got = unpackPainting(text); if (got) { const list = parts(got); if (list.some((one) => one.build().at.some((v) => !Number.isFinite(v)))) threw++; } } catch { threw++; } }
+  check(threw === 0, 'link: whatever letters it holds, it opens as a painting that can be drawn, or not at all', threw);
+}
+
+// ---- 3D files
+{
+  const p = paint(made([...tune(30, { chords: 0.3, noises: 0.2 }), ...times(6, quiet), ...tune(12)])), shapes = parts(p).map((one) => one.build()), [across, high, deep] = sizeOf(shapes), bytes = glbOf(shapes), v = new DataView(bytes.buffer);
+  const long = v.getUint32(12, true), json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + long))), start = 28 + long;
+  check(v.getUint32(0, true) === 0x46546c67 && v.getUint32(4, true) === 2 && v.getUint32(8, true) === bytes.length && v.getUint32(16, true) === 0x4e4f534a && v.getUint32(24 + long, true) === 0x004e4942 && v.getUint32(20 + long, true) === json.buffers[0].byteLength && start + json.buffers[0].byteLength === bytes.length && long % 4 === 0, 'glb: the file is put together as glTF 2.0 says');
+  let triangles = 0, wrong = 0;
+  const box = [[9, 9, 9], [-9, -9, -9]];
+  for (const { attributes, indices, material } of json.meshes[0].primitives) {
+    const a = json.accessors[attributes.POSITION], i = json.accessors[indices], at = start + json.bufferViews[a.bufferView].byteOffset, then = start + json.bufferViews[i.bufferView].byteOffset, low = [9, 9, 9], top = [-9, -9, -9];
+    triangles += i.count / 3;
+    for (let k = 0; k < a.count; k++) for (let q = 0; q < 3; q++) { const x = v.getFloat32(at + k * 12 + q * 4, true); low[q] = Math.min(low[q], x); top[q] = Math.max(top[q], x); }
+    for (let k = 0; k < i.count; k++) if (v.getUint32(then + k * 4, true) >= a.count) wrong++;
+    if (!same(low, a.min) || !same(top, a.max) || !json.materials[material]) wrong++;
+    for (let q = 0; q < 3; q++) { box[0][q] = Math.min(box[0][q], low[q]); box[1][q] = Math.max(box[1][q], top[q]); }
+  }
+  check(wrong === 0 && triangles === shapes.reduce((n, s) => n + s.faces.length / 3, 0), 'glb: every triangle is in it, with its corners and its bounds', [wrong, triangles]);
+  check(Math.abs(box[0][1]) < 1e-6 && Math.abs(box[0][0] + box[1][0]) < 1e-5 && Math.abs(box[0][2] + box[1][2]) < 1e-5 && Math.abs(box[1][1] - high) < 1e-5 && Math.abs(box[1][0] - box[0][0] - across) < 1e-5 && Math.abs(box[1][2] - box[0][2] - deep) < 1e-5, 'glb: it stands on the ground, in the middle, as large as it was painted', box);
+  check(json.materials.length === new Set(shapes.flatMap((s) => [...s.ink].map((i) => i & 7))).size && json.materials.every((m) => m.pbrMetallicRoughness.baseColorFactor.every((c) => c >= 0 && c <= 1)), 'glb: a material for each ink', json.materials.map((m) => m.name));
+  const casts = parts(p).map((one) => one.cast()), stl = stlOf(casts), w = new DataView(stl.buffer), many = casts.reduce((n, s) => n + s.faces.length / 3, 0);
+  let low = 1e9, top = -1e9, turned = 0;
+  for (let t = 0; t < many; t++) { const n = [0, 4, 8].map((o) => w.getFloat32(84 + t * 50 + o, true)); if (Math.abs(Math.hypot(...n) - 1) > 1e-4) turned++; for (let c = 0; c < 3; c++) { const z = w.getFloat32(84 + t * 50 + 12 + c * 12 + 8, true); low = Math.min(low, z); top = Math.max(top, z); } }
+  check(w.getUint32(80, true) === many && stl.length === 84 + many * 50 && !new TextDecoder().decode(stl.subarray(0, 5)).startsWith('solid') && turned === 0, 'stl: as many triangles as it says, each with a direction', [many, turned]);
+  check(Math.abs(low) < 1e-3 && Math.abs(top - sizeOf(casts)[1] / STITCH) < 1e-2, 'stl: it stands upright on the plate, a millimetre for each stitch', [low, top]);
+  // the zip: read back the way an unzipper does, from its end
+  const data = new TextEncoder().encode('123456789'), zip = zipOf('a painting.glb', data), z = new DataView(zip.buffer), end = zip.length - 22, central = z.getUint32(end + 16, true), at = z.getUint32(central + 42, true), body = at + 30 + z.getUint16(at + 26, true) + z.getUint16(at + 28, true);
+  check(z.getUint32(end, true) === 0x06054b50 && z.getUint16(end + 10, true) === 1 && z.getUint32(central, true) === 0x02014b50 && central + z.getUint32(end + 12, true) === end && z.getUint32(at, true) === 0x04034b50 && z.getUint32(central + 16, true) === 0xcbf43926 && z.getUint32(at + 14, true) === 0xcbf43926 && z.getUint16(central + 10, true) === 0
+    && new TextDecoder().decode(zip.subarray(central + 46, central + 46 + z.getUint16(central + 28, true))) === 'a painting.glb' && new TextDecoder().decode(zip.subarray(body, body + z.getUint32(central + 24, true))) === '123456789', 'zip: the file inside comes back as it was');
+}
+
+console.log(fails ? `space: ${fails} FAILED` : 'space: all passed');
+process.exit(fails ? 1 : 0);

@@ -6,7 +6,9 @@ Reads Python, JavaScript and TypeScript as cross-stitch style patterns, and writ
 - **From GitHub.** A repository link gives a gallery with the whole of each code file as a small pattern; sort it by size, filter it by name, and tap a file to draw it in full. A link to a folder or to a single file works too. The address of the page then leads back to the same view, so it can be shared.
 - **Long patterns.** A jump list goes straight to any function or class, tapping a motif shows the line it was drawn from, and the reading guide can be hidden so the picture takes the whole width.
 - **Look inside.** Tap a motif and choose Look inside to see its statement drawn with nothing left out: a tile for every character, a square for every whole number, and lines that show names, words, text and brackets. Tap a tile to see which character it is.
-- **Sound to draw.** A third way in: sing, speak, whistle or clap into the microphone, or choose a sound file, and the sound is drawn with the same tiles. Each sound is a medallion: its middle is the note, its colours the note's name, its ring how loud it is, its points how bright. Beads show how long it lasts, a line below follows the tune, and each phrase has a frame of its own, opened by a star. It comes in two looks: in a row on paper, or woven, on a filled ground with the tune as the shape of the paper around the sounds. A consonant or a breath in a sung line is drawn as part of its note. Notes that sound together, a chord, are drawn as small tiles after the medallion, and where the sounds keep a steady beat a dash marks each beat. A drawing can be played back from its notes, and shared as a link that holds those notes and no sound. The drawing can be laid out as text is in a word processor: aligned left, centred, right or justified, with a choice of line spacing, space between phrases and margins, and with the frame's teeth under its top or all round it. The sound is worked out in the page and is not recorded, sent or kept. Inside Claude a page is not given the microphone, so there only a sound file works.
+- **Sound to draw.** A third way in: sing, speak, whistle or clap into the microphone, or choose a sound file, and the sound is drawn with the same tiles, in 3D or flat.
+- **Sound in 3D.** Paint with sound: it is laid in the air where you look, on a stage made with [A-Frame](https://aframe.io). A phone or tablet paints where you turn it, a headset where your head points, and on a computer the mouse turns the view. There are three patterns to choose from: a woven ribbon, raised stitches on a string, and ornaments that can be read from every side. The brush goes by the sound itself or paints only while you press. Turn quickly and the ribbon stretches, slowly and it falls in ruffles, hold still and it winds into a rosette. A painting can be looked at from inside and outside, played, shared as a link that opens it again, and saved as a picture, as a 3D model for programs such as Blender, or as a file for a 3D printer.
+- **Sound, flat.** Each sound is a medallion: its middle is the note, its colours the note's name, its ring how loud it is, its points how bright. Beads show how long it lasts, a line below follows the tune, and each phrase has a frame of its own, opened by a star. It comes in two looks: in a row on paper, or woven, on a filled ground with the tune as the shape of the paper around the sounds. A consonant or a breath in a sung line is drawn as part of its note. Notes that sound together, a chord, are drawn as small tiles after the medallion, and where the sounds keep a steady beat a dash marks each beat. A drawing can be played back from its notes, and shared as a link that holds those notes and no sound. The drawing can be laid out as text is in a word processor: aligned left, centred, right or justified, with a choice of line spacing, space between phrases and margins, and with the frame's teeth under its top or all round it. The sound is worked out in the page and is not recorded, sent or kept. Inside Claude a page is not given the microphone, so there only a sound file works.
 - **Saving.** Save image first asks for a donation, with a link to https://ko-fi.com/misterclarity, and then offers the picture. The page cannot tell whether anyone donated, so saving works either way. The picture is drawn again for saving with larger cells than on screen, up to 40 pixels each, so it stays sharp when zoomed into. A long pattern is saved as several images. The same box saves a chart to stitch from: a PDF with a sign in every square, a key of thread colours with the number of stitches of each, and the finished size on three counts of cloth.
 - **Write.** Build a program by adding motifs and typing names and values. The page writes the Python or JavaScript and draws the pattern as you go.
 
@@ -18,7 +20,7 @@ Everything runs in the browser. Nothing is sent anywhere.
 npm run serve
 ```
 
-Then open http://localhost:8765. The page has no build step. It loads its two parsers and its fonts from the network.
+Then open http://localhost:8765. The page has no build step. It loads its two parsers and its fonts from the network, and A-Frame when a sound is drawn in 3D.
 
 ## Check it
 
@@ -34,6 +36,7 @@ npm test
 - `test/pattern.test.mjs` draws every sample in every style and compares each picture with its stored fingerprint in `test/golden.json`. It also checks that each motif can be traced back to its line, the PNG writer, and the letter and number seeds.
 - `test/inside.test.mjs` takes apart the statement behind every motif of every sample and of three long files, checks that no character is left out, draws each one and reads the picture back into the same characters.
 - `test/sound.test.mjs` feeds made-up tones, noise and pauses to the sound reader and checks the notes, the loudness and the phrases it finds, then checks that the drawing uses the tile, colour and line of each, and that every layout puts each line where it says and loses no sound. It checks the woven look the same way, packs drawings into links and back, and plays them and listens again for the same notes. It checks that a steady run of sounds is given its beat and that sounds at random are given none, and that made-up chords are read as their notes, drawn, played and packed, while single notes, slides and noise are never given a second note. It checks that a made-up consonant between two sung notes ends as part of a note, while a loud clap, a long hiss and a noise alone stay noises.
+- `test/space.test.mjs` checks painting in 3D without a browser: that the path follows the eye, never turns sharply and never moves once it is laid, that a stroke painted slice by slice has the same shape as one laid at once, that every block is closed and seen from outside, that the parts of each pattern mean what the reading guide says, that rests, taps and a lifted brush are treated as they should, that a painting comes back from its link as it was and a broken link breaks nothing, and that the GLB, STL and ZIP files are put together as their formats say.
 - `test/chart.test.mjs` checks the chart to stitch: how a pattern is cut into pages, that the PDF holds every page with its grid and key, and that the stitches of each colour are counted rightly.
 - `test/stamp.test.mjs` checks the copy that is served: every address of one of the page's own scripts carries the build's id, and the stamped scripts still load each other.
 
@@ -47,6 +50,12 @@ There is also a walk-through of the page in a phone-sized browser, with GitHub's
 
 ```
 python3 test/browser/editor_walkthrough.py
+```
+
+Painting in 3D has a walk-through of its own. It turns a make-believe tablet, plays a tune into a make-believe microphone, moves a mouse and puts on a make-believe headset, and checks where the sounds were laid:
+
+```
+python3 test/browser/stage_walkthrough.py
 ```
 
 To draw code as PNG files in `out/`:
@@ -73,6 +82,13 @@ node tools/icons.mjs
 | `site/thumb.js` | Shrinks a whole pattern to fit a gallery card |
 | `site/inside.js` | Looking inside a motif: takes a statement apart and draws it character by character |
 | `site/sound.js` | Sound to draw: reads sound samples into notes, chords, noise and silence, finds the beat, draws them as tiles, plays them and packs them into a link |
+| `site/audio.js` | The microphone, sound files and the loudspeaker |
+| `site/studio.js` | Painting in 3D: listens, asks where the eye is, keeps the painting and runs the controls of the stage |
+| `site/stage.js` | The stage, in A-Frame: the view and how it is turned, the painting, the needle, the room |
+| `site/brush.js` | Where a sound lands in space: the path a stroke takes through the air |
+| `site/solid.js` | The three 3D patterns: a stroke as blocks |
+| `site/painting.js` | A painting: its strokes, undo, and packing it into a link |
+| `site/model.js` | Writes a painting as a GLB or an STL file |
 | `site/chart.js` | Writes a pattern as a chart to stitch, a PDF |
 | `site/listen.js` | Runs on the audio thread while listening and hands the microphone's samples to the page |
 | `site/icon.png`, `site/social.png` | The site icon and the share preview, made by `tools/icons.mjs` |
@@ -85,7 +101,7 @@ node tools/icons.mjs
 | `tools/render.mjs` | Draws code to PNG files |
 | `tools/icons.mjs` | Draws the site icon and the share preview |
 | `tools/stamp.mjs` | Makes the copy that GitHub Pages serves, with the build's id in each script address |
-| `docs/design.md` | How code is drawn and how the editor writes code |
+| `docs/design.md` | How code and sound are drawn and how the editor writes code |
 
 ## Where it stands
 
@@ -100,7 +116,7 @@ Writing code is planned in three steps:
 ## Where it runs
 
 - **GitHub Pages:** https://misterclarity.github.io/see-your-slop/. On every push to `main`, `.github/workflows/pages.yml` runs the tests and, if they pass, deploys a stamped copy of `site/` (see below). Pages has to be switched on once for the repository: Settings, Pages, Source, GitHub Actions.
-- **Claude:** the same files are also published as a Claude artifact. A page inside Claude may not start a download or fetch from other sites, so there it saves pictures through Claude and the GitHub link box is hidden.
+- **Claude:** the same files are also published as a Claude artifact. A page inside Claude may not start a download, fetch from other sites, use the microphone or feel a tablet turn. So there it saves through Claude, the GitHub link box is hidden, and sound comes from a file; in 3D the view is turned by hand.
 
 The page needs no backend. Keep the two copies in step: change files here, run the tests, push, then publish `site/` to Claude as it is.
 
@@ -116,4 +132,4 @@ Required Notice: Copyright 2026 misterclarity (https://github.com/misterclarity/
 
 For commercial use, ask first: open an issue on the repository.
 
-The parsers the page loads when it runs, [Lezer](https://lezer.codemirror.net/), are a separate work under the MIT licence.
+The page loads two separate works when it runs, both under the MIT licence: the parsers, [Lezer](https://lezer.codemirror.net/), and for sound in 3D [A-Frame](https://aframe.io). The tests use [iwer](https://github.com/meta-quest/immersive-web-emulation-runtime) in place of a headset, also under the MIT licence.
