@@ -278,6 +278,22 @@ function ornament(shape, path, p, key) {
   if (p.e.kind === "note" && p.s.bright >= 2) for (const a of [-4, 4]) for (const b of [-4, 4]) for (const c of [-4, 4]) one(a, b, c, p.inks[0]);
 }
 
+// ------------------------------------------------------------- pointing at something
+/**
+ * What there is in a stroke to point at: the star that opens it, and the medallion, the chord and the beads of each
+ * sound. For each { kind, slice, at, size }: the slice of the whole painting it belongs to, where its middle is, and how
+ * far it reaches from there, in metres.
+ *   path   the Path of the stroke, if it has been laid already
+ */
+export function symbolsOf(stroke, levels, path = pathOf(stroke.slices, stroke.eyes, stroke.nth)) {
+  const small = SOLIDS[stroke.look] === "ornaments", stand = stroke.stand || [0, 0, 0];
+  return piecesOf(stroke, path, levels, new Set()).filter((p) => p.kind !== "quiet").map((p) => {
+    const f = standAt(path, p.x + p.w / 2), lift = p.kind === "bead" ? liftOf(p) : 0, out = small ? 0 : p.kind === "bead" ? 0.6 : 1.2;      // blocks stand out from the cloth or the string; an ornament has its middle on it
+    const reach = p.kind === "bead" ? 2.2 : p.kind === "chord" ? (p.notes.length > 1 ? 6 : 3.4) : p.kind === "star" ? (small ? 5.2 : 6.4) : p.e.kind === "note" && p.s.bright >= 2 ? 6.4 : 5;
+    return { kind: p.kind, slice: stroke.from + p.k, at: [0, 1, 2].map((q) => f.at[q] + (f.up[q] * lift + f.out[q] * out + stand[q]) * STITCH), size: reach * (small ? 1 : 1.1) * STITCH };
+  });
+}
+
 // ------------------------------------------------------------- a stroke
 /**
  * A stroke of a painting (see strokesOf in brush.js) as parts of a second of sound each: [{ nth, from, to, key, build }].
