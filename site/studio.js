@@ -5,10 +5,10 @@
 // painted from one place. The page around it is index.html: it has the buttons, reads sound files, and says what to do
 // with the painting: draw it flat, count what is in it, share it, save it.
 
-import { PHRASE_GAP, SLICE, SoundReader, beatOf, levelsOf, noteColours, synth } from "./sound.js";
+import { PHRASE_GAP, SLICE, SoundReader, beatOf, levelsOf, noteColours, sayAt, synth } from "./sound.js";
 import { openEar, playSound } from "./audio.js";
 import { EYE, Path, standOf, strokesOf, wander } from "./brush.js";
-import { SOLIDS, partsOf } from "./solid.js";
+import { SOLIDS, partsOf, symbolsOf } from "./solid.js";
 import { Go, MOST, blank, inLook, join, packPainting, takeBack, trimmed, unpackPainting } from "./painting.js";
 import { allows, askSensors, createStage } from "./stage.js";
 import { glbOf, stlOf } from "./model.js";
@@ -23,9 +23,10 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
   let source = null;                               // a sound to paint with: { name, slices, file }
   let doing = null;                                // what is going on: { kind: "ear" | "file" | "play", ... }
   let stage = null, coming = null, full = false, shown = false, awake = null, turning = false;
+  let chosen = null;                               // the symbol the view goes round, one of symbols()
   const paths = [], area = $("stage"), view = $("stage-view"), hand = $("stage-hand");
   const picked = (name) => document.querySelector(`input[name="${name}"]:checked`).value;
-  const look = () => Math.max(0, SOLIDS.indexOf(picked("solid"))), byPress = () => picked("brush") === "press", thread = () => $("st-thread").checked;
+  const look = () => Math.max(0, SOLIDS.indexOf(picked("solid"))), byPress = () => picked("brush") === "press", thread = () => $("st-thread").checked, night = () => picked("sky") === "night";
   // The black thread is there only in stitches and ornaments: whether any stroke is in one of these, or the next would be.
   const threads = () => look() !== 0 || base.looks.some((n, k) => n !== 0 && base.slices[k].kind !== "quiet");
   let fading = 0;
@@ -49,11 +50,13 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
       const closed = !(growing && s === last), path = (paths[i] ??= new Path(i)).lay(s.slices, s.eyes, { closed });
       return partsOf(s, levels, { beats, closed, path, thread: thread() });
     }));
+    if (growing) stage.painting.hear(all.slices.length - 1);
     // the thread runs from the end of what is laid to the needle
     if (growing) { const p = paths[strokes.length - 1], n = p.n * 3; stage.needle.from = { t: doing.start + doing.count * SLICE * 1000, far: Math.hypot(p.at[n] - EYE[0], p.at[n + 1] - EYE[1], p.at[n + 2] - EYE[2]) }; } else stage.needle.from = null;
     return all;
   }
   function settled(why) {
+    if (stage) { stage.letGo(); if (why !== "painted") stage.painting.hear(null); }
     redraw(); dress(); changed(why);
     if (stage && !stage.inside) stage.reframe();
   }
@@ -62,13 +65,14 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
   function ready() {
     return coming ??= (async () => {
       say("Loading the 3D stage.");
-      try { stage = await createStage(view, hand, { frame, press: dress, undo: back, steered: hint, worn: () => { hint(); dress(); } }); }
+      try { stage = await createStage(view, hand, { frame, press: dress, undo: back, steered: hint, worn: () => { hint(); dress(); }, tap: tapped, loose: () => { chosen = null; hint(); dress(); } }); }
       catch (e) {
         coming = null;
         say(e.cannot ? "This browser cannot draw in 3D. Draw the sound flat instead." : "The 3D stage could not be loaded. Check the connection and reload the page, or draw the sound flat.");
         throw e;
       }
       stage.headset().then((yes) => { $("st-headset").hidden = !yes; });
+      stage.night(night(), { slowly: false });
       redraw(); stage.view(false, { slowly: false });
       rest(); idle();
     })();
@@ -121,11 +125,12 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
   // What to do next, in words.
   function hint() {
     if (!stage || !full) return;
-    const touch = matchMedia("(pointer: coarse)").matches, steers = document.pointerLockElement === hand;
-    if (!stage.inside) { say(`Drag to go round the painting, ${touch ? "pinch" : "scroll"} to go nearer or further.`); return; }
+    const touch = matchMedia("(pointer: coarse)").matches, steers = document.pointerLockElement === hand, one = `${touch ? "Tap" : "Click"} a symbol to go round it.`;
+    if (chosen) { say(`${chosen.kind === "star" ? "The star that opens a stroke" : sayAt(base.slices, chosen.slice, levelsOf(base.slices))[0]}. ${stage.byTurning ? "Turn" : steers ? "Move the mouse" : "Drag"} to go round it, ${touch ? "pinch" : "scroll"} to move on.`); return; }
+    if (!stage.inside) { say(`Drag to go round the painting, ${touch ? "pinch" : "scroll"} to go nearer or further.${empty() ? "" : ` ${one}`}`); return; }
     if (doing && doing.kind === "play") { say(""); return; }
     const looking = `${stage.byTurning ? "Turn to look around." : steers ? "The mouse steers. Escape lets it go." : touch ? "Drag to look around." : "Drag to look around, or click once and the mouse steers."} ${touch ? "Pinch" : "Scroll"} to go forward or back.`;
-    if (!doing) { say(!empty() && !laid ? looking : window.claude && !source ? `${looking} To paint, press Done and choose a sound file.` : `${looking} Then start painting.`); return; }
+    if (!doing) { say(!empty() && !laid ? `${looking} ${one}` : window.claude && !source ? `${looking} To paint, press Done and choose a sound file.` : `${looking} Then start painting.`); return; }
     say(`${byPress() ? (touch ? "Hold a finger down to paint." : "Hold the mouse button or the space bar to paint.") : doing.kind === "ear" ? "Listening. Each sound is laid where you look." : "The sound is laid where you look."} ${looking}`, { passing: true });
   }
   // The buttons, as they fit what is going on.
@@ -154,7 +159,7 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
 
   // ------------------------------------------------------------- painting
   // A sound that nobody painted makes room for the first one that somebody does.
-  function room() { if (laid) { base = blank(); laid = false; } if (!stage.inside && !stage.wearing) stage.view(true); }
+  function room() { if (laid) { base = blank(); laid = false; } stage.steady(); if (!stage.inside && !stage.wearing) stage.view(true); }
   /** Paint with what the microphone hears. Call it in a tap. */
   async function byEar() {
     if (doing || !stage) return;
@@ -235,9 +240,35 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
     if (doing) { if (doing.kind === "play") stop(); return; }
     if (empty() || !stage) return;
     const mine = doing = { kind: "play", at: -1 };
-    stage.painting.finish(); stage.painting.reveal(0);
+    stage.letGo(); stage.painting.finish(); stage.painting.reveal(0);
     mine.sound = playSound({ samples: synth(base.slices), ended: () => { if (doing === mine) stop(); }, failed: () => { if (doing === mine) { stop(); say("The sound could not be played here."); } } });
     hint(); dress();
+  }
+
+  // ------------------------------------------------------------- one symbol by itself
+  // All there is to point at: every star, medallion, chord and bead that is shown.
+  function symbols() {
+    const levels = levelsOf(base.slices), to = stage.painting.upTo;
+    return strokesOf(base).flatMap((s, i) => symbolsOf(s, levels, (paths[i] ??= new Path(i)).lay(s.slices, s.eyes))).filter((one) => to === null || one.slice <= to);
+  }
+  /**
+   * A tap or a click on the stage: on a symbol, the view takes hold of it; beside them, it lets go. A finger is wide,
+   * and some symbols are small or have gaps, so each counts as a ball round its middle, and a near miss is a hit. Of
+   * several on the line of sight it is the nearest to the eye; of several that were only just missed, the one missed least.
+   */
+  function tapped({ from, way, wide }) {
+    if (painting() || empty() || stage.wearing) return null;
+    let best = null;
+    for (const one of symbols()) {
+      const d = one.at.map((v, q) => v - from[q]), along = d[0] * way[0] + d[1] * way[1] + d[2] * way[2], off = Math.hypot(d[0] - way[0] * along, d[1] - way[1] * along, d[2] - way[2] * along) - one.size * 0.72;
+      if (along < 0.05 || off > wide * along) continue;
+      const rank = off <= 0 ? along : 1000 + off / along;
+      if (!best || rank < best.rank) best = { rank, one };
+    }
+    if (best) { if (!chosen || String(best.one.at) !== String(chosen.at)) { stage.hold(best.one); chosen = best.one; hint(); dress(); } return true; }
+    if (!chosen) return null;
+    stage.letGo();
+    return false;
   }
 
   // Every frame of the stage.
@@ -251,7 +282,7 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
       // The view goes along with the brush. In the rest before a stroke it goes to where that was painted from.
       let next = at;
       while (base.slices[next] && base.slices[next].kind === "quiet") next++;
-      if (!stage.inside || !base.slices[next]) return;
+      if (!stage.inside || chosen || !base.slices[next]) return;
       const stand = standOf(base.eyes[next]).join();
       if (stand !== mine.stand) { mine.stand = stand; stage.standAt(base.eyes[next]); }
       if (next === at) stage.follow(base.eyes[at]);
@@ -286,7 +317,7 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
     stop();
     const got = unpackPainting(text), looks = got ? got.looks.filter((_, k) => got.slices[k].kind !== "quiet") : [];
     base = got ? { slices: got.slices, eyes: got.eyes, looks: got.looks } : blank(); laid = false; source = null;
-    if (got) $("st-thread").checked = got.thread;          // as the painter left it
+    if (got) { $("st-thread").checked = got.thread; document.querySelector(`input[name="sky"][value="${got.night ? "night" : "paper"}"]`).checked = true; sky(); }      // as the painter left it
     if (looks.length) { document.querySelector(`input[name="solid"][value="${SOLIDS[looks[0]]}"]`).checked = true; $("st-mix").checked = looks.some((n) => n !== looks[0]); }
     settled("link"); hint(); idle();
     return looks.length > 0;
@@ -312,13 +343,17 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
     base = inLook(base, look());
     if (doing && doing.go) for (const run of doing.go.runs) run.looks.fill(look());
     redraw();
+    const same = chosen && symbols().find((one) => one.slice === chosen.slice && one.kind === chosen.kind);      // what the view goes round stays the same symbol in the other pattern
+    if (same) { stage.hold(same); chosen = same; }
   });
   for (const r of document.querySelectorAll('input[name="solid"]')) r.addEventListener("change", dress);
   $("st-thread").addEventListener("change", redraw);
+  const sky = () => { area.classList.toggle("night", night()); if (stage) stage.night(night()); };
+  for (const r of document.querySelectorAll('input[name="sky"]')) r.addEventListener("change", sky);
   for (const r of document.querySelectorAll('input[name="brush"]')) r.addEventListener("change", () => { dress(); hint(); });
   addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !full || document.querySelector("dialog[open]") || (stage && stage.steers)) return;      // Escape also takes the mouse back from the view, and closes a box
-    e.preventDefault(); close();
+    e.preventDefault(); if (chosen) stage.letGo(); else close();
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); else if (doing && !(stage && stage.wearing)) { stop(); say("Stopped when the page was put away."); } });
 
@@ -326,7 +361,7 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
     /** Whether the painting is what the page shows. The stage is loaded the first time it is. */
     show(on) {
       if (!on) { close(); stop(); }
-      shown = on; area.hidden = !on; rest(); dress();
+      shown = on; area.hidden = !on; rest(); dress(); sky();
       if (on) ready().catch(() => {});                    // it has said so itself
     },
     open, close, stop, play, clear, take, fromLink, say,
@@ -339,7 +374,7 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
     get shown() { return shown; },
     get strokes() { return strokesOf(base).length; },
     /** The painting as letters for a link. */
-    link: () => packPainting(base, { thread: thread() }),
+    link: () => packPainting(base, { thread: thread(), night: night() }),
     /** Whether there would be a black thread in it, and it is hidden. */
     get unthreaded() { return threads() && !thread(); },
     /** Whether there are ornaments in it. */

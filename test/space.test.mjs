@@ -5,7 +5,8 @@
 import { ALPHABET } from '../site/pattern.js';
 import { drawSound, levelsOf, noteColours, noteTile, PHRASE_GAP, MAX_SLICES } from '../site/sound.js';
 import { EYE, FARTHEST, NEAR, Path, ROAM, STEPS, STITCH, aim, distanceOf, eyeOf, pathOf, roomOf, standOf, strokesOf, wander } from '../site/brush.js';
-import { SOLIDS, TOGETHER, partsOf } from '../site/solid.js';
+import { SOLIDS, TOGETHER, partsOf, symbolsOf } from '../site/solid.js';
+import { NIGHT, lightOf } from '../site/night.js';
 import { Go, MOST, REST, blank, inLook, join, packPainting, takeBack, trimmed, unpackPainting } from '../site/painting.js';
 import { glbOf, sizeOf, stlOf, zipOf } from '../site/model.js';
 
@@ -204,6 +205,41 @@ SOLIDS.forEach((name, look) => {
   check(partsOf(stroke(0), levels).every((one, i) => one.key === partsOf(stroke(0), levels, { thread: false })[i].key), 'ribbon: it has no thread, so nothing is built again');
 }
 
+// ---- what can be pointed at
+{
+  const slices = made([note(60, { bright: 2 }), note(60), note(64), quiet(), note(67, { also: [71, 74], bright: 0 }), note(67, { also: [71, 74] }), noise(1), noise(1), note(50, { also: [55] })]), levels = levelsOf(slices);
+  const stroke = (look, away = []) => strokesOf({ slices, eyes: slices.map((_, k) => [k * 14, 0, ...away]), looks: slices.map(() => look) })[0], told = symbolsOf(stroke(1), levels).map((s) => `${s.kind} ${s.slice}`);
+  check(same(told, ['star 0', 'medal 0', 'bead 1', 'medal 2', 'medal 4', 'chord 4', 'bead 5', 'medal 6', 'bead 7', 'medal 8', 'chord 8']), 'symbols: the star, and the medallion, the chord and the beads of each sound, but no silence', told);
+  // every block of a symbol lies within its reach, and it is no larger than it has to be
+  let out = 0, loose = 0, tried = 0;
+  for (let n = 0; n < 30; n++) for (const look of [1, 2]) {
+    const p = paint(tune(14, { chords: 0.3, noises: 0.2, rests: 0 }), GAZES['turning fast'], look), lv = levelsOf(p.slices), s = strokesOf(p)[0], all = symbolsOf(s, lv);
+    for (const part of partsOf(s, lv, { thread: false })) {
+      const { at, faces, marks } = part.build();
+      let t = 0;
+      marks.forEach((end, i) => {
+        const mine = all.filter((o) => o.slice === part.from + i), reach = mine.map(() => 0);
+        for (; t < end; t++) {                           // each corner belongs to the symbol of its slice that it is nearer to, for its size
+          const c = faces[t * 3] * 3, far = mine.map((o) => Math.hypot(at[c] - o.at[0], at[c + 1] - o.at[1], at[c + 2] - o.at[2]) / o.size), one = far.indexOf(Math.min(...far));
+          reach[one] = Math.max(reach[one], far[one]);
+        }
+        mine.forEach((o, j) => { if (o.kind === 'bead') return; tried++; if (reach[j] > 1.02) out++; if (reach[j] < 0.55) loose++; });      // a bead is on a string that is longer
+      });
+    }
+  }
+  check(tried > 200 && out < 3 && loose === 0, 'symbols: each is as large as it says, and where it says', [tried, out, loose]);
+  const here = symbolsOf(stroke(2), levels), there = symbolsOf(stroke(2, [-40, 7, 255]), levels);
+  check(here.every((o, i) => o.at.every((v, q) => Math.abs(v + [-40, 7, 255][q] * STITCH - there[i].at[q]) < 1e-9)), 'symbols: of a stroke painted from elsewhere they lie there too');
+}
+
+// ---- the inks at night: they can be told apart, they stand out from the sky, and paper stays dark
+{
+  const lab = (rgb) => { const [r, g, b] = lightOf(rgb), f = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116), x = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.9505), y = f(0.2126 * r + 0.7152 * g + 0.0722 * b), z = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.089); return [116 * y - 16, 500 * (x - y), 200 * (y - z)]; };
+  const inks = NIGHT.map(lab), apart = [];
+  for (let a = 1; a < 6; a++) for (let b = a + 1; b < 6; b++) apart.push(Math.hypot(...inks[a].map((v, q) => v - inks[b][q])));
+  check(NIGHT.length === 6 && Math.min(...apart) > 35 && inks.slice(1).every(([l]) => l > 50) && inks[0][0] < 15, 'night: the inks can be told apart, are bright, and paper is dark', [apart.map(Math.round), inks.map(([l]) => Math.round(l))]);
+}
+
 // ---- a stroke painted from elsewhere
 {
   const away = [-40, 7, ROAM], slices = tune(20, { chords: 0.3, noises: 0.2, rests: 0 }), eyes = eyesOf(slices, GAZES['turning steadily']);
@@ -288,13 +324,16 @@ SOLIDS.forEach((name, look) => {
   // painted from two places, without the thread or with it
   const apart = { ...old, eyes: old.eyes.map((e, k) => (k < 10 ? e : [...e, 12, 0, -255])) }, both = [true, false].map((thread) => unpackPainting(packPainting(apart, { thread })));
   check(both.every((p, i) => p && p.thread === !i && same(eyesSeen(p), eyesSeen(apart)) && same(strokesOf(p).map((s) => s.stand), [[0, 0, 0], [12, 0, -255]])) && packPainting(apart).length <= OLD_LINK.length + 7, 'link: a painting made from two places opens as one, with the thread or without', packPainting(apart));
-  check(unpackPainting('L' + bare.slice(1)) === null && unpackPainting('M' + OLD_LINK.slice(1)) === null, 'link: one that asks for what is not known yet opens nothing');
+  // seen by night, with and without the rest
+  const nights = [[{ night: true }, old], [{ night: true, thread: false }, apart], [{}, apart], [{}, old]].map(([how, p]) => [how, unpackPainting(packPainting(p, how))]);
+  check(nights.every(([how, p]) => p && p.night === !!how.night && p.thread === (how.thread !== false)) && kept.night === false && packPainting(old, { night: true }).length <= OLD_LINK.length + 1, 'link: a painting that is seen by night opens by night, and one made earlier by day', nights.map(([, p]) => p && [p.night, p.thread]));
+  check(unpackPainting('M' + OLD_LINK.slice(1)) === null && unpackPainting('Q' + OLD_LINK.slice(1)) === null, 'link: one that asks for what is not known yet opens nothing');
   // what is not a painting
   let opened = 0, threw = 0;
   const good = packPainting(p);
   for (const text of ['', 'E', 'EA', '!!!', good.slice(0, good.length >> 1), good + '*', 'A'.repeat(13000), null, undefined, 7]) { try { if (unpackPainting(text)) opened++; } catch { threw++; } }
   check(opened === 0 && threw === 0, 'link: one that is cut short or is none opens nothing, and breaks nothing', [opened, threw]);
-  for (let n = 0; n < 3000; n++) { const text = (n % 3 ? 'E' : ['IA', 'IQ', 'JA', 'JQ'][pick(4)]) + times(pick(60), () => ALPHABET[pick(62)] || 'a').join(''); try { const got = unpackPainting(text); if (got) { const list = parts(got); if (list.some((one) => one.build().at.some((v) => !Number.isFinite(v)))) threw++; } } catch { threw++; } }
+  for (let n = 0; n < 3000; n++) { const text = (n % 3 ? 'E' : ['IA', 'IQ', 'JA', 'JQ', 'KA', 'KQ', 'LA', 'LQ'][pick(8)]) + times(pick(60), () => ALPHABET[pick(62)] || 'a').join(''); try { const got = unpackPainting(text); if (got) { const list = parts(got); if (list.some((one) => one.build().at.some((v) => !Number.isFinite(v)))) threw++; } } catch { threw++; } }
   check(threw === 0, 'link: whatever letters it holds, it opens as a painting that can be drawn, or not at all', threw);
 }
 

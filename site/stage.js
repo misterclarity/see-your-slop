@@ -5,15 +5,19 @@
 //
 //   slop-eye        the camera. From inside, the painter's eye: turned by the sensors of a phone or tablet, by the
 //                   mouse, a finger or the arrow keys, or by a headset, and moved the way it looks by two fingers, the
-//                   wheel or the + and - keys. From outside, a camera that goes round the painting.
+//                   wheel or the + and - keys. While it holds on to one symbol, all that turns it takes it round that.
+//                   From outside, a camera that goes round the painting.
 //   slop-painting   the strokes: one mesh for each second of sound. The shapes come from solid.js.
 //   slop-needle     the ring in the middle of the view, where the next stitch goes, and the thread that follows it.
 //   slop-room       a room of chart paper, and a small rug where the painter stands.
+//   slop-night      the other background: a starry sky in place of the room, and wool that glows in it (night.js).
 //
 // What the painting is, and when it grows, is decided in studio.js.
 
 import { PALETTE, glyphGrid } from "./pattern.js";
 import { EYE, FAR, ROAM, STITCH, aim, eyeOf, standOf } from "./brush.js";
+import { Shape } from "./solid.js";
+import { Glow, NIGHT, NO_SLICE, skyOf, woolOf } from "./night.js";
 
 export const AFRAME = "1.8.0";
 const ADDRESS = `https://cdn.jsdelivr.net/npm/aframe@${AFRAME}/dist/aframe-v${AFRAME}.min.js`;
@@ -73,16 +77,23 @@ const ease = (t) => t * t * (3 - 2 * t);
 const HIGHEST = Math.PI / 2 - 0.02;
 const STRIDE = 2;                             // two fingers brought twice as far apart take the painter this many metres forward
 
-// The inks as light, for each of the sixteen shades a stitch can have.
-const linear = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
-const TONES = Array.from({ length: 128 }, (_, n) => (PALETTE[n & 7] || PALETTE[0]).map((v) => Math.round(clamp(linear(v) * (0.9 + (n >> 3) / 15 * 0.16), 0, 1) * 255)));
-
 // ------------------------------------------------------------- the components
 let made = false;
 function components(AFRAME) {
   if (made) return;
   made = true;
-  const T = AFRAME.THREE;
+  const T = AFRAME.THREE, wool = woolOf(T), woollen = [];      // woollen: all that is made of it, the painting and the rug
+  let worn = wool.plain;
+  const wear = (kind) => { if (kind === worn) return; worn = kind; for (const one of woollen) one.traverse((m) => { if (m.isMesh) m.material = kind; }); };
+  // A shape (see Shape in solid.js) as the wool wants it. `marks`: how many triangles there are up to the end of each slice; `from`: the number of the first.
+  const knit = ({ at, ink, seam, faces }, { marks = [Infinity], from = 0 } = {}) => {
+    const g = new T.BufferGeometry(), mark = new Uint8Array(ink.length * 4);
+    for (let i = 0; i < ink.length; i++) { mark[i * 4] = ink[i]; mark[i * 4 + 1] = seam[i]; }
+    for (let k = 0, s = 0; k < faces.length; k++) { while (k >= marks[s] * 3) s++; const c = faces[k] * 4; mark[c + 2] = from + s & 255; mark[c + 3] = from + s >> 8; }
+    g.setAttribute("position", new T.BufferAttribute(at, 3)); g.setAttribute("mark", new T.BufferAttribute(mark, 4)); g.setIndex(new T.BufferAttribute(faces, 1));
+    g.computeBoundingSphere();
+    return g;
+  };
 
   AFRAME.registerComponent("slop-eye", {
     init() {
@@ -98,6 +109,8 @@ function components(AFRAME) {
       this.sensed = null; this.zero = null; this.held = new T.Quaternion();      // the last reading of the sensors, and which way was ahead when they began
       this.orbit = { round: 0.5, high: 0.3, far: 8, middle: new T.Vector3(...EYE), spin: true };
       this.move = null;                                // on the way from one place to look from to another
+      this.around = null;                              // what the view goes round from inside, if it holds on to something: { at, size, slice, far, since }
+      this.loose = () => {};                           // called when it has let go
       this.trail = [];                                 // where the eye looked in the last seconds, and from where
       this.keys = new Set();
       this.a = new T.Vector3(); this.b = new T.Vector3(); this.q = new T.Quaternion(); this.e = new T.Euler(); this.m = new T.Matrix4(); this.r = new T.Quaternion();
@@ -127,7 +140,6 @@ function components(AFRAME) {
       if (this.inside) {
         this.eye.lerp(this.goal, clamp(dt / 55, 0, 1));
         if (this.eye.distanceToSquared(this.goal) < 1e-6) this.eye.copy(this.goal);
-        p.copy(this.eye);
         if (this.byTurning) {
           this.device(q);
           this.b.set(0, 0, -1).applyQuaternion(q);
@@ -142,6 +154,8 @@ function components(AFRAME) {
           this.yaw += (this.want.yaw - this.yaw) * near; this.pitch += (this.want.pitch - this.pitch) * near;
           q.setFromEuler(this.e.set(this.pitch, -this.yaw, 0, "YXZ"));
         }
+        if (this.around) { this.eye.set(0, 0, 1).applyQuaternion(q).multiplyScalar(this.around.far).add(this.around.at); this.goal.copy(this.eye); }      // wherever the view points, there it is
+        p.copy(this.eye);
         return;
       }
       const o = this.orbit;
@@ -166,6 +180,12 @@ function components(AFRAME) {
         }
         o.position.copy(p); o.quaternion.copy(q);
       }
+      // what the view holds on to stands out from the rest (see woolOf in night.js)
+      const { item, whose, apart } = wool.dials;
+      if (this.around) { item.value.set(this.around.at.x, this.around.at.y, this.around.at.z, this.around.size); whose.value = this.around.slice; }
+      apart.value += ((this.around ? 1 : 0) - apart.value) * clamp(dt / 170, 0, 1);
+      if (!this.around && apart.value < 0.01) apart.value = 0;
+      wear(apart.value ? wool.cut : wool.plain);
       if (camera && (this.inside || this.worn) && !this.move) {
         // where the eye meets the sphere that is painted on. In a headset the head may have moved away from its middle.
         camera.getWorldDirection(this.b); camera.getWorldPosition(this.a).sub(this.eye);
@@ -184,14 +204,30 @@ function components(AFRAME) {
     /** Come nearer (`by` below 1) or go further: from outside to the painting, from inside through the space, the way the view points. */
     zoom(by) {
       if (!this.inside) { this.orbit.far = clamp(this.orbit.far * by, 1.2, 60); this.orbit.spin = false; return; }
+      this.release();
       if (this.worn || this.move) return;
       this.goal.addScaledVector(this.b.set(0, 0, -1).applyQuaternion(this.el.object3D.quaternion), -STRIDE * Math.log2(by));
-      const most = ROAM * STITCH, middle = this.a.set(...EYE);
-      this.goal.sub(middle).clampScalar(-most, most).add(middle);
+      // Not out of the room. Holding on to something can have taken the painter a little further; from there they can only come back.
+      EYE.forEach((start, q) => { const most = Math.max(ROAM * STITCH, Math.abs(this.eye.getComponent(q) - start)); this.goal.setComponent(q, start + clamp(this.goal.getComponent(q) - start, -most, most)); });
     },
+    /** Hold on to something: it stays in the middle of the view, which goes round it. `at` its middle, `size` how far it reaches from there, in metres, and the slice it belongs to. */
+    hold({ at, size, slice }) {
+      if (this.worn) return;
+      const o = this.el.object3D, camera = this.el.sceneEl.camera, wide = Math.tan(camera.fov * Math.PI / 360) * Math.min(1, camera.aspect), from = o.position.distanceTo(this.a.set(...at));
+      if (!this.inside) {                              // from outside: in to where it is, looking the same way
+        const way = this.b.set(0, 0, -1).applyQuaternion(o.quaternion);
+        this.yaw = this.want.yaw = Math.atan2(way.x, -way.z); this.pitch = this.want.pitch = Math.asin(clamp(way.y, -1, 1));
+        this.go(true);
+      }
+      this.around = { at: new T.Vector3(...at), size, slice, far: Math.min(size / wide * 2, Math.max(from, size * 1.6)), since: performance.now() };      // half as high as the view, unless one was nearer already
+      this.move = calm() ? null : { p: o.position.clone(), q: o.quaternion.clone(), t: 0, takes: 900 };
+    },
+    /** Let go of it. The view stays where it is, and can be moved again. */
+    release() { if (!this.around) return; this.around = this.move = null; this.eye.copy(this.el.object3D.position); this.goal.copy(this.eye); this.loose(); },
     /** Stand at a place, kept as brush.js keeps it: so many stitches to the right of the start, above it and behind it. */
     stand(place, slowly) {
       if (this.worn) return;
+      this.release();
       const to = this.a.set(...place).multiplyScalar(STITCH), o = this.el.object3D;
       to.set(to.x + EYE[0], to.y + EYE[1], to.z + EYE[2]);
       if (slowly && this.inside && !this.worn && !calm() && this.eye.distanceToSquared(to) > 1e-4) this.move = { p: o.position.clone(), q: o.quaternion.clone(), t: 0, takes: 900 };
@@ -200,6 +236,7 @@ function components(AFRAME) {
     /** Go inside or outside. `at`: the painting, as whole() of slop-painting tells it, to have in view from outside. */
     go(inside, at, slowly) {
       const o = this.el.object3D;
+      this.release();
       if (slowly && !calm() && !this.worn) this.move = { p: o.position.clone(), q: o.quaternion.clone(), t: 0, takes: 900 }; else this.move = null;
       if (inside && !this.inside) { this.zero = null; this.trail.length = 0; }
       this.inside = inside; this.eye.copy(this.goal);
@@ -224,19 +261,9 @@ function components(AFRAME) {
 
   AFRAME.registerComponent("slop-painting", {
     init() {
-      this.group = new T.Group(); this.el.setObject3D("mesh", this.group);
+      this.group = new T.Group(); this.el.setObject3D("mesh", this.group); woollen.push(this.group);
       this.parts = new Map(); this.waiting = []; this.upTo = null;
-      this.material = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: T.DoubleSide });
-      // The seams between the stitches of the cloth are drawn by the material: a thin darker line around each, which fades where the stitches get too small to have one.
-      this.material.onBeforeCompile = (s) => {
-        s.vertexShader = "attribute float seam;\nvarying vec2 vSeam;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvSeam = seam < 0.5 ? vec2(0.5) : vec2(seam > 1.5 && seam < 3.5 ? 1.0 : 0.0, seam > 2.5 ? 1.0 : 0.0);");
-        s.fragmentShader = "varying vec2 vSeam;\n" + s.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
-{ vec2 w = fwidth(vSeam), l = smoothstep(vec2(0.45) - w, vec2(0.45) + w * 0.5, abs(vSeam - 0.5)) * (1.0 - smoothstep(0.12, 0.4, w)); diffuseColor.rgb *= 1.0 - 0.26 * max(l.x, l.y); }`);
-      };
-      // something to make the material ready with when the stage is built (see compile below), so that the first stroke does not have to wait for it
-      const g = new T.BufferGeometry(), first = new T.Mesh(g, this.material);
-      g.setAttribute("position", new T.BufferAttribute(new Float32Array(9), 3)); g.setAttribute("color", new T.BufferAttribute(new Uint8Array(9), 3, true)); g.setAttribute("seam", new T.BufferAttribute(new Uint8Array(3), 1));
-      first.visible = false; this.group.add(first);
+      this.heard = null; this.since = 0;               // the slice that was heard last, and when. In the dark it shines, and fades (see woolOf in night.js)
     },
     /** Show these parts (see partsOf in solid.js) and no others. A part that has not changed is left as it is; the rest are built in the frames that follow. */
     show(parts) {
@@ -248,25 +275,26 @@ function components(AFRAME) {
     },
     drop(mesh) { this.group.remove(mesh); mesh.geometry.dispose(); },
     build(id, part) {
-      const { at, ink, seam, faces, marks } = part.build(), g = new T.BufferGeometry(), colour = new Uint8Array(ink.length * 3);
-      for (let i = 0; i < ink.length; i++) { const tone = TONES[ink[i]]; colour[i * 3] = tone[0]; colour[i * 3 + 1] = tone[1]; colour[i * 3 + 2] = tone[2]; }
-      g.setAttribute("position", new T.BufferAttribute(at, 3)); g.setAttribute("color", new T.BufferAttribute(colour, 3, true)); g.setAttribute("seam", new T.BufferAttribute(seam, 1));
-      g.setIndex(new T.BufferAttribute(faces, 1));
-      g.computeBoundingSphere();
-      const mesh = new T.Mesh(g, this.material), old = this.parts.get(id);
-      mesh.userData = { key: part.key, from: part.from, to: part.to, marks };
+      const shape = part.build(), mesh = new T.Mesh(knit(shape, { marks: shape.marks, from: part.from }), worn), old = this.parts.get(id);
+      mesh.userData = { key: part.key, from: part.from, to: part.to, marks: shape.marks };
       if (old) this.drop(old);
       this.group.add(mesh); this.parts.set(id, mesh);
       this.clip(mesh);
     },
     /** Show the painting only up to this slice, as it was when that was heard; null shows all of it. */
-    reveal(slice) { this.upTo = slice; for (const mesh of this.parts.values()) this.clip(mesh); },
+    reveal(slice) {
+      this.upTo = slice; for (const mesh of this.parts.values()) this.clip(mesh);
+      if (slice !== null) this.hear(slice); else if ([...this.parts.values()].some((m) => m.userData.to > this.heard + 4)) this.hear(null);      // broken off: what comes next will not be heard
+    },
+    /** This slice is being heard now; null: nothing is, and nothing was lately. */
+    hear(slice) { if (slice !== this.heard) { this.heard = slice; this.since = performance.now(); } },
     clip(mesh) {
       const { from, to, marks } = mesh.userData, up = this.upTo;
       mesh.visible = up === null || up >= from;
       mesh.geometry.setDrawRange(0, up === null || up >= to - 1 ? Infinity : up < from ? 0 : marks[up - from] * 3);
     },
     tick() {
+      wool.dials.now.value = this.heard === null || calm() ? 1e6 : this.heard + (performance.now() - this.since) / 125;
       const until = performance.now() + (this.waiting.length > 40 ? 14 : 7);
       while (this.waiting.length) { const [id, part] = this.waiting.shift(); this.build(id, part); if (performance.now() > until) break; }
     },
@@ -278,7 +306,7 @@ function components(AFRAME) {
       for (const b of balls) box.expandByPoint(b.center);
       return balls.length ? { middle: box.getCenter(new T.Vector3()), balls } : null;
     },
-    remove() { for (const mesh of this.parts.values()) this.drop(mesh); this.material.dispose(); },
+    remove() { for (const mesh of this.parts.values()) this.drop(mesh); },
   });
 
   AFRAME.registerComponent("slop-needle", {
@@ -297,10 +325,11 @@ function components(AFRAME) {
     },
     tick(time, dt) {
       const eye = this.el.sceneEl.querySelector("[slop-eye]").components["slop-eye"], last = eye.trail[eye.trail.length - 1];
-      const on = !!(this.shown && last && (eye.inside || eye.worn)), down = this.down && !eye.walking;      // nothing is laid while the painter walks
+      const on = !!(this.shown && last && (eye.inside || eye.worn) && !eye.around), down = this.down && !eye.walking;      // nothing is laid while the painter walks
       this.group.visible = on; this.thread.count = 0;
       if (!on) return;
-      const colour = this.c.setRGB(...PALETTE[this.ink].map((v) => v / 255), T.SRGBColorSpace);
+      const dark = wool.dials.night.value > 0.5, colour = this.c.setRGB(...(dark ? NIGHT : PALETTE)[this.ink].map((v) => v / 255), T.SRGBColorSpace);
+      this.halo.material.color.setHex(dark ? 0x060914 : 0xfffdf8); this.thread.material.emissive.copy(colour).multiplyScalar(dark ? 0.8 : 0);
       this.ring.material.color.copy(colour); this.dot.material.color.copy(colour);
       this.dot.visible = down;
       this.ring.material.opacity = down ? 1 : 0.55;
@@ -328,19 +357,46 @@ function components(AFRAME) {
       g.fillStyle = "#c9c3b9"; for (const at of [0, n - 2]) { g.fillRect(at, 0, 2, n); g.fillRect(0, at, n, 2); }
       const paper = new T.CanvasTexture(c);
       paper.wrapS = paper.wrapT = T.RepeatWrapping; paper.repeat.set(6, 6); paper.colorSpace = T.SRGBColorSpace; paper.anisotropy = Math.min(8, this.el.sceneEl.renderer.capabilities.getMaxAnisotropy());
-      const walls = new T.Mesh(new T.BoxGeometry(40, 40, 40), new T.MeshBasicMaterial({ map: paper, side: T.BackSide })), group = new T.Group();
+      const walls = this.walls = new T.Mesh(new T.BoxGeometry(40, 40, 40), new T.MeshBasicMaterial({ map: paper, side: T.BackSide })), group = new T.Group();
       walls.position.set(...EYE);
-      group.add(walls);
       // the rug the painter stands on: the star that opens a stroke
-      const star = glyphGrid("fn", [2, 5, 3]), rug = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshLambertMaterial(), 121), m = new T.Matrix4(), ink = new T.Color(), size = 0.09;
-      let k = 0;
+      const star = glyphGrid("fn", [2, 5, 3]), shape = new Shape(968, 1452), size = 0.09;
       for (let y = 0; y < 11; y++) for (let x = 0; x < 11; x++) {
-        const rim = x % 10 === 0 || y % 10 === 0, i = rim ? 1 : star.cells[y * star.w + x], high = i && !rim ? 0.05 : 0.03;
-        rug.setMatrixAt(k, m.makeScale(size * 0.94, high, size * 0.94).setPosition((x - 5) * size, high / 2, (y - 5) * size));
-        rug.setColorAt(k++, ink.setRGB(...PALETTE[i].map((v) => v / 255), T.SRGBColorSpace));
+        const rim = x % 10 === 0 || y % 10 === 0, i = rim ? 1 : star.cells[y * star.w + x], high = i && !rim ? 0.05 : 0.03, half = size * 0.47, k = shape.corners;
+        for (const h of [0, high]) for (const [a, b] of [[-1, 1], [1, 1], [1, -1], [-1, -1]]) shape.corner((x - 5) * size + a * half, h, (y - 5) * size + b * half, i | 9 << 3);
+        shape.block(k);
       }
-      group.add(rug);
+      group.add(walls, this.rug = new T.Mesh(knit(shape.done(), { from: NO_SLICE }), worn)); woollen.push(this.rug);
       this.el.setObject3D("mesh", group);
+    },
+  });
+
+  AFRAME.registerComponent("slop-night", {
+    init() {
+      this.on = false; this.much = 0;                  // whether it is to be night, and how far it has fallen
+      this.lamps = [];                                 // the lamps of the room: [light, how strong by day, how strong at night]
+      this.walls = this.glow = null; this.things = [];      // what is there by day only, and what glows
+      const { group, dials } = skyOf(T);
+      this.sky = group; this.dials = dials; this.wools = wool; this.el.setObject3D("mesh", group);
+    },
+    /** Let night fall, or day come. */
+    fall(on, slowly) { this.on = on; if (!slowly || calm()) this.much = on ? 1 : 0; this.set(); },
+    set() {
+      const m = this.much;
+      wool.dials.night.value = m; this.dials.shown.value = m; this.sky.visible = m > 0; this.walls.visible = m === 0;
+      for (const [lamp, day, night] of this.lamps) lamp.intensity = day + (night - day) * m;
+    },
+    tick(time, dt) {
+      const to = this.on ? 1 : 0;
+      if (this.much !== to) { this.much = clamp(this.much + Math.sign(to - this.much) * Math.min(dt, 100) / 900, 0, 1); this.set(); }
+      if (this.much && !calm()) this.dials.time.value = time / 1000;
+    },
+    tock() { this.shine(); },
+    /** Lay the light that spills over onto the view, which has just been drawn. In a headset the wool glows, and nothing spills over. */
+    shine() {
+      const { renderer, camera } = this.el.sceneEl;
+      if (!this.much || renderer.xr.isPresenting) return;
+      (this.glow ??= new Glow(T)).draw(renderer, camera, this.things, this.much);
     },
   });
 }
@@ -353,9 +409,13 @@ function components(AFRAME) {
  *   undo()          a headset's grip was squeezed
  *   steered(on)     the mouse steers without being held, or no longer does
  *   worn(on)        a headset was put on or taken off
+ *   tap(ray)        a tap or a click. ray: { from, way, wide }, the line of sight there, and how far beside it still
+ *                   counts, as a share of the distance. Returns whether something was taken hold of, true or false, or
+ *                   null if the tap meant nothing
+ *   loose()         the view has let go of what it went round
  * Fails if A-Frame cannot be loaded, or, with `cannot` on the error, if the browser has no WebGL.
  */
-export async function createStage(box, hand, { frame = () => {}, press = () => {}, undo = () => {}, steered = () => {}, worn = () => {} } = {}) {
+export async function createStage(box, hand, { frame = () => {}, press = () => {}, undo = () => {}, steered = () => {}, worn = () => {}, tap = () => null, loose = () => {} } = {}) {
   if (!canDraw()) throw Object.assign(new Error("This browser cannot draw in 3D."), { cannot: true });
   const AFRAME = await loadAFrame();
   components(AFRAME);
@@ -366,22 +426,24 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
     background: "color: #f3efe6", light: "defaultLightsEnabled: false", renderer: "antialias: true; alpha: false", "aria-hidden": "true",
   })) scene.setAttribute(name, value);
   make(scene, "a-entity", { camera: "fov: 62; near: 0.05; far: 120; active: true", "slop-eye": "" });
-  make(scene, "a-entity", { light: "type: hemisphere; color: #ffffff; groundColor: #cdbfa8; intensity: 1.75" });
-  make(scene, "a-entity", { light: "type: directional; color: #fff4e0; intensity: 2.1", position: "-3 6 4" });
+  const lamps = [make(scene, "a-entity", { light: "type: hemisphere; color: #ffffff; groundColor: #cdbfa8; intensity: 1.75" }), make(scene, "a-entity", { light: "type: directional; color: #fff4e0; intensity: 2.1", position: "-3 6 4" })];
   make(scene, "a-entity", { "slop-room": "" });
+  make(scene, "a-entity", { "slop-night": "" });
   make(scene, "a-entity", { "slop-painting": "" });
   make(scene, "a-entity", { "slop-needle": "" });
   const ready = new Promise((ok) => scene.addEventListener("renderstart", ok, { once: true }));
   box.prepend(scene);
   await ready;
-  const part = (name) => scene.querySelector(`[${name}]`).components[name], eye = part("slop-eye"), painting = part("slop-painting"), needle = part("slop-needle");
+  const part = (name) => scene.querySelector(`[${name}]`).components[name], eye = part("slop-eye"), painting = part("slop-painting"), needle = part("slop-needle"), room = part("slop-room"), night = part("slop-night");
   const camera = () => scene.camera;
+  night.walls = room.walls; night.things = [painting.group, room.rug]; night.lamps = lamps.map((e, i) => { const lamp = e.getObject3D("light"); return [lamp, lamp.intensity, [0.16, 0.3][i]]; });
 
   // the size of the view. A phone held upright sees more up and down, so that it still sees enough to either side.
-  const dense = () => scene.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const dense = () => { const many = Math.min(window.devicePixelRatio || 1, 2); scene.renderer.setPixelRatio(many); night.dials.dense.value = many; };
   const fit = () => { if (scene.is("vr-mode")) return; const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return; camera().fov = w >= h ? 60 : clamp(60 + (h / w - 1) * 22, 60, 80); scene.resize(); };
   dense(); fit();
-  scene.renderer.compile(scene.object3D, camera());
+  // Both kinds of wool are made ready now, so that neither the first stroke nor the first tap on a symbol has to wait for it.
+  for (const kind of [night.wools.cut, night.wools.plain]) { room.rug.material = kind; scene.renderer.compile(scene.object3D, camera()); }
   const watch = new ResizeObserver(fit); watch.observe(box);
 
   // every frame
@@ -402,11 +464,11 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
   hand.addEventListener("pointerdown", (e) => {
     if (e.button) return;
     if (!locked) try { hand.setPointerCapture(e.pointerId); } catch { /* it has gone already */ }
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, went: 0, at: performance.now(), spent: false });
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, went: 0, at: e.timeStamp, spent: false });
     if (pointers.size > 1) { pinch = { was: apart(), meant: false }; unpress(); } else if (full && eye.inside) down(true);
   });
   hand.addEventListener("pointermove", (e) => {
-    if (locked) { if (Math.hypot(e.movementX, e.movementY) < 300) eye.turn(e.movementX * perPixel(), -e.movementY * perPixel()); return; }      // now and then a browser reports a jump that no hand made
+    if (locked) { const k = eye.around ? 0.0035 : perPixel(); if (Math.hypot(e.movementX, e.movementY) < 300) eye.turn(e.movementX * k, -e.movementY * k); return; }      // now and then a browser reports a jump that no hand made
     const p = pointers.get(e.pointerId);
     if (!p) return;
     const dx = e.clientX - p.x, dy = e.clientY - p.y, k = perPixel();
@@ -420,18 +482,32 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
     if (p.spent) return;
     // From outside, the painting is turned by hand. From inside the mouse pushes the view the way it goes, and a finger pulls it, as in other 3D views.
     if (!eye.inside) eye.turn(-dx * 0.006, full ? dy * 0.006 : 0);
+    else if (eye.around) eye.turn(dx * 0.006, -dy * 0.006);      // and so is what the view holds on to
     else if (e.pointerType === "mouse") eye.turn(dx * k, -dy * k);
     else if (!(eye.byTurning && api.holding)) eye.turn(-dx * k, dy * k);
   });
+  // The line of sight at a place on the screen, or in the middle of the view, and how far beside it a tap still counts.
+  const sight = (e, pixels) => {
+    const V = AFRAME.THREE.Vector3, r = hand.getBoundingClientRect(), from = camera().getWorldPosition(new V()), to = e ? new V((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2, 0.5) : new V(0, 0, 0.5);
+    return { from: from.toArray(), way: to.unproject(camera()).sub(from).normalize().toArray(), wide: Math.tan(pixels * perPixel()) };
+  };
+  // In the middle of the view, where a mouse that steers points: what is held there is let go, and otherwise what is there is taken.
+  const tapAhead = () => { if (!eye.around) return tap(sight(null, 12)); eye.release(); return false; };
+  const twice = () => !!eye.around && performance.now() - eye.around.since < 700;      // the second half of a double tap, which means no more than the first
+  const lock = () => { if (locked || !hand.requestPointerLock) return; try { const asked = hand.requestPointerLock(); if (asked && asked.catch) asked.catch(() => {}); } catch { /* not here */ } };
   const up = (e) => {
-    const p = pointers.get(e.pointerId);
+    const p = pointers.get(e.pointerId), mouse = e.pointerType === "mouse", lone = pointers.size === 1;
     if (!p) return;
     pointers.delete(e.pointerId);
     if (pointers.size > 1) pinch = { was: apart(), meant: false };
     else if (pinch) { for (const left of pointers.values()) left.spent = pinch.meant; pinch = null; }      // the finger that stays a moment longer does not turn the view
     if (!pointers.size) down(false);
-    // a click, without moving, hands the mouse over to the view; another one, or Escape, gives it back
-    if (e.type === "pointerup" && e.pointerType === "mouse" && full && eye.inside && p.went < 5 && performance.now() - p.at < 350 && !(locked && api.holding)) { if (locked) document.exitPointerLock(); else if (hand.requestPointerLock) { try { const asked = hand.requestPointerLock(); if (asked && asked.catch) asked.catch(() => {}); } catch { /* not here */ } } }
+    // a tap or a click: brief, and without moving
+    if (e.type !== "pointerup" || !full || !lone || p.spent || p.went >= (mouse ? 5 : 14) || e.timeStamp - p.at > (mouse ? 350 : 500) || (locked && api.holding) || twice()) return;
+    const took = locked ? tapAhead() : tap(sight(e, mouse ? 8 : 22));
+    // A click on a symbol, or beside all of them, also hands the mouse over to the view, which then goes along without a button held. Another one beside them, or Escape, gives it back.
+    if (!mouse || !eye.inside || took === false) return;
+    if (!locked) lock(); else if (took === null) document.exitPointerLock();
   };
   hand.addEventListener("pointerup", up); hand.addEventListener("pointercancel", up);
   // A pinch on a trackpad comes as a wheel with Ctrl held that turns by very little: a hundredth for each hundredth that the fingers have moved apart.
@@ -453,6 +529,7 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
     if (e.type === "keyup" && "+=-_".includes(e.key)) for (const k of ["+", "=", "-"]) eye.keys.delete(k);      // the key has another name if Shift was let go first
     if (KEYS.has(e.key)) { if (e.type === "keydown") eye.keys.add(e.key); else eye.keys.delete(e.key); e.preventDefault(); }
     else if (e.key === " " && eye.inside) { if (!e.repeat) down(e.type === "keydown"); e.preventDefault(); }
+    else if (e.key === "Enter") { if (e.type === "keydown" && !e.repeat && !twice()) tapAhead(); e.preventDefault(); }
   };
   addEventListener("keydown", onKey); addEventListener("keyup", onKey);
   addEventListener("blur", () => { eye.keys.clear(); down(false); });
@@ -478,8 +555,14 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
   scene.addEventListener("enter-vr", () => { if (scene.checkHeadsetConnected()) { session(); worn(true); } });
   scene.addEventListener("exit-vr", () => { dense(); fit(); down(false); worn(false); });
 
+  eye.loose = loose;
   const api = {
     scene, eye, painting, needle, version: AFRAME.version,
+    /** Go round one thing (see hold in slop-eye), and let go of it. */
+    hold(thing) { eye.hold(thing); },
+    letGo() { eye.release(); },
+    /** Night, or day. */
+    night(on, { slowly = true } = {}) { night.fall(on, slowly); },
     /** Whether the brush is held down to paint: a finger then does not turn the view as well when the sensors do. */
     holding: false,
     /** Whether the mouse steers the view, or did a moment ago: an Escape was then meant for that. */
@@ -489,7 +572,7 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
     /** Take the whole window, where the view can be painted in, or sit in the page. */
     open(on) {
       full = on; eye.turning = on;
-      eye.stand([0, 0, 0]);                            // one steps in at the start
+      eye.stand([0, 0, 0]); eye.yaw = eye.pitch = eye.want.yaw = eye.want.pitch = 0; eye.zero = null;      // one steps in at the start, looking ahead
       if (!on) { eye.keys.clear(); down(false); if (locked) document.exitPointerLock(); }
       fit();
     },
@@ -523,6 +606,8 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
     touchedIn(from, to) { return landings.some((t) => t > from - 90 && t < to + 20); },
     /** Go and stand where the painter stood, from what is kept with a slice. */
     standAt(kept) { eye.stand(standOf(kept), true); },
+    /** Get ready to paint: nothing is held, and the painter stands where a painting can be made from. */
+    steady() { eye.release(); const at = eye.goal.toArray().map((v, q) => (v - EYE[q]) / STITCH); if (at.some((v) => Math.abs(v) > ROAM)) eye.stand(at.map((v) => clamp(v, -ROAM, ROAM)), true); },
     /** For what share of the time between two moments the brush was held down, 0 to 1. */
     downAt(from, to) { let sum = 0; for (const [a, b] of presses) sum += Math.max(0, Math.min(b, to) - Math.max(a, from)); return sum / (to - from); },
     /** Turn the view towards a direction kept in half degrees, a little at a time. */
@@ -533,10 +618,10 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
       const width = Math.round(w * k), height = Math.round(h * k), canvas = document.createElement("canvas"), marks = needle.group.visible, thread = needle.thread.count;
       canvas.width = width; canvas.height = height;
       needle.group.visible = false; needle.thread.count = 0; painting.finish();
-      r.setPixelRatio(1); r.setSize(width, height, false); r.render(scene.object3D, camera());
+      r.setPixelRatio(1); r.setSize(width, height, false); night.dials.dense.value = k; r.render(scene.object3D, camera()); night.shine();
       canvas.getContext("2d").drawImage(r.domElement, 0, 0);
       needle.group.visible = marks; needle.thread.count = thread;
-      dense(); fit(); r.render(scene.object3D, camera());
+      dense(); fit(); r.render(scene.object3D, camera()); night.shine();
       return new Promise((ok, no) => canvas.toBlob((blob) => (blob ? ok(blob) : no(new Error("no picture"))), "image/png"));
     },
     /** Stop drawing while nobody sees it, and start again. */
