@@ -46,6 +46,26 @@ export async function askSensors() {
   try { return !DeviceOrientationEvent.requestPermission || await DeviceOrientationEvent.requestPermission() === "granted"; } catch { return false; }
 }
 
+// How the page is shown turned on the device, as the sensors count it: in quarter turns to the left from the way the device
+// is held for its sensors to read zero. Browsers say it in two ways, and neither can be relied on everywhere.
+//
+//   window.orientation   counts as the sensors do, but is old, and may be missing
+//   screen.orientation   Its angle counts from the way the browser thinks natural for the device. For an iPad Safari takes
+//                        that to be landscape, while the sensors of an iPad count from portrait: a quarter turn off. So on
+//                        Apple's devices its name for the orientation is used, which leaves the two landscapes apart to doubt.
+//
+// Where the two agree, that is it. Where they do not, or there is only one, `down` settles it: what the sensors say
+// themselves of which side of the screen is up. The browser turns the page so that it is upright for whoever holds it.
+const QUARTERS = { "portrait-primary": 0, "landscape-primary": 1, "portrait-secondary": 2, "landscape-secondary": 3 };
+const quarter = (degrees) => ((Math.round(degrees / 90) % 4) + 4) % 4;
+function shownTurned(down) {
+  const { type, angle } = screen.orientation || {}, apple = /apple/i.test(navigator.vendor || "");
+  const old = typeof window.orientation === "number" ? quarter(window.orientation) : null, now = apple ? QUARTERS[type] ?? null : typeof angle === "number" ? quarter(angle) : null;
+  if (old !== null && old === now) return { turn: old, sure: true, agreed: true };
+  return down === null ? { turn: old ?? now ?? 0, sure: false } : { turn: down, sure: true };
+}
+const saysOfScreen = () => `${window.orientation} ${screen.orientation && screen.orientation.type} ${screen.orientation && screen.orientation.angle}`;
+
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const ease = (t) => t * t * (3 - 2 * t);
@@ -70,6 +90,7 @@ function components(AFRAME) {
       this.inside = this.worn = false;                 // from inside the painting, or through a headset
       this.turning = false;                            // whether the sensors may turn the view
       Object.defineProperty(this, "byTurning", { get: () => this.turning && !!this.sensed });      // here, because A-Frame copies the value of a getter and not the getter
+      this.said = null; this.settled = false; this.shown = 0;      // what the browser last said of how the page is shown on the device, whether it is clear what to make of it, and that in quarter turns
       this.sensed = null; this.zero = null; this.held = new T.Quaternion();      // the last reading of the sensors, and which way was ahead when they began
       this.orbit = { round: 0.5, high: 0.3, far: 8, middle: new T.Vector3(...EYE), spin: true };
       this.move = null;                                // on the way from one place to look from to another
@@ -83,11 +104,20 @@ function components(AFRAME) {
     },
     /** A reading of the sensors, as the browser gives it. */
     sense(e) { if (e.alpha === null && e.beta === null && e.gamma === null) return; this.sensed = { alpha: e.alpha || 0, beta: e.beta || 0, gamma: e.gamma || 0 }; },
-    // The way the back of the device points, from the angles it reports and the way the screen is held.
+    // The way the back of the device points, from the angles it reports and the way the page is shown on it.
     device(out) {
-      const d = Math.PI / 180, { alpha, beta, gamma } = this.sensed, angle = ((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) * d;
-      out.setFromEuler(this.e.set(beta * d, alpha * d, -gamma * d, "YXZ")).multiply(this.r.set(-Math.SQRT1_2, 0, 0, Math.SQRT1_2)).multiply(this.r.setFromAxisAngle(this.a.set(0, 0, 1), -angle));
-      return out;
+      const d = Math.PI / 180, { alpha, beta, gamma } = this.sensed;
+      out.setFromEuler(this.e.set(beta * d, alpha * d, -gamma * d, "YXZ")).multiply(this.r.set(-Math.SQRT1_2, 0, 0, Math.SQRT1_2));
+      const says = saysOfScreen(), now = performance.now();
+      if (says !== this.said) { this.said = says; this.settled = false; this.asked = now; }      // the page was turned, or this is the first reading
+      if (!this.settled) {                             // once it is sure how the page is shown, it stays so until the page is turned again
+        const side = this.a.set(1, 0, 0).applyQuaternion(out).y, top = this.a.set(0, 1, 0).applyQuaternion(out).y, up = Math.atan2(side, top) * 2 / Math.PI;      // how much the device's right side and its top point up
+        const clear = Math.hypot(side, top) > 0.35 && Math.abs(up - Math.round(up)) < 0.35;      // not lying flat, nor half way between two sides
+        const { turn, sure, agreed } = shownTurned(clear ? ((Math.round(up) % 4) + 4) % 4 : null);
+        this.shown = turn;
+        this.settled = sure && (agreed || now - this.asked > 800);      // the page can say so a moment before the sensors do
+      }
+      return out.multiply(this.r.setFromAxisAngle(this.a.set(0, 0, 1), -this.shown * Math.PI / 2));
     },
     pose(p, q, dt) {
       if (this.inside) {

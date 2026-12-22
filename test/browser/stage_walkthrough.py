@@ -89,8 +89,8 @@ class Tablet:
 
 EYE = "document.querySelector('[slop-eye]').components['slop-eye']"
 PAINTING = "document.querySelector('[slop-painting]').components['slop-painting']"
-VIEW = f"""() => {{ const e = {EYE}, T = AFRAME.THREE, v = new T.Vector3(); e.el.sceneEl.camera.getWorldDirection(v); const right = new T.Vector3(1, 0, 0).applyQuaternion(e.el.object3D.quaternion);
-  return [Math.atan2(v.x, -v.z) * 180 / Math.PI, Math.asin(v.y) * 180 / Math.PI, Math.asin(right.y) * 180 / Math.PI]; }}"""
+VIEW = f"""() => {{ const e = {EYE}, T = AFRAME.THREE, v = new T.Vector3(); e.el.sceneEl.camera.getWorldDirection(v); const q = e.el.object3D.quaternion, right = new T.Vector3(1, 0, 0).applyQuaternion(q), up = new T.Vector3(0, 1, 0).applyQuaternion(q);
+  return [Math.atan2(v.x, -v.z) * 180 / Math.PI, Math.asin(v.y) * 180 / Math.PI, Math.atan2(right.y, up.y) * 180 / Math.PI]; }}"""      # to the right, up, and how far the picture is tilted""
 SHAPES = f"() => {{ const p = {PAINTING}; p.finish(); return [...p.parts.entries()].map(([id, m]) => id + ' ' + m.userData.key).sort().join('|'); }}"
 READ = """async (text) => { const { unpackPainting } = await import('./painting.js'), { strokesOf } = await import('./brush.js'); const p = unpackPainting(text); if (!p) return null;
   return { notes: p.slices.map((s) => (s.kind === 'note' ? s.note : s.kind === 'noise' ? 'x' : '.')), yaw: p.eyes.map((e) => e[0] / 2), pitch: p.eyes.map((e) => e[1] / 2), strokes: strokesOf(p).map((s) => [s.from, s.to]), looks: strokesOf(p).map((s) => s.look) }; }"""
@@ -162,8 +162,8 @@ with sync_playwright() as pw:
         check(words(page) == "Turn to look around. Then start painting.", f"tablet {name}: it says that turning looks around", words(page))
         for turned, pitch, roll in [(0, 0, 0), (75, 0, 0), (-40, 35, 0), (160, -30, 0), (20, 10, 15)]:
             tablet.turn(200 + turned, pitch, roll); page.wait_for_timeout(700)
-            yaw, up, level = page.evaluate(VIEW)
-            check(abs((yaw - turned + 540) % 360 - 180) < 1.5 and abs(up - pitch) < 1.5 and abs(level - math.degrees(math.asin(math.sin(math.radians(roll)) * math.cos(math.radians(pitch))))) < 1.5, f"tablet {name}: turned {turned} to the right, {pitch} up and tilted {roll}, the view goes along", [yaw, up, level])
+            yaw, up, tilt = page.evaluate(VIEW)
+            check(abs((yaw - turned + 540) % 360 - 180) < 1.5 and abs(up - pitch) < 1.5 and abs(tilt - roll) < 1.5, f"tablet {name}: turned {turned} to the right, {pitch} up and tilted {roll}, the view goes along", [yaw, up, tilt])
         if screen == 270:
             # painting by ear while it turns steadily, 22 degrees a second
             tablet.turn(200); page.wait_for_timeout(500)
@@ -209,6 +209,31 @@ with sync_playwright() as pw:
                 apart = both["yaw"][fresh[1][0]] - both["yaw"][fresh[0][0]]
                 check(all(1.3 < v < 3.8 for v in turned) and 35 < apart < 85, "a finger as the brush: the paint goes where the tablet points, not where the finger slides", [turned, apart])
         page.close(); context.close()
+
+    # ---- an iPad and an iPhone as Safari describes them. Its sensors count from portrait; the angle Safari gives for the screen
+    # of an iPad counts from landscape, and one of the values may be missing. The picture must stand upright all the same.
+    TYPES = {0: "portrait-primary", 90: "landscape-primary", 180: "portrait-secondary", 270: "landscape-secondary"}
+    swapped = {0: 0, 90: 270, 180: 180, 270: 90}                      # iOS 16.4 named the two landscapes the other way round
+    SAFARI = {      # what is said of a device that is really held this many degrees to the left: window.orientation, and the type and angle of screen.orientation
+        "an iPad": lambda held: [held - 360 if held > 180 else held, TYPES[held], {0: 90, 90: 0, 180: 270, 270: 180}[held]],
+        "an iPad that leaves out window.orientation": lambda held: [None, TYPES[held], {0: 90, 90: 0, 180: 270, 270: 180}[held]],
+        "an iPhone with iOS 16.4": lambda held: [held - 360 if held > 180 else held, TYPES[swapped[held]], swapped[held]],
+    }
+    APPLE = MAKER + """window.says = [0, 'portrait-primary', 90]; Object.defineProperty(window, 'orientation', { get: () => (says[0] === null ? undefined : says[0]), configurable: true });
+      Object.defineProperty(ScreenOrientation.prototype, 'type', { get: () => says[1] }); Object.defineProperty(ScreenOrientation.prototype, 'angle', { get: () => says[2] });
+      Object.defineProperty(Navigator.prototype, 'vendor', { get: () => 'Apple Computer, Inc.' });"""
+    context, page = new(400, 400, touch=True, script=APPLE); tablet = Tablet(context, page, 400, 400, 0); tablet.turn(0)
+    page.goto(URL + "#sound"); ready(page); page.click("#stage-open"); page.wait_for_function(f"() => {EYE}.byTurning && !{EYE}.move", timeout=15000)
+    for name, says in SAFARI.items():
+        for held in (0, 90, 270, 180):
+            tablet.screen = held; tablet.turn(0); page.evaluate("(s) => { window.says = s; }", says(held)); page.wait_for_timeout(1000)
+            tablet.turn(50, 20); page.wait_for_timeout(500)
+            yaw, up, tilt = page.evaluate(VIEW)
+            check(abs(yaw - 50) < 1.5 and abs(up - 20) < 1.5 and abs(tilt) < 1.5, f"{name}, held {held} degrees to the left: the view goes where it points and stands upright", [round(v, 1) for v in (yaw, up, tilt)])
+    # a tilt of the hand is a tilt of the view: once it is known how the page is shown, it is not worked out anew
+    tablet.turn(0, 0, 70); page.wait_for_timeout(500); tilt = page.evaluate(VIEW)[2]
+    check(abs(tilt - 70) < 2, "a tablet tilted far, while the page is not turned: the view tilts and does not jump", tilt)
+    page.close(); context.close()
 
     # ---- a computer: the mouse, a sound file, the brush that is pressed
     context, desk = new(640, 480)
