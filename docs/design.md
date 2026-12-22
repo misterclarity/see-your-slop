@@ -287,7 +287,7 @@ It turns by at most a fourteenth of a radian a stitch, about four degrees. It st
 
 - **Ribbon.** The flat woven look, bent along the path: paper between black edges, the trellis ground, and teeth along both sides. The paper is as wide as the sound is loud, where in the flat drawing it follows the tune: here the tune is already the distance.
 - **Stitches.** The medallions and beads, every stitch a block, the middle of a medallion standing out furthest. They are tilted a little, so that their sides show.
-- **Ornaments.** Solids that show a medallion from every side. A cube has the note's tile on all six faces; the ring is a cage around it, and the points stand beyond its faces and corners. A held note is a row of small solids that fill up as it gets louder.
+- **Ornaments.** Solids that show a medallion from every side. A cube has the note's tile on all six faces; the ring is a cage around it, and the points stand beyond its faces and corners. A held note is a row of small solids that fill up as it gets louder. The cube is hollow, so that a gap in the tile stays a gap. It first had a solid middle in the note's second colour, which is also that of the tile's inner stitches, so a gap could be taken for a stitch: from the front, ten pairs of notes two octaves apart, such as C4 and C6, looked the same.
 
 In stitches and ornaments a thin black thread leads from one sound to the next. It can be taken away; the coloured string along the beads of a held note stays, because it says that they are one sound. A link remembers which it was. The file for a printer has the thread either way, since it holds the pieces together.
 
@@ -316,7 +316,7 @@ A sound file can be painted with as it plays. A sound nobody has painted, from a
 **3D files** (`model.js`), written in the page:
 
 - **GLB**, glTF 2.0 in one file: the painting in its six inks, as large as it was around the listener.
-- **STL**, for a printer: one millimetre for each stitch, without colours. The blocks reach into each other, the ribbon is a slab one stitch thick, and what floats in an ornament is held by rods, so that a stroke is closed all round and in one piece. Strokes that do not touch are separate pieces.
+- **STL**, for a printer: one millimetre for each stitch, without colours. The blocks reach into each other, the ribbon is a slab one stitch thick, the cube of an ornament has a solid middle, and what floats around it is held by rods, so that a stroke is closed all round and in one piece. Strokes that do not touch are separate pieces.
 
 **What was tried.** The turning of a tablet was tried with made-up angles, worked out from the web's definition of them apart from the page's own code: held upright and on either side, the view goes where it points to within a degree and a half. A tune played into a made-up microphone while the tablet turned was laid, on average, within three hundredths of a degree a slice of the speed it turned at. The headset was an emulator, and GLB files were read without a complaint by the Khronos validator. On a real iPad Pro the first version drew the world turned by a quarter, because of the screen's angle described above; what Safari says on an iPad, held each of four ways, is now part of the walk-through, and on the iPad the view goes the right way. Pinches were tried with made-up fingers on the made-up tablet: they go as far as they should, and what is painted before and after lies around its own place. Not tried: a pinch on a real device, a real iPhone, Android device or headset, and a real print.
 

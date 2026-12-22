@@ -514,7 +514,7 @@ dialog.box .end{justify-self:end}
         <li>A star<small>a stroke begins, in the colours of its first note. It ends at a pause of three quarters of a second, when you let go of the brush, or when you move</small></li>
         <li>Ribbon<small>the woven look, bent along the way you looked. The louder the sound, the wider the paper between the black edges. Ground and teeth have the colours of the star</small></li>
         <li>Stitches<small>medallions and beads, each stitch a block</small></li>
-        <li>Ornaments<small>a medallion that can be read from every side. The cube has the tile of the note on all six faces, the cage around it is the ring, and the blocks beyond the cage are the points. A held note is a row of small shapes: one block when it is quiet, then a cross, a cage and a cube as it gets louder</small></li>
+        <li>Ornaments<small>a medallion that can be read from every side. The cube has the tile of the note on all six faces, and where the tile has a gap you look into the hollow cube. The cage around it is the ring, and the blocks beyond the cage are the points. A held note is a row of small shapes: one block when it is quiet, then a cross, a cage and a cube as it gets louder</small></li>
         <li>Black thread<small>in stitches and ornaments it leads from one sound to the next. Untick it under Pattern to leave it out. The coloured string along the beads of a held note stays</small></li>
       </ul>
     </div>
@@ -1817,7 +1817,7 @@ function savePainting() {
     const bytes = studio.model();
     return window.claude ? [new Blob([zipOf("sound-painting.glb", bytes)], { type: "application/zip" }), "sound-painting-3d.zip"] : [new Blob([bytes], { type: "model/gltf-binary" }), "sound-painting.glb"];
   }, "The 3D model could not be saved from here.");
-  $("save-print-what").textContent = `Or an STL file for a 3D printer. It has no colours. One stitch is a millimetre, so it comes out ${print(across)} by ${print(deep)} mm and ${print(high)} mm high; it will need supports.${studio.unthreaded ? " The black thread is in it all the same: it holds the patterns together." : ""}${studio.strokes > 1 ? ` Its ${studio.strokes} strokes do not touch unless you crossed them, so they can come out as separate pieces.` : ""}`;
+  $("save-print-what").textContent = `Or an STL file for a 3D printer. It has no colours. One stitch is a millimetre, so it comes out ${print(across)} by ${print(deep)} mm and ${print(high)} mm high; it will need supports.${studio.unthreaded ? " The black thread is in it all the same: it holds the patterns together." : ""}${studio.ornate ? " The ornaments have a solid middle in it, which holds their parts." : ""}${studio.strokes > 1 ? ` Its ${studio.strokes} strokes do not touch unless you crossed them, so they can come out as separate pieces.` : ""}`;
   saveButton($("save-print"), "Save it for a 3D printer", async () => [new Blob([studio.print()], { type: "model/stl" }), "sound-painting.stl"], "The file for the printer could not be saved from here.");
 }
 function saveDrawing() {

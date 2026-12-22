@@ -4,8 +4,8 @@
 //   ribbon      a woven band that bends with the path. The sounds lie on paper between black edges, on the trellis
 //               ground of the flat woven look, with teeth along both sides. The louder, the wider it opens.
 //   stitches    the medallions and beads of the flat drawing on a string, with blocks that stand out towards the eye.
-//   ornaments   solids that show a medallion from every side: the tile of the note on the six faces of a cube, the
-//               ring as a cage around it, the points on its corners.
+//   ornaments   solids that show a medallion from every side: the tile of the note on the six faces of a hollow cube,
+//               the ring as a cage around it, the points on its corners.
 //
 // The parts mean what they mean in the flat drawing: the middle is the note, its colours the note's name, the ring
 // how loud, the points how bright, beads how long, small tiles the other notes of a chord, a dash the beat, and a
@@ -238,11 +238,12 @@ function rod(shape, f, x, y, z, ink, size) {
   const add = (a, b, c) => [0, 1, 2].map((q) => f.right[q] * a + f.up[q] * b + f.out[q] * c), out = add(x / l, y / l, z / l), side = unit(cross(Math.abs(out[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], out));
   block(shape, { at: f.at, right: side, up: cross(out, side), out }, 0, 0, l / 2, 0.42, 0.42, l / 2, ink, size);
 }
-// A cube of 5 with a tile on every face. Its middle is filled only where the tiles have holes to look in by.
+// A cube of 5 with a tile on every face. It is hollow: an empty place in the tile says which note it is, as a stitch does,
+// so nothing may show behind it. For printing its middle is filled with `core`, which holds the tiles.
 function cube(shape, f, tile, core, size, seed) {
   for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) for (let c = -2; c <= 2; c++) {
     const d = Math.max(Math.abs(a), Math.abs(b), Math.abs(c));
-    const ink = d === 2 ? (Math.abs(c) === 2 ? tile[2 - b][a + 2] : Math.abs(b) === 2 ? tile[2 - c][a + 2] : tile[2 - b][c + 2]) : d === 1 || printing ? core : 0;
+    const ink = d === 2 ? (Math.abs(c) === 2 ? tile[2 - b][a + 2] : Math.abs(b) === 2 ? tile[2 - c][a + 2] : tile[2 - b][c + 2]) : printing ? core : 0;
     if (ink) block(shape, f, a, b, c, HALFBLOCK, HALFBLOCK, HALFBLOCK, ink | shade(a, b, c + seed), size);
   }
 }

@@ -342,6 +342,8 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
     link: () => packPainting(base, { thread: thread() }),
     /** Whether there would be a black thread in it, and it is hidden. */
     get unthreaded() { return threads() && !thread(); },
+    /** Whether there are ornaments in it. */
+    get ornate() { return base.looks.some((n, k) => SOLIDS[n] === "ornaments" && base.slices[k].kind !== "quiet"); },
     // ---- the painting as files: the view of it as a picture, the painting in its colours, and solid for a printer
     picture: (long) => stage.picture(long),
     model: () => glbOf(shapes("build")),

@@ -3,7 +3,7 @@
 // The stage itself (A-Frame) is checked in a browser: test/browser/stage_walkthrough.py.
 // Run from the repository root.
 import { ALPHABET } from '../site/pattern.js';
-import { drawSound, levelsOf, noteColours, PHRASE_GAP, MAX_SLICES } from '../site/sound.js';
+import { drawSound, levelsOf, noteColours, noteTile, PHRASE_GAP, MAX_SLICES } from '../site/sound.js';
 import { EYE, FARTHEST, NEAR, Path, ROAM, STEPS, STITCH, aim, distanceOf, eyeOf, pathOf, roomOf, standOf, strokesOf, wander } from '../site/brush.js';
 import { SOLIDS, TOGETHER, partsOf } from '../site/solid.js';
 import { Go, MOST, REST, blank, inLook, join, packPainting, takeBack, trimmed, unpackPainting } from '../site/painting.js';
@@ -152,6 +152,24 @@ SOLIDS.forEach((name, look) => {
   check(ring[second] === 68 && points[first] === 14, 'ornament: the cage and the points have the colours of the note', [ring, points, first, second]);
   const held = [0, 1, 2, 3].map((level) => { const p = { slices: made([note(57), note(57)]), eyes: [[0, 0], [0, 0]], looks: [2, 2] }, s = partsOf(strokesOf(p)[0], [0, level])[0].build(), string = 0; const bead = (s.marks[1] - s.marks[0]) / 12 - string; return bead; });
   check(held[1] - held[0] === 6 && held[2] - held[0] === 19 && held[3] - held[0] === 25, 'ornament: a held note is one block, a cross, a cage and a cube as it gets louder', held);
+  // the cube is hollow: on its faces there are as many blocks as the tile asks for, and none within. A printer gets one with a middle.
+  const around = (shape, note0) => {          // how far each block is from the middle of the ornament, in its stitches
+    const path = pathOf(made([note0]), [[0, 0]]), x = path.first[0] + path.lead[0] + 4.5, i = Math.floor(x) * 3, c = [0, 1, 2].map((q) => path.at[i + q] * (1 - x % 1) + path.at[i + 3 + q] * (x % 1)), out = [];
+    for (let k = 0; k < shape.at.length; k += 24) { const m = [0, 1, 2].map((q) => { let sum = 0; for (let j = 0; j < 8; j++) sum += shape.at[k + j * 3 + q]; return sum / 8 - c[q]; }); out.push(Math.hypot(...m) / (0.8 * STITCH)); }
+    return out;
+  };
+  let filled = 0, off = 0, solid = 0;
+  for (let n = 36; n <= 96; n++) {
+    const it = note(n, { bright: 0 }), far = around(one(it, 0), it), tile = noteTile(n), ink = (a, b) => tile[2 + b][2 + a] > 0, sides = [-1, 0, 1];
+    let want = 0;
+    for (const a of sides) for (const b of sides) want += 6 * ink(a, b);                               // within a face
+    for (const a of sides) for (const s of [-2, 2]) want += 3 * (ink(a, s) + ink(s, a));               // on an edge, which two faces share
+    for (const a of [-2, 2]) for (const b of [-2, 2]) want += 2 * ink(a, b);                           // on a corner, which three do
+    filled += far.filter((d) => d < 1.9).length; off += far.filter((d) => d >= 1.9 && d < 3.6).length !== want;
+    solid += around(partsOf(strokesOf({ slices: made([it]), eyes: [[0, 0]], looks: [2] })[0], [0])[0].cast(), it).filter((d) => d < 1.9).length >= 27;
+  }
+  check(filled === 0 && off === 0, 'ornament: the cube is hollow, and has a block for each stitch of the tile on each of its faces', [filled, off]);
+  check(solid === 61, 'ornament: in the file for a printer it has a solid middle', solid);
   // louder blocks stand out further, and louder paper is wider
   const far = (look, level) => { const p = { slices: made(times(6, () => note(57))), eyes: times(6, (k) => [k * 8, 0]), looks: times(6, () => look) }, { at } = partsOf(strokesOf(p)[0], times(6, () => level))[0].build(); let near = 99; for (let i = 0; i < at.length; i += 3) near = Math.min(near, Math.hypot(at[i], at[i + 1] - 1.6, at[i + 2])); return near; };
   check([0, 1].every((look) => far(look, 0) > far(look, 1) && far(look, 1) > far(look, 2) && far(look, 2) > far(look, 3)), 'ribbon and stitches: the louder, the further the blocks stand out');
