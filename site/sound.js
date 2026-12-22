@@ -433,7 +433,7 @@ export function medallion(s, level) {
   return out;
 }
 // A bead stands for each further eighth of a second of the same sound. Its size is the loudness of that moment.
-const BEADS = [["...", ".#.", "..."], [".#.", "###", ".#."], ["###", "#.#", "###"], ["###", "###", "###"]];
+export const BEADS = [["...", ".#.", "..."], [".#.", "###", ".#."], ["###", "#.#", "###"], ["###", "###", "###"]];
 
 // ------------------------------------------------------------- the beat
 /**
@@ -505,7 +505,7 @@ const TEETH = [[1, 0], [1, 2, 1, 0], [1, 2, 3, 2, 1, 0]];
 export const LOOKS = ["line", "woven"];
 // The ground of the woven look: a trellis in the second colour of the phrase on its main colour, with a dot of the third in each opening.
 const TRELLIS = 6;
-const ground = (u, v, key) => {
+export const ground = (u, v, key) => {
   const a = (((u + v) % TRELLIS) + TRELLIS) % TRELLIS, b = (((u - v) % TRELLIS) + TRELLIS) % TRELLIS;
   return a === 0 || b === 0 ? key[1] : a === TRELLIS / 2 && b === TRELLIS / 2 ? key[2] : key[0];
 };
@@ -868,56 +868,80 @@ const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-
 // Loudness as it is unpacked: a level stands for these decibels, which levelsOf reads as the same level again.
 const LEVEL_DB = [-17, -11, -5, 0];
 
+/** Numbers written one after the other as bits, and then as letters, six bits to a letter. */
+export class BitsOut {
+  constructor() { this.bits = []; }
+  add(value, n) { for (let k = n - 1; k >= 0; k--) this.bits.push((value >> k) & 1); }
+  letters() {
+    const bits = this.bits.slice();
+    while (bits.length % 6) bits.push(0);
+    let out = "";
+    for (let i = 0; i < bits.length; i += 6) out += LETTERS[bits.slice(i, i + 6).reduce((v, b) => v * 2 + b, 0)];
+    return out;
+  }
+}
+/** The same numbers read back. `bad` is set if there is a character that is not one of the letters, `short` once more is asked for than there is. */
+export class BitsIn {
+  constructor(text) {
+    this.bits = []; this.at = 0; this.short = false; this.bad = false;
+    for (const letter of text) { const v = LETTERS.indexOf(letter); if (v < 0) { this.bad = true; return; } for (let k = 5; k >= 0; k--) this.bits.push((v >> k) & 1); }
+  }
+  take(n) { let v = 0; for (let k = 0; k < n; k++) { if (this.at >= this.bits.length) this.short = true; v = v * 2 + (this.bits[this.at++] || 0); } return v; }
+}
+/** One slice with sound in it, written as above. `chords`: with room for the other notes of a chord. */
+export function packSlice(out, s, level, chords) {
+  if (s.kind === "noise") { out.add(1, 2); out.add(s.sign, 2); out.add(level, 2); return; }
+  // A bead is drawn higher or lower when the note is more than a fifth of a semitone off, so the rounding never crosses that line.
+  const off = 12 * Math.log2(s.hz / 440) + 69 - s.note, sign = off < 0 ? -1 : 1, cents = Math.round(Math.abs(off) * 100);
+  out.add(1, 1); out.add(Math.max(0, Math.min(62, s.note - LOW_NOTE)), 6); out.add(level, 2); out.add(s.bright, 2);
+  out.add(64 + sign * (Math.abs(off) > 0.2 ? Math.max(21, Math.min(63, cents)) : Math.min(19, cents)), 7);
+  if (chords) { const also = (s.also || []).slice(0, 2); out.add(also.length, 2); for (const note of also) out.add(Math.max(0, Math.min(62, note - LOW_NOTE)), 6); }
+}
+/** The next slice, or how many slices of silence follow: a slice, a number, or null if what is there is neither. */
+export function unpackSlice(from, index, chords) {
+  if (from.take(1)) {
+    const note = LOW_NOTE + from.take(6), level = from.take(2), bright = from.take(2), cents = from.take(7) - 64;
+    if (note > HIGH_NOTE || bright > 2) return null;
+    const also = [];
+    if (chords) for (let n = from.take(2); n > 0; n--) also.push(LOW_NOTE + from.take(6));
+    if (also.length > 2 || also.some((other) => other > HIGH_NOTE)) return null;
+    return { kind: "note", index, note, hz: 440 * 2 ** ((note + cents / 100 - 69) / 12), db: LEVEL_DB[level], bright, ...(also.length ? { also } : {}) };
+  }
+  if (from.take(1)) { const sign = from.take(2), level = from.take(2); return sign > 2 ? null : { kind: "noise", index, sign, db: LEVEL_DB[level] }; }
+  return from.take(6) + 1;
+}
+
 /** Pack slices and their look and layout (as drawSound takes them) into a string for a link. */
 export function packSound(slices, { look = "line", teeth = LAYOUT.teeth, align = LAYOUT.align, spacing = LAYOUT.spacing, between = LAYOUT.between, margin = LAYOUT.margin } = {}) {
-  const list = slices.slice(0, MAX_SLICES), levels = levelsOf(list), bits = [];
-  const add = (value, n) => { for (let k = n - 1; k >= 0; k--) bits.push((value >> k) & 1); };
+  const list = slices.slice(0, MAX_SLICES), levels = levelsOf(list), out = new BitsOut();
   const place = (values, value) => Math.max(0, values.indexOf(value));
   const version = list.some((s) => s.also && s.also.length) ? 2 : 1;
-  add(version, 4); add(place(LOOKS, look), 1); add(place(LAYOUTS.teeth, teeth), 1); add(place(LAYOUTS.align, align), 2);
-  add(place(LAYOUTS.spacing, spacing), 2); add(place(LAYOUTS.between, between), 2); add(place(LAYOUTS.margin, margin), 2); add(list.length, 10);
+  out.add(version, 4); out.add(place(LOOKS, look), 1); out.add(place(LAYOUTS.teeth, teeth), 1); out.add(place(LAYOUTS.align, align), 2);
+  out.add(place(LAYOUTS.spacing, spacing), 2); out.add(place(LAYOUTS.between, between), 2); out.add(place(LAYOUTS.margin, margin), 2); out.add(list.length, 10);
   for (let i = 0; i < list.length; i++) {
-    const s = list[i];
-    if (s.kind === "note") {
-      // A bead is drawn higher or lower when the note is more than a fifth of a semitone off, so the rounding never crosses that line.
-      const off = 12 * Math.log2(s.hz / 440) + 69 - s.note, sign = off < 0 ? -1 : 1, cents = Math.round(Math.abs(off) * 100);
-      add(1, 1); add(Math.max(0, Math.min(62, s.note - LOW_NOTE)), 6); add(levels[i], 2); add(s.bright, 2);
-      add(64 + sign * (Math.abs(off) > 0.2 ? Math.max(21, Math.min(63, cents)) : Math.min(19, cents)), 7);
-      if (version === 2) { const also = (s.also || []).slice(0, 2); add(also.length, 2); for (const note of also) add(Math.max(0, Math.min(62, note - LOW_NOTE)), 6); }
-    } else if (s.kind === "noise") { add(1, 2); add(s.sign, 2); add(levels[i], 2); }
-    else { let n = 1; while (n < 64 && i + 1 < list.length && list[i + 1].kind === "quiet") { n++; i++; } add(0, 2); add(n - 1, 6); }
+    if (list[i].kind !== "quiet") { packSlice(out, list[i], levels[i], version === 2); continue; }
+    let n = 1;
+    while (n < 64 && i + 1 < list.length && list[i + 1].kind === "quiet") { n++; i++; }
+    out.add(0, 2); out.add(n - 1, 6);
   }
-  while (bits.length % 6) bits.push(0);
-  let out = "";
-  for (let i = 0; i < bits.length; i += 6) out += LETTERS[bits.slice(i, i + 6).reduce((v, b) => v * 2 + b, 0)];
-  return out;
+  return out.letters();
 }
 
 /** Unpack what packSound made: { slices, look, teeth, align, spacing, between, margin }, or null if the string is not one. */
 export function unpackSound(text) {
   if (typeof text !== "string" || !text || text.length > 4000) return null;
-  const bits = [];
-  for (const letter of text) { const v = LETTERS.indexOf(letter); if (v < 0) return null; for (let k = 5; k >= 0; k--) bits.push((v >> k) & 1); }
-  let at = 0, short = false;
-  const take = (n) => { let v = 0; for (let k = 0; k < n; k++) { if (at >= bits.length) short = true; v = v * 2 + (bits[at++] || 0); } return v; };
-  const version = take(4);
+  const from = new BitsIn(text);
+  if (from.bad) return null;
+  const version = from.take(4);
   if (version !== 1 && version !== 2) return null;
-  const look = LOOKS[take(1)], teeth = LAYOUTS.teeth[take(1)], align = LAYOUTS.align[take(2)], spacing = LAYOUTS.spacing[take(2)], between = LAYOUTS.between[take(2)], margin = LAYOUTS.margin[take(2)];
-  const count = take(10), slices = [];
+  const look = LOOKS[from.take(1)], teeth = LAYOUTS.teeth[from.take(1)], align = LAYOUTS.align[from.take(2)], spacing = LAYOUTS.spacing[from.take(2)], between = LAYOUTS.between[from.take(2)], margin = LAYOUTS.margin[from.take(2)];
+  const count = from.take(10), slices = [];
   if (spacing === undefined || between === undefined || margin === undefined || count > MAX_SLICES) return null;
-  while (slices.length < count && !short) {
-    if (take(1)) {
-      const note = LOW_NOTE + take(6), level = take(2), bright = take(2), cents = take(7) - 64;
-      if (note > HIGH_NOTE || bright > 2) return null;
-      const also = [];
-      if (version === 2) for (let n = take(2); n > 0; n--) also.push(LOW_NOTE + take(6));
-      if (also.length > 2 || also.some((other) => other > HIGH_NOTE)) return null;
-      slices.push({ kind: "note", index: slices.length, note, hz: 440 * 2 ** ((note + cents / 100 - 69) / 12), db: LEVEL_DB[level], bright, ...(also.length ? { also } : {}) });
-    } else if (take(1)) {
-      const sign = take(2), level = take(2);
-      if (sign > 2) return null;
-      slices.push({ kind: "noise", index: slices.length, sign, db: LEVEL_DB[level] });
-    } else for (let n = take(6) + 1; n > 0 && slices.length < count; n--) slices.push({ kind: "quiet", index: slices.length });
+  while (slices.length < count && !from.short) {
+    const next = unpackSlice(from, slices.length, version === 2);
+    if (next === null) return null;
+    if (typeof next !== "number") slices.push(next);
+    else for (let n = next; n > 0 && slices.length < count; n--) slices.push({ kind: "quiet", index: slices.length });
   }
-  return short ? null : { slices, look, teeth, align, spacing, between, margin };
+  return from.short ? null : { slices, look, teeth, align, spacing, between, margin };
 }
