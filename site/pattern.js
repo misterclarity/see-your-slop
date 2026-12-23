@@ -704,7 +704,7 @@ function flatten(nodes, frames, atoms, ctx, depth) {
       if (kind === "fn") ctx.stats.closures++;
       ctx.complexity += arms.length;
       const head = kind === "branch" && detail && n.compound ? "branch2" : kind;
-      atoms.push(glyphAtom(head, colourway(n.name), frames, { head: true, at: n.at }));
+      atoms.push(glyphAtom(head, colourway(n.name), frames, { head: true, at: n.at, weight: n.weight }));
       for (const arm of arms) {
         const f = { kind, ink: FRAME_INK[kind], half: 0 }, inner = frames.concat([f]);
         atoms.push({ kind: "open", w: 2, frames: inner, f });
@@ -719,7 +719,7 @@ function flatten(nodes, frames, atoms, ctx, depth) {
     let glyph = LEAF_GLYPH[n.t];
     if (!glyph) continue;
     if (n.t === "comment") ctx.stats.comments++; else if (n.t !== "doc") ctx.stats.statements++;
-    const extra = { at: n.at };
+    const extra = { at: n.at, weight: n.weight };
     if (n.t === "assign") {
       extra.payload = detail && n.rhs === "lit" ? n.lit || "lit" : n.rhs || "expr";
       extra.payloadInk = colourway(n.rhsName)[0];
@@ -1072,6 +1072,34 @@ export function buildPattern(ir, { width = 80, style = "plain" } = {}) {
   }
   return { w: W, h, cells, stats, boxes };
 }
+
+/**
+ * The same program as strands, for 3D (strand.js): its functions, and the loose code between them, in the order they are
+ * read. The motifs are those of the "detail" style. Returns { stats, strands }, each strand being
+ * { fn, name, at, cw, cls, params, items }: whether it is a function, the three colours of its name, and `cls`, the class
+ * it belongs to, as { name, at, cw }. The items of a strand, in order:
+ *   { kind: "sign", glyph, at, rows, level, twice }   a statement: its motif as rows of inks, how much there is in it, from
+ *                                0 to 3, and whether it is in a run of statements that occurs more than once
+ *   { kind: "sprig", at, rows }  an import
+ *   { kind: "open", block }, { kind: "close", block }   a block begins and ends: { kind, ink }, ink as in FRAME_INK
+ */
+export function strandsOf(ir) {
+  const imports = ir.filter((n) => n.t === "import"), stats = { statements: 0, functions: 0, classes: 0, closures: 0, comments: 0, maxDepth: 0, imports: imports.map((n) => n.name) }, found = [];
+  (function walk(secs, cls) { for (const s of secs) if (s.cls) walk(s.sections, { name: s.name, at: s.at, cw: s.cw }); else found.push({ band: s, cls }); })(plan(ir, { style: "detail", stats }), null);
+  stats.repeatShare = markRepeats(found.map(({ band }) => band), true);
+  const drawn = (rows, cw, how) => { const g = new Grid(rows[0].length); g.ensure(rows.length); stamp(g, rows, 0, 0, cw, how); return g.rows; };
+  const strands = found.map(({ band, cls }) => ({
+    fn: band.fn, name: band.name, at: band.at, cw: band.cw, cls, params: band.atoms.find((a) => a.kind === "params")?.n || 0,
+    items: band.atoms.slice(band.fn ? 1 : 0).flatMap((a) => a.kind === "glyph" ? [{ kind: "sign", glyph: a.glyph, at: a.at, level: WEIGHTS.filter((w) => (a.weight || 0) >= w).length, twice: !!a.rep, rows: drawn(rowsOf(a), a.cw, { payloadInk: a.payloadInk || a.cw[2] }) }]
+      : a.kind === "open" || a.kind === "close" ? [{ kind: a.kind, block: a.f }] : []),
+  }));
+  if (imports.length) {
+    const sprigs = imports.map(({ name, at }) => ({ kind: "sprig", at, rows: drawn(IMPORT_MARK, colourway(name), {}) }));
+    if (strands.length && !strands[0].fn && !strands[0].cls) strands[0].items.unshift(...sprigs); else strands.unshift({ fn: false, name: "", at: undefined, cw: DEFAULT_CW, cls: null, params: 0, items: sprigs });
+  }
+  return { stats, strands };
+}
+const WEIGHTS = [5, 10, HEAVY];              // from how many syntax nodes a statement counts as soft, strong and loud
 
 /**
  * The functions and classes that are drawn as a panel of their own, in order:

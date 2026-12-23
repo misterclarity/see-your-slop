@@ -11,6 +11,8 @@
 // how loud, the points how bright, beads how long, small tiles the other notes of a chord, a dash the beat, and a
 // star opens each stroke. New in 3D: the blocks stand out further the louder the sound.
 //
+// The cloth and the blocks serve programs as well: strand.js puts code on paths of its own and sews it with these.
+//
 // Nothing here knows of A-Frame. A stroke becomes a list of parts, a second of sound each, and a part can build its
 // shape as plain arrays: stage.js shows them, model.js writes them to a file.
 
@@ -55,7 +57,7 @@ export class Shape {
   done() { const n = this.corners; return { at: this.at.slice(0, n * 3), ink: this.ink.slice(0, n), seam: this.seam.slice(0, n), slot: this.slot.slice(0, n), faces: this.faces.slice(0, this.triangles * 3), crowd: this.crowd }; }
 }
 // A shade for a stitch, always the same for the same place: wool is never quite even.
-const shade = (a, b, c = 0) => ((Math.imul(a + 7, 73856093) ^ Math.imul(b + 131, 19349663) ^ Math.imul(c + 17, 83492791)) >>> 9 & 15) << 3;
+export const shade = (a, b, c = 0) => ((Math.imul(a + 7, 73856093) ^ Math.imul(b + 131, 19349663) ^ Math.imul(c + 17, 83492791)) >>> 9 & 15) << 3;
 
 // ------------------------------------------------------------- what lies where on a stroke
 // The pieces of a stroke: { kind, x, w, ... }, x being the stitch of the path it starts at.
@@ -81,15 +83,16 @@ const keyOf = (stroke) => { const s = stroke.slices.find((one) => one.kind === "
 // and lies in even pleats over a ruffle, where it would otherwise fold over itself.
 //   spot   the points    up   which way is out of the cloth, one stitch long
 //   near, away   how sharply the cloth bends there, towards the eye and away from it: one over the stitches to the middle of the bend
-const LINES = ROWS + 1, LOOK = Math.round((HALF + 0.5) * 0.75);
-function sheet(path, from, to) {
-  const { at, across, out, n } = path, many = (to - from + 1) * LINES, cloth = { from, spot: new Float64Array(many * 3), up: new Float64Array(many * 3), near: new Float64Array(many), away: new Float64Array(many) };
+// The cloth has `half` rows on either side of the middle one, and so `lines` points in each line.
+export function sheet(path, from, to, half = HALF) {
+  const LINES = 2 * half + 2, LOOK = Math.round((half + 0.5) * 0.75);
+  const { at, across, out, n } = path, many = (to - from + 1) * LINES, cloth = { from, half, lines: LINES, spot: new Float64Array(many * 3), up: new Float64Array(many * 3), near: new Float64Array(many), away: new Float64Array(many) };
   // running sums of both directions: the mean over any stretch is then one subtraction
   const lo = Math.max(0, from - 1 - LOOK), hi = Math.min(n, to + 1 + LOOK), sums = new Float64Array((hi - lo + 2) * 6);
   for (let i = lo, k = 6; i <= hi; i++) for (let q = 0; q < 6; q++, k++) sums[k] = sums[k - 6] + (q < 3 ? across[i * 3 + q] : out[i * 3 + q - 3]);
   const mean = (i, m, into) => { const a = Math.max(lo, i - m), b = Math.min(hi, i + m), s = (a - lo) * 6, e = (b - lo + 1) * 6; for (let q = 0; q < 6; q++) into[q] = (sums[e + q] - sums[s + q]) / (b - a + 1); };
   const here = new Float64Array(6), beside = new Float64Array(6);
-  for (let u = from; u <= to; u++) for (let j = 0; j <= HALF; j++) {
+  for (let u = from; u <= to; u++) for (let j = 0; j <= half; j++) {
     const r = j + 0.5, m = Math.round(r * 0.75);
     mean(u, m, here);
     // how much shorter the way to the next place, and from the one before, gets for each stitch to the side and out of the cloth
@@ -103,7 +106,7 @@ function sheet(path, from, to) {
       left = Math.max(left, x); right = Math.max(right, -x); near = Math.max(near, y); away = Math.max(away, -y);
     }
     for (const side of [-1, 1]) {
-      const bend = side > 0 ? left : right, w = drawnIn(r, bend), free = 1 - w * bend, c = (u - from) * LINES + HALF + (side > 0 ? 1 + j : -j);
+      const bend = side > 0 ? left : right, w = drawnIn(r, bend), free = 1 - w * bend, c = (u - from) * LINES + half + (side > 0 ? 1 + j : -j);
       for (let q = 0; q < 3; q++) { cloth.spot[c * 3 + q] = at[u * 3 + q] + here[q] * w * side * STITCH; cloth.up[c * 3 + q] = here[q + 3] * STITCH; }
       cloth.near[c] = near / free; cloth.away[c] = away / free;         // the closer to the middle of one bend, the less room there is for the other
     }
@@ -119,7 +122,7 @@ function raised(sheet, c, high, p, k) {
 }
 // Whether there is room for a block on the stitch at point `c`: not where rows are squeezed too close for one to be seen, nor on a slope so steep that it would point into the cloth.
 const CLOSE = 0.12, STEEPEST = 0.1;
-function roomFor({ spot, up }, c) {
+function roomFor({ spot, up, lines: LINES }, c) {
   const a = c * 3, b = (c + LINES) * 3, side = [spot[a + 3] - spot[a], spot[a + 4] - spot[a + 1], spot[a + 5] - spot[a + 2]], next = [spot[b + 3] - spot[b], spot[b + 4] - spot[b + 1], spot[b + 5] - spot[b + 2]];
   const wide = Math.hypot(...side), then = Math.hypot(...next);
   if (wide < CLOSE * STITCH || then < CLOSE * STITCH) return false;
@@ -129,8 +132,9 @@ function roomFor({ spot, up }, c) {
   }
   return true;
 }
-function sew(shape, points, cloth, from, to) {
-  const { ink, high, slot } = cloth, { spot } = points, p = new Float64Array(24);
+/** Put the cloth from place `from` to place `to` into a shape, with its blocks: `points` from sheet, `cloth` as ribbon in sound.js makes it. */
+export function sew(shape, points, cloth, from, to) {
+  const { ink, high, slot } = cloth, { spot, half: HALF, lines: LINES } = points, ROWS = LINES - 1, p = new Float64Array(24);
   for (let u = from; u < to; u++) for (let row = 0; row < ROWS; row++) {
     const c0 = (u - cloth.from) * ROWS + row, i = ink[c0];
     if (i === NONE) continue;
@@ -157,7 +161,7 @@ function sew(shape, points, cloth, from, to) {
 }
 // The symbols of a piece of the ribbon, for the disco. Each lies on the cloth, in the middle of one of its stitches, and turns like a record on it.
 function onCloth(p, points, key) {
-  const add = (slot, rows, v) => {
+  const { lines: LINES, half: HALF } = points, add = (slot, rows, v) => {
     const c = (p.x + (p.w >> 1) - points.from) * LINES + v + HALF, four = [c, c + 1, c + LINES, c + LINES + 1], mean = (list) => [0, 1, 2].map((q) => four.reduce((sum, one) => sum + list[one * 3 + q], 0) / 4);
     return { slot, kind: p.kind, at: mean(points.spot), axis: unit(mean(points.up)), size: p.w / 2 * STITCH, flat: true, round: false, level: p.level ?? 2, rows };
   };
@@ -168,7 +172,8 @@ function onCloth(p, points, key) {
 }
 const CORNERS = [[GAP, GAP], [1 - GAP, GAP], [1 - GAP, 1 - GAP], [GAP, 1 - GAP]];
 // The same for printing: a slab one stitch thick, closed on all sides, with the blocks set into it. `cloth` reaches a stitch further than from and to, where there is more.
-function cast(shape, points, cloth, from, to, last) {
+export function cast(shape, points, cloth, from, to, last) {
+  const { half: HALF, lines: LINES } = points, ROWS = LINES - 1;
   const { ink, high } = cloth, p = new Float64Array(3), has = (u, row) => u >= cloth.from && u < last && row >= 0 && row < ROWS && ink[(u - cloth.from) * ROWS + row] !== NONE;
   const four = (c, deep, tone) => { for (const one of [c, c + LINES, c + LINES + 1, c + 1]) { raised(points, one, deep, p, 0); shape.corner(p[0], p[1], p[2], tone); } };
   for (let u = from; u < to; u++) for (let row = 0; row < ROWS; row++) {
@@ -191,16 +196,16 @@ function cast(shape, points, cloth, from, to, last) {
 
 // ------------------------------------------------------------- stitches and ornaments
 // A piece that does not bend has a place and three directions of its own: to the right along the path, up, and towards the eye.
-function standAt(path, x) {
+export function standAt(path, x) {
   const a = Math.max(0, Math.min(path.n, Math.floor(x))) * 3, b = Math.min(path.n * 3, a + 3), f = x - Math.floor(x), at = [0, 1, 2].map((q) => path.at[a + q] * (1 - f) + path.at[b + q] * f);
   const z = unit([EYE[0] - at[0], EYE[1] - at[1], EYE[2] - at[2]]), w = [path.way[a], path.way[a + 1], path.way[a + 2]], d = w[0] * z[0] + w[1] * z[1] + w[2] * z[2];
   const right = unit([w[0] - z[0] * d, w[1] - z[1] * d, w[2] - z[2] * d]);
   return { at, right, up: cross(z, right), out: z };
 }
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const unit = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+export const unit = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 // A block in the directions of `f`: its middle and half its size along each, in stitches of `size` metres.
-function block(shape, f, x, y, z, hx, hy, hz, tone, size = STITCH) {
+export function block(shape, f, x, y, z, hx, hy, hz, tone, size = STITCH) {
   shape.room(8, 12);
   const k = shape.corners, { at, right, up, out } = f;
   for (const dz of [-hz, hz]) for (const [sx, sy] of SQUARE) {
@@ -211,10 +216,10 @@ function block(shape, f, x, y, z, hx, hy, hz, tone, size = STITCH) {
 }
 const SQUARE = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
 // Half the width of a block. For the screen a seam is left round each; for printing they reach into each other a little, so that they are one piece.
-let HALFBLOCK = 0.5 - GAP, printing = false;
-const forPrint = (work) => { HALFBLOCK = 0.51; printing = true; try { return work(); } finally { HALFBLOCK = 0.5 - GAP; printing = false; } };
+export let HALFBLOCK = 0.5 - GAP, printing = false;
+export const forPrint = (work) => { HALFBLOCK = 0.51; printing = true; try { return work(); } finally { HALFBLOCK = 0.5 - GAP; printing = false; } };
 // The string: one length of it for each stitch of the path between two pieces. In the colour of the sound while it is held, thin and black from one sound to the next.
-function string(shape, path, from, to, ink, thick) {
+export function string(shape, path, from, to, ink, thick) {
   const { at, across, out } = path;
   if (printing) thick = Math.max(thick, 0.45);
   for (let u = Math.max(0, from); u < Math.min(to, path.n); u++) {
@@ -228,11 +233,11 @@ function string(shape, path, from, to, ink, thick) {
   }
 }
 // The flat patterns with every stitch a block that stands out.
-function raise(shape, f, rows, high, seed) {
+export function raise(shape, f, rows, high, seed) {
   const cy = (rows.length - 1) / 2;
   rows.forEach((row, y) => { const cx = (row.length - 1) / 2; for (let x = 0; x < row.length; x++) if (row[x]) { const h = high(x, y); block(shape, f, x - cx, cy - y, h / 2, HALFBLOCK, HALFBLOCK, h / 2, row[x] | shade(x, y, seed)); } });
 }
-const moved = (f, x, y) => ({ ...f, at: [0, 1, 2].map((q) => f.at[q] + (f.right[q] * x + f.up[q] * y) * STITCH) });
+export const moved = (f, x, y) => ({ ...f, at: [0, 1, 2].map((q) => f.at[q] + (f.right[q] * x + f.up[q] * y) * STITCH) });
 function stitch(shape, path, p, key) {
   const f = turned(standAt(path, p.x + p.w / 2), -0.36, 0.3);
   if (p.beat) for (let dx = -1; dx <= 1; dx++) block(shape, f, dx, -6, 0.5, HALFBLOCK, HALFBLOCK, 0.5, BLACK | shade(dx, 7, p.k));
@@ -246,14 +251,14 @@ function stitch(shape, path, p, key) {
   else symbol(SLOT.bead, moved(f, 0, liftOf(p)), beadTile(p.level, p.inks[0]), (x, y) => (x === 1 && y === 1 ? 2 : 1.5) * up, p.k);
 }
 // Ornaments are a little smaller than their room and turned, so that three of their sides show from where the painter stands.
-const SMALL = 0.8 * STITCH;
-function turned(f, yaw = -0.6, pitch = 0.42) {
+export const SMALL = 0.8 * STITCH;
+export function turned(f, yaw = -0.6, pitch = 0.42) {
   const c = Math.cos(yaw), s = Math.sin(yaw), right = mix(f.right, c, f.out, -s), out = mix(f.right, s, f.out, c), d = Math.cos(pitch), t = Math.sin(pitch);
   return { at: f.at, right, up: mix(f.up, d, out, -t), out: mix(f.up, t, out, d) };
 }
 const mix = (a, p, b, q) => [a[0] * p + b[0] * q, a[1] * p + b[1] * q, a[2] * p + b[2] * q];
 // For printing: what floats is held by a rod from the middle.
-function rod(shape, f, x, y, z, ink, size) {
+export function rod(shape, f, x, y, z, ink, size) {
   const l = Math.hypot(x, y, z);
   if (l < 2) return;
   const add = (a, b, c) => [0, 1, 2].map((q) => f.right[q] * a + f.up[q] * b + f.out[q] * c), out = add(x / l, y / l, z / l), side = unit(cross(Math.abs(out[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], out));

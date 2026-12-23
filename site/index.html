@@ -241,6 +241,7 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 .result.no-guide{grid-template-columns:minmax(0,1fr)}
 .result.no-guide #pattern img{max-width:none}        /* with the guide hidden, the picture takes the whole width */
 .head .row{gap:8px}
+#opt-space{margin-right:auto}
 /* The stage: the 3D painting, in the page or, to paint in it, over the whole window. */
 #stage{display:grid;gap:14px}
 #stage-view{position:relative;height:clamp(300px,62vh,640px);border:2px solid var(--ink);background:#f3efe6;overflow:hidden}
@@ -383,6 +384,12 @@ dialog.box .end{justify-self:end}
   <section class="sheet output" aria-labelledby="h-pattern">
     <div class="head">
       <h2 id="h-pattern">Its pattern</h2>
+      <div class="row" id="opt-space">
+        <div class="seg" role="radiogroup" aria-label="How to draw it">
+          <input type="radio" name="code-draw" id="code-flat" value="flat" checked><label for="code-flat">Flat</label>
+          <input type="radio" name="code-draw" id="code-solid" value="solid"><label for="code-solid">In 3D</label>
+        </div>
+      </div>
       <div class="row">
         <button type="button" id="guide-toggle" aria-expanded="true" aria-controls="legend">Hide the reading guide</button>
         <button type="button" id="play" hidden>Play</button>
@@ -500,7 +507,7 @@ dialog.box .end{justify-self:end}
               <input type="radio" name="solid" id="solid-stitches" value="stitches"><label for="solid-stitches">Stitches</label>
               <input type="radio" name="solid" id="solid-ornaments" value="ornaments"><label for="solid-ornaments">Ornaments</label>
             </div>
-            <label class="tick"><input type="checkbox" id="st-mix"> Only for new strokes</label>
+            <label class="tick" id="st-mix-tick"><input type="checkbox" id="st-mix"> Only for new strokes</label>
             <label class="tick" id="st-thread-tick" hidden><input type="checkbox" id="st-thread" checked> Black thread</label>
           </div>
           <div class="row" id="st-brush" role="radiogroup" aria-labelledby="l-brush">
@@ -563,6 +570,23 @@ dialog.box .end{justify-self:end}
         <li>Black thread<small>in stitches and ornaments it leads from one sound to the next. Untick it under Pattern to leave it out. The coloured string along the beads of a held note stays</small></li>
         <li>Starry night<small>the same patterns in the dark, where they glow. The four colours stay what they are; black turns pale, and paper dark. A sound shines brightest as it is heard, and fades</small></li>
         <li>Disco<small>every symbol turns and pulses at its own place in the rhythm it was sung in. Play then goes on, round after round, until you stop it. The symbols send out beams of light, as many of each colour as its share of the stitches. The louder the sound, the more beams, and the further they reach. In the paper room the lamps go down, and stars, medallions and chords throw their patterns on the walls, a square of the chart for each stitch</small></li>
+      </ul>
+    </div>
+    <div id="legend-strand" hidden>
+      <h3>In 3D</h3>
+      <p>The motifs mean what they mean on paper; the rest of this guide explains them. This is what 3D adds. On the open stage, tap a motif to go round it and to see its line.</p>
+      <ul class="said">
+        <li>A strand<small>one function, opened by its star, with a dot beside it for each parameter. Its statements follow from left to right. The next function hangs beside it, and a long program goes round you more than once, each round below the last</small></li>
+        <li>A wreath<small>a loop. What it does over and over goes round in a ring above the sign of the loop, clockwise from the bottom. A loop inside a loop is a wreath on a wreath. One that is too long for a ring stays on the strand, in a red frame</small></li>
+        <li>Nearer to you<small>what lies inside another block, and further with every block inside a block</small></li>
+        <li>How far the stitches stand out<small>how much there is in a statement</small></li>
+        <li>On black, or in a black cage<small>a run of four statements or more that occurs more than once</small></li>
+        <li>Ribbon<small>the lines along it are the frames of the flat drawing: red round a loop, black round a branch, green round try and with, orange round a function inside another. Ground and teeth have the colours of the function's name; the methods of a class share a ground in the colours of the class. Code outside any function is a plain strip with a dotted edge</small></li>
+        <li>Stitches<small>each stitch of a motif is a block. The string has the colour of the block it runs through, and a bar stands where a block begins and where it ends</small></li>
+        <li>Ornaments<small>a motif that can be read from every side: it is there two or three times, crossed. The string runs through a gate where a block begins and where it ends</small></li>
+        <li>Black thread<small>in stitches and ornaments, the string outside of any block. Untick it under Pattern to leave it out</small></li>
+        <li>Starry night<small>the same in the dark, where it glows. Black turns pale, and paper dark</small></li>
+        <li>Disco<small>every motif turns, pulses and sends out light in its colours, more of it the more there is in the statement. The pulse runs through the program in the order it is read</small></li>
       </ul>
     </div>
     <div id="legend-sound" hidden>
@@ -771,7 +795,7 @@ document.addEventListener("DOMContentLoaded", function () {
 });
 </script>
 <script type="module">
-import { buildPattern, boxAt, outline, saveParts, colourway, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, glyphGrid, letterGrid, squareGrid, ALPHABET } from "./pattern.js";
+import { buildPattern, boxAt, outline, strandsOf, saveParts, colourway, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, glyphGrid, letterGrid, squareGrid, ALPHABET } from "./pattern.js";
 import { thumbnail } from "./thumb.js";
 import { chartPdf, chartPlan, MAX_PAGES } from "./chart.js";
 import { partsAt, drawInside, shortCode, plainNumber } from "./inside.js";
@@ -779,6 +803,7 @@ import { SoundReader, drawSound, medallion, sayAt, soundAround, withoutTaps, wit
 import { openEar, playSound, readSoundFile } from "./audio.js";
 import { createStudio } from "./studio.js";
 import { openShelf } from "./shelf.js";
+import { hang } from "./strand.js";
 import { zipOf } from "./model.js";
 import { STITCH } from "./brush.js";
 import { makeParsers, readCode, LANGUAGE_NAMES } from "./read.js";
@@ -799,8 +824,8 @@ const layoutPicked = () => Object.fromEntries(LAYOUT_NAMES.map((name) => [name, 
 const pickLayout = (kept) => { if (kept && typeof kept === "object") for (const name of LAYOUT_NAMES) if (typeof kept[name] === "string") pick(name, kept[name]); };
 // How a sound is drawn: in 3D or flat, and for 3D the pattern and what the brush goes by.
 const SPACE_NAMES = ["draw", "solid", "brush", "sky"];
-const spacePicked = () => { const { thread, night, disco } = studio.look; return { ...Object.fromEntries(SPACE_NAMES.map((name) => [name, picked(name)])), sky: night ? "night" : "paper", thread, disco }; };
-const pickSpace = (kept) => { if (!kept || typeof kept !== "object") return; for (const name of SPACE_NAMES) if (typeof kept[name] === "string") pick(name, kept[name]); if (typeof kept.thread === "boolean") $("st-thread").checked = kept.thread; if (typeof kept.disco === "boolean") $("st-disco").setAttribute("aria-pressed", String(kept.disco)); };
+const spacePicked = () => { const { painting: p, program } = studio.looks; return { draw: picked("draw"), solid: p.solid, brush: picked("brush"), sky: p.night ? "night" : "paper", thread: p.thread, disco: p.disco, code: { ...program, draw: picked("code-draw") } }; };
+const pickSpace = (kept) => { if (!kept || typeof kept !== "object") return; for (const name of SPACE_NAMES) if (typeof kept[name] === "string") pick(name, kept[name]); if (typeof kept.thread === "boolean") $("st-thread").checked = kept.thread; if (typeof kept.disco === "boolean") $("st-disco").setAttribute("aria-pressed", String(kept.disco)); if (kept.code) { pick("code-draw", kept.code.draw); studio.remember(kept.code); } };
 const pick = (name, value) => { const r = document.querySelector(`input[name="${name}"][value="${value}"]`); if (r) r.checked = true; };
 
 // ---- small drawing helpers ------------------------------------------------
@@ -851,6 +876,7 @@ const parsersReady = Promise.all([
 let mode = "read";
 let slices = [];          // sound mode: one for every eighth of a second, as the flat drawing shows them. In 3D the painting has its own (studio.js)
 const inSpace = () => mode === "sound" && picked("draw") === "solid";
+const codeInSpace = () => mode !== "sound" && picked("code-draw") === "solid", onStage = () => inSpace() || codeInSpace();
 let written = null;       // write mode: { python, javascript }, each as writeProgram returns it
 let current = null, drawing = 0, urls = [], timer = 0;
 let tapped = null;        // { at }: the statement that is marked on the pattern
@@ -927,17 +953,18 @@ function convert() {
   if (!parsers) return;
   const { text, choice } = source();
   if (!text.trim()) {
-    drawing++; setStats([]); box.replaceChildren(); current = null; saveBtn.disabled = true; clearTapped(); fillJump([]); $("drawing").hidden = true;
+    drawing++; setStats([]); box.replaceChildren(); current = null; garland = null; saveBtn.disabled = true; clearTapped(); fillJump([]); $("drawing").hidden = true;
+    if (codeInSpace()) studio.weave(NOTHING);
     note.className = ""; note.textContent = mode === "write" ? "Add a step above to see its pattern." : "Paste some code above to see its pattern.";
     if (mode === "write") editor.setLooks(new Map());
     return;
   }
   if (mode === "read" && current && current.text !== text) clearTapped();    // the marked line may have moved
   const { lang, tree, ir, bad } = readCode(parsers, text, choice);
-  const style = picked("style"), width = +picked("width");
-  const pattern = buildPattern(ir, { width, style });
-  const s = pattern.stats;
-  draw(pattern, text, outline(ir), tree);
+  const style = picked("style"), width = +picked("width"), solid = codeInSpace();
+  const pattern = solid ? null : buildPattern(ir, { width, style }), woven = solid ? hangCode(text, ir) : null;
+  const s = solid ? woven.stats : pattern.stats, size = solid ? "" : ` ${pattern.w} by ${pattern.h} cells.`;
+  if (!solid) draw(pattern, text, outline(ir), tree);
   if (mode === "write") editor.setLooks(looksFrom(ir, lineStarts(text), written.python.ids));
 
   setStats([
@@ -946,13 +973,40 @@ function convert() {
     [s.maxDepth, s.maxDepth === 1 ? "level of nesting" : "levels of nesting"],
     [Math.round(s.repeatShare * 100) + "%", "of motifs in repeated runs"],
   ]);
-  const parts = [mode === "write" ? `Drawn from your program. ${pattern.w} by ${pattern.h} cells.` : `Read as ${LANGUAGE_NAMES[lang]}${choice === "auto" ? " (guessed)" : ""}. ${pattern.w} by ${pattern.h} cells.`];
-  if (style === "chart" && width < 80) parts.push("Chart look is mirrored, so it is drawn 80 cells wide.");
+  const parts = [mode === "write" ? `Drawn from your program.${size}` : `Read as ${LANGUAGE_NAMES[lang]}${choice === "auto" ? " (guessed)" : ""}.${size}`];
+  if (solid) parts.push(woven.hung.left ? `The first ${count(woven.hung.held)} statements hang here, which is all the room can hold. To see more, jump to a function further on.` : "Drag it to turn it, or step inside.");
+  if (!solid && style === "chart" && width < 80) parts.push("Chart look is mirrored, so it is drawn 80 cells wide.");
   note.className = bad > 0.15 ? "warn" : "";
   if (bad > 0.15) parts.push(mode === "write" ? "Some of what was typed could not be read as code, so parts of the picture may be missing." : `Much of this did not parse as ${LANGUAGE_NAMES[lang]}. Try setting the language by hand, in the code box.`);
   note.textContent = parts.join(" ");
 }
 const schedule = () => { clearTimeout(timer); timer = setTimeout(convert, 200); };
+
+// ---- code in 3D ------------------------------------------------------------
+// The same program as a garland that hangs around whoever looks at it (strand.js), on the stage of the paintings.
+let garland = null;       // { text, ir, stats, strands, from, hung }: what hangs there. from: the first strand that does, if the program is too long to begin at its start
+function hangCode(text, ir, { from = 0 } = {}) {
+  const { stats, strands } = strandsOf(ir), hung = hang({ strands: strands.slice(from) }), starts = lineStarts(text), before = garland;
+  garland = { text, ir, stats, strands, from, hung };
+  drawing++; box.replaceChildren(); current = null; clearTapped(); $("drawing").hidden = true; saveBtn.disabled = !hung.signs.length;
+  const tell = ({ kind, glyph, at, twice }) => {
+    const m = kind === "sprig" ? ["Sprig", "an import"] : MEANING[glyph || "fn"], line = lineOf(starts, at);
+    return `${m[0]}: ${m[1]}. Line ${line + 1}, “${clip(text.slice(starts[line], starts[line + 1] ?? text.length), 60)}”.${twice ? " It is part of a run that occurs more than once." : ""}`;
+  };
+  studio.weave({ hung, tell, shared: mode === "read" && !!gh.where && text === gh.put }, { anew: !before || before.from !== from || (mode === "read" && before.text !== text && document.activeElement !== code) });      // someone who types keeps the side they look from
+  fillJump(outline(ir));
+  return garland;
+}
+const NOTHING = { hung: { lines: [], signs: [], held: 0, left: 0 }, tell: () => "" };      // until there is a program to show
+// The strand of the function that is defined at this place in the text, or the first one of the class. -1 if nothing hangs there: a class can be empty.
+const strandAt = (at) => garland.strands.findIndex((s) => ((s.fn && s.at === at) || (s.cls && s.cls.at === at)) && (s.fn || s.items.some((i) => i.rows)));
+// Go there. A strand that found no room gets it now: the garland then begins with it.
+function goTo(at) {
+  const { strands, ir, text } = garland, nth = strandAt(at), find = () => garland.hung.signs.find((o) => garland.from + o.of === nth);
+  if (nth < 0) return;
+  if (!find()) { hangCode(text, ir, { from: nth }); note.textContent = `From ${strands[nth].name || strands[nth].cls.name} on, ${count(garland.hung.held)} statements. To begin at the start again, jump to the first function.`; }
+  studio.visit(find());
+}
 
 // ---- from a motif back to its line ----------------------------------------
 function placeMarks() {
@@ -1254,7 +1308,16 @@ async function shareSound() {
   catch { studio.close(); field.value = url; field.hidden = false; field.focus(); field.select(); say(`Copy this link. ${holds}`); }
 }
 $("sound-share").addEventListener("click", shareSound);
-$("st-share").addEventListener("click", shareSound);
+$("st-share").addEventListener("click", () => (studio.program ? shareCode() : shareSound()));
+// Code in 3D has a link if it lies on GitHub: the address of the page then leads to it.
+async function shareCode() {
+  if (navigator.share) {
+    try { await navigator.share({ title: document.title, url: location.href }); return; }
+    catch (e) { if (e && e.name === "AbortError") return; }
+  }
+  try { await navigator.clipboard.writeText(location.href); studio.say("Link copied. It opens this file in 3D, straight from GitHub."); }
+  catch { studio.close(); $("gh-shared").textContent = location.href; }
+}
 // A link with a drawing or a painting in it: take the slices and the look from it. Returns whether the address held one.
 function openSharedSound() {
   const m = /^#(sound|painting)=(.*)$/.exec(location.hash);
@@ -1359,27 +1422,32 @@ $("kept-back").addEventListener("click", () => {
 addEventListener("storage", (e) => { if (shelf.mine(e.key)) { shelf.read(); showShelf(); } });      // painted, or deleted, in another window
 // Which parts of the page belong to a sound in 3D, and which to a flat one.
 function soundView() {
-  const sound = mode === "sound", space = inSpace();
+  const sound = mode === "sound", space = inSpace(), stage = onStage();
+  if (codeInSpace()) { if (!studio.program) studio.weave(NOTHING); } else if (studio.program) { garland = null; studio.weave(null); }
+  $("opt-space").hidden = sound;
+  if (codeInSpace()) $("opt-space").append(jump); else if (jump.parentElement !== $("dock-row")) $("dock-row").prepend(jump);      // a flat pattern can be long, so there the list stays in reach; the stage it would only cover
   $("sound-hint-solid").hidden = !space;
   $("sound-hint-flat").hidden = space;
   $("mic-start").hidden = space || !!ear || !!window.claude;
   $("opt-style").hidden = sound;                          // the styles are for code;
   $("opt-look").hidden = $("opt-layout").hidden = !sound || space;      // a flat sound has two looks and a layout of its own,
-  $("opt-all").hidden = $("pattern").hidden = space;      // and a painting has a stage in place of the page
+  $("opt-all").hidden = $("pattern").hidden = stage;      // and what is in 3D has a stage in place of the page
   $("drawing").hidden = true;
   const band = picked("look") === "ribbon";                // a ribbon has teeth of its own, and no frame to put them on
   $("opt-teeth").hidden = band; $("layout-what").textContent = band ? " · alignment, spacing, margins" : " · teeth, alignment, spacing, margins";
-  $("legend-solid").hidden = !space;
+  $("legend-solid").hidden = !space; $("legend-strand").hidden = !codeInSpace();
   const strip = $("kept"), before = space ? $("stage") : $("drawing");      // a flat drawing can be very long: there the strip is above it
   if (strip.previousElementSibling !== before) before.after(strip);
   showShelf();
-  saveBtn.textContent = space ? "Save" : "Save image";
-  $("read-hint").textContent = space ? "Every tile, bead and star means what it means in the flat drawing, which is one tap away: choose Flat at the top."
+  saveBtn.textContent = stage ? "Save" : "Save image";
+  $("read-hint").textContent = codeInSpace() ? "Step inside and tap a motif to go round it and to see its line. To look inside a statement, or to print the pattern on paper, choose Flat."
+    : space ? "Every tile, bead and star means what it means in the flat drawing, which is one tap away: choose Flat at the top."
     : sound ? "Read each frame left to right, then down. Tap a medallion or a bead to see its note: a held note is marked whole, from its medallion to its last bead. A long pattern is drawn in sections; on a phone, press and hold a section to keep it."
     : READ_HINT;
-  if (studio.shown !== space) studio.show(space);
+  if (studio.shown !== stage) studio.show(stage);
 }
 for (const r of document.querySelectorAll('input[name="draw"]')) r.addEventListener("change", () => { stopListening(); soundView(); saveDraft(); convert(); });
+for (const r of document.querySelectorAll('input[name="code-draw"]')) r.addEventListener("change", () => { soundView(); saveDraft(); ghRemember(); convert(); });
 for (const name of ["solid", "brush", "sky"]) for (const r of document.querySelectorAll(`input[name="${name}"]`)) r.addEventListener("change", () => saveDraft());
 $("st-thread").addEventListener("change", () => saveDraft());
 $("st-disco").addEventListener("click", () => saveDraft());
@@ -1511,10 +1579,10 @@ insideBox.addEventListener("close", () => { if (inside) shutInside(); });       
 // It sits beside Back to top while the pattern is on screen.
 const jump = $("jump");
 let jumpCount = 0, patternInView = !("IntersectionObserver" in self);
-function showJump() { jump.hidden = jumpCount < 2 || !patternInView; }
+function showJump() { jump.hidden = jumpCount < 2 || !(codeInSpace() || patternInView); }
 function fillJump(entries) {
   const p = current && current.pattern, known = p ? new Set(p.boxes.filter((b) => b.band).map((b) => b.at)) : new Set();
-  const list = (entries || []).filter((e) => known.has(e.at)), first = document.createElement("option");
+  const list = (entries || []).filter((e) => (codeInSpace() ? strandAt(e.at) >= 0 : known.has(e.at))), first = document.createElement("option");
   first.value = ""; first.textContent = "Jump to…";
   jump.replaceChildren(first, ...list.map((e) => { const o = document.createElement("option"); o.value = e.at; o.textContent = e.name; return o; }));
   jumpCount = list.length;
@@ -1522,6 +1590,7 @@ function fillJump(entries) {
 }
 if ("IntersectionObserver" in self) new IntersectionObserver((entries) => { patternInView = entries[entries.length - 1].isIntersecting; showJump(); }).observe(box);
 jump.addEventListener("change", () => {
+  if (codeInSpace()) { const at = jump.value; jump.value = ""; if (at !== "" && garland) goTo(+at); return; }
   const at = +jump.value, hit = jump.value !== "" && current && current.pattern.boxes.find((b) => b.band && b.at === at);
   jump.value = "";
   if (!hit) return;
@@ -1685,7 +1754,7 @@ for (const r of document.querySelectorAll('input[name="mode"]')) r.addEventListe
 // Outside Claude the page may fetch from other sites, so a pasted link can be
 // read directly: one request lists a repository, and each file is fetched
 // when its card comes into view. Inside Claude this part stays hidden.
-const gh = { where: null, listing: null, shown: 0, borrowed: false, texts: new Map(), thumbs: new Map(), open: null, ask: 0, run: 0, order: "path", filter: "" };   // ask: which link; run: which drawing of the gallery
+const gh = { where: null, listing: null, shown: 0, borrowed: false, texts: new Map(), thumbs: new Map(), open: null, put: null, ask: 0, run: 0, order: "path", filter: "" };   // put: the text that was put in the code box from there; ask: which link; run: which drawing of the gallery
 const PAGE = 48, THUMB_HEIGHT = 240;
 const ghForm = $("gh-form"), ghLink = $("gh-link"), ghPanel = $("gh-panel"), ghFiles = $("gh-files");
 function ghSay(words, warn = false) { const p = $("gh-status"); p.textContent = words; p.className = warn ? "hint warn" : "hint"; ghPanel.hidden = false; }
@@ -1694,6 +1763,7 @@ function ghRemember() {                    // the address then leads back to the
   if (!gh.where) return;
   const q = new URLSearchParams({ link: linkOf(gh.where) });
   if (gh.open && gh.where.kind !== "file") q.set("file", gh.open);
+  if (codeInSpace()) q.set("in", "3d");
   try { history.replaceState(null, "", "?" + q + location.hash); } catch { /* the view is unchanged; only the address is not updated */ }
   document.title = `${gh.open && gh.where.kind !== "file" ? gh.open.split("/").pop() + " · " : gh.where.kind === "file" ? gh.where.path.split("/").pop() + " · " : ""}${gh.where.owner}/${gh.where.repo} · See Your Slop`;
   $("gh-share").hidden = false; $("gh-shared").textContent = "";
@@ -1777,7 +1847,7 @@ async function ghOpen(file, { jump = true } = {}) {
     gh.open = file.path;
     for (const card of ghFiles.querySelectorAll(".file")) card.setAttribute("aria-pressed", String(card.file.path === file.path));
     pick("lang", file.lang);
-    show(text);
+    show(text); gh.put = code.value;
     ghRemember();
     if (jump) $("h-pattern").scrollIntoView({ block: "start" });
   } catch (e) { ghSay(e.shown ? e.message : `${file.path} could not be loaded.`, true); }
@@ -1798,7 +1868,7 @@ async function ghShow(link, { open = null, jump = true } = {}) {
       const text = await fetchFile(where, where.path);
       if (ask !== gh.ask) return;
       pick("lang", languageOf(where.path) || "auto");
-      show(text);
+      show(text); gh.put = code.value;
       ghSay(`Showing ${where.path} from ${where.owner}/${where.repo}.`);
       ghRemember();
       if (jump) $("h-pattern").scrollIntoView({ block: "start" });
@@ -1889,6 +1959,7 @@ function start(saved) {
   started = true;
   markSample();
   const shared = window.claude ? null : new URLSearchParams(location.search).get("link");
+  if (shared) pick("code-draw", new URLSearchParams(location.search).get("in") === "3d" ? "solid" : "flat");
   ghForm.hidden = !!window.claude;
   if (!openSharedSound()) studio.begin(typeof saved.painting === "string" ? saved.painting : "");      // a link with a sound drawing in it brings its own look and layout; otherwise the stage has what it had when the page was left
   setMode(modeInHash() || (shared ? "read" : saved.mode || (draft && draft.mode) || "read"));
@@ -1909,8 +1980,8 @@ const count = (n) => n.toLocaleString("en-US");
 let saveFile = null;                                  // (blob, name) -> Promise; set below, once it is known how this place saves
 function shutSave() { if (saveBox.close) saveBox.close(); else saveBox.removeAttribute("open"); }
 function openSave() {
-  const space = inSpace();
-  if (!saveFile || (space ? !studio.slices.length : !current)) return;
+  const space = onStage();
+  if (!saveFile || (space ? (studio.program ? !studio.program.hung.signs.length : !studio.slices.length) : !current)) return;
   $("save-flat").hidden = space; $("save-solid").hidden = !space;
   saveStatus.textContent = "";
   if (space) savePainting(); else saveDrawing();
@@ -1928,19 +1999,19 @@ function saveButton(b, label, make, failed) {
     b.disabled = false;
   };
 }
-// A painting: a picture of it as it is seen at this moment, and two 3D files.
+// A painting, or code in 3D: a picture of it as it is seen at this moment, and two 3D files.
 function savePainting() {
-  const [across, high, deep] = studio.stage.size(), metres = (n) => `${n < 10 ? n.toFixed(1) : Math.round(n)} m`, print = (n) => Math.max(1, Math.round(n / STITCH)), b = document.createElement("button");
-  $("save-what").textContent = "A picture: one PNG image of the painting as you see it now. Turn it first to choose the side.";
+  const [across, high, deep] = studio.stage.size(), metres = (n) => `${n < 10 ? n.toFixed(1) : Math.round(n)} m`, print = (n) => Math.max(1, Math.round(n / STITCH)), b = document.createElement("button"), code = !!studio.program, it = code ? "program" : "painting", stem = code ? "code-3d" : "sound-painting";
+  $("save-what").textContent = `A picture: one PNG image of the ${it} as you see it now. Turn it first to choose the side.`;
   b.type = "button"; saveList.replaceChildren(b);
-  saveButton(b, "Save the picture", async () => [await studio.picture(3200), "sound-painting.png"], "The picture could not be saved from here.");
-  $("save-model-what").textContent = `Or the painting itself: a GLB file with its colours, for Blender and most other 3D programs. It is as large as it was around you, ${metres(across)} by ${metres(deep)} and ${metres(high)} high.${window.claude ? " Inside Claude it is saved in a ZIP file." : ""}`;
+  saveButton(b, "Save the picture", async () => [await studio.picture(3200), `${stem}.png`], "The picture could not be saved from here.");
+  $("save-model-what").textContent = `Or the ${it} itself: a GLB file with its colours, for Blender and most other 3D programs. It is as large as it was around you, ${metres(across)} by ${metres(deep)} and ${metres(high)} high.${window.claude ? " Inside Claude it is saved in a ZIP file." : ""}`;
   saveButton($("save-model"), "Save the 3D model", async () => {
     const bytes = studio.model();
-    return window.claude ? [new Blob([zipOf("sound-painting.glb", bytes)], { type: "application/zip" }), "sound-painting-3d.zip"] : [new Blob([bytes], { type: "model/gltf-binary" }), "sound-painting.glb"];
+    return window.claude ? [new Blob([zipOf(`${stem}.glb`, bytes)], { type: "application/zip" }), code ? "code-3d.zip" : "sound-painting-3d.zip"] : [new Blob([bytes], { type: "model/gltf-binary" }), `${stem}.glb`];
   }, "The 3D model could not be saved from here.");
-  $("save-print-what").textContent = `Or an STL file for a 3D printer. It has no colours. One stitch is a millimetre, so it comes out ${print(across)} by ${print(deep)} mm and ${print(high)} mm high; it will need supports.${studio.unthreaded ? " The black thread is in it all the same: it holds the patterns together." : ""}${studio.ornate ? " The ornaments have a solid middle in it, which holds their parts." : ""}${studio.strokes > 1 ? ` Its ${studio.strokes} strokes do not touch unless you crossed them, so they can come out as separate pieces.` : ""}`;
-  saveButton($("save-print"), "Save it for a 3D printer", async () => [new Blob([studio.print()], { type: "model/stl" }), "sound-painting.stl"], "The file for the printer could not be saved from here.");
+  $("save-print-what").textContent = `Or an STL file for a 3D printer. It has no colours. One stitch is a millimetre, so it comes out ${print(across)} by ${print(deep)} mm and ${print(high)} mm high; it will need supports.${studio.unthreaded ? " The black thread is in it all the same: it holds the patterns together." : ""}${studio.ornate && !code ? " The ornaments have a solid middle in it, which holds their parts." : ""}${code ? " Its functions do not touch, so they come out as separate pieces." : studio.strokes > 1 ? ` Its ${studio.strokes} strokes do not touch unless you crossed them, so they can come out as separate pieces.` : ""}`;
+  saveButton($("save-print"), "Save it for a 3D printer", async () => [new Blob([studio.print()], { type: "model/stl" }), `${stem}.stl`], "The file for the printer could not be saved from here.");
 }
 function saveDrawing() {
   const { pattern } = current;

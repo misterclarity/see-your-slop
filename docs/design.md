@@ -293,7 +293,7 @@ In stitches and ornaments a thin black thread leads from one sound to the next. 
 
 The ribbon needed care in bends. Each row of it goes the way the path goes, taken as the mean over a stretch that is longer the further out the row lies. The cloth then fans out round a bend and falls in even pleats, where it would otherwise fold over itself at the edge. What is still too close to the middle of a bend is drawn in.
 
-**The stage** (`stage.js`) is an A-Frame scene with components of its own: the eye, the painting, the needle, a room of chart paper, the night and the disco. A-Frame 1.8.0 is loaded from jsDelivr the first time a sound is drawn in 3D, and the browser checks that the file is the one that was tested. It is not loaded for code.
+**The stage** (`stage.js`) is an A-Frame scene with components of its own: the eye, the painting, the needle, a room of chart paper, the night and the disco. A-Frame 1.8.0 is loaded from jsDelivr the first time something is drawn in 3D, and the browser checks that the file is the one that was tested. For flat drawings it is not loaded.
 
 - **The eye.** On a phone or tablet the view follows the sensors of the device, whichever way it is held. An iPad or iPhone asks the person first, and only in a tap, so it is asked on Paint in 3D. For the picture to stand upright the page has to know how it is shown turned on the device, and browsers say that in ways that do not agree: Safari counts the angle of an iPad's screen from landscape, while the iPad's sensors count from portrait. So two values are compared, and where they differ or one is missing, gravity says which side is up. Without sensors, or if they are refused, a finger turns the view. With a mouse, dragging turns it, and a click hands the mouse over so that it steers without being held. The arrow keys work too. In a headset the view is that of the head.
 - **Moving.** Two fingers take the painter through the space, along the middle of the view: brought twice as far apart, they go two metres forward, so that one wide pinch reaches a pattern five metres away, and brought together again they go back. How far they go does not depend on what lies ahead, so one can come close to a pattern and also pass through it. A hand is never quite still, so the fingers have to move ten pixels before they count, and while there are two they do not turn the view. Of more than two the last two count, because a thumb that holds the tablet may lie on the glass. The mouse wheel, a pinch on a trackpad and the plus and minus keys do the same. The painter can go nearly 13 metres from the start each way; the room is large enough for what is painted from there.
@@ -357,6 +357,35 @@ A sound file can be painted with as it plays. A sound nobody has painted, from a
 
 **What was tried.** The turning of a tablet was tried with made-up angles, worked out from the web's definition of them apart from the page's own code: held upright and on either side, the view goes where it points to within a degree and a half. A tune played into a made-up microphone while the tablet turned was laid, on average, within three hundredths of a degree a slice of the speed it turned at. The headset was an emulator, and GLB files were read without a complaint by the Khronos validator. On a real iPad Pro the first version drew the world turned by a quarter, because of the screen's angle described above; what Safari says on an iPad, held each of four ways, is now part of the walk-through, and on the iPad the view goes the right way. Pinches were tried with made-up fingers on the made-up tablet: they go as far as they should, and what is painted before and after lies around its own place. On the iPad they work well. How fast the night and the disco are drawn was not measured on a real device: the drawing here was done without a graphics card, where the night took about twice as long as the day, and the disco 15 to 20% longer than the night. Not tried: a real iPhone, Android device or headset, and a real print.
 
+### Code in 3D
+
+The flat pattern taken off the page and hung in the air around whoever looks at it: a garland (`strand.js`). It hangs on the stage described above, in the same three patterns, by day, by night and in the disco. It is made from the statements and motifs of Code detail (`strandsOf` in `pattern.js`), so a motif means the same in both.
+
+| In the garland | What it says |
+| --- | --- |
+| a strand | one function: it opens with the star, with a dot for each parameter. Code outside any function is a plain strip with a dotted edge |
+| from left to right | the order in which the code is read |
+| a wreath | a loop |
+| nearer to the eye | inside another block, five stitches for every block |
+| lines along a ribbon; gates and coloured string in the other patterns | the frames of the flat drawing, in the same colours |
+| how far the stitches stand out | how much there is in the statement: fewer than 5 syntax nodes, fewer than 10, fewer than 20, or more |
+| on black, or in a black cage | a run of statements that occurs more than once |
+| ground and teeth | the colours of the function's name; the methods of a class share a ground in the colours of the class |
+
+**Wreaths.** In a loop reading does not go on to the right, it starts again; so of all blocks a loop is the one that is round. The ring stands on the strand above the sign of the loop and is read clockwise from the bottom, where it is held. A loop inside the loop is a smaller wreath on the outside of the first. A ring is as small as its motifs, its frames and the wreaths on it allow, and the strand makes room, so that no wreath lies on another or on a motif. No more than two stand on each other. A loop that is deeper, or that would need more than 288 stitches around, stays in line in a red frame like the other blocks.
+
+**Where it hangs.** A short program hangs 4.6 metres from the eye, a long one up to 12, so that the whole is about as high as it is wide. It begins to the left, a little below the eye. What does not fit in one round hangs below it in the next, as high as there is room for under what is above, and never steeper than one in six. The cloth leans back to face the eye; seen at that slant two rounds need more height between them, and get it.
+
+**Its end.** The room holds a garland 18.3 metres high, and the disco's table has places for 960 signs. A program with 260 statements and 16 wreaths hangs there whole. A longer one is cut at the end; the page says how many statements hang there, and a jump to a function beyond the cut hangs the garland up again from that function on.
+
+**One stage for two things.** A motif has a number where a painting has the number of a slice. So the material, the table of the disco, the tap on a symbol and the 3D files need not know which of the two they are given. In the disco the pulse runs through the program in the order it is read. Each side has a look of its own, and finds it again when the page turns back to it; while a program is shown the painting waits.
+
+**In ornaments** a motif has to be readable from every side, and those of code are not as even as a medallion. One that looks the same from all four sides is there three times, crossed; one that is only even from left to right, or only from top to bottom, twice, sharing the line that it is even about. The black outline of a motif is left out where there is enough colour without it, because from the side it would hide the colour.
+
+**On the page.** Flat or In 3D is chosen above the pattern. The jump list goes with it: it steps inside and stands before the function, with what follows to the right. A tap on a motif goes round it and shows its line. While somebody types, the garland is hung up again after every change and is seen from the same side as before.
+
+**What was tried.** 164 files, those of this site and of Python's library, were hung up: none failed, and each of their 5,938 functions and classes was reached by the list. The largest garland of ribbon is 1.7 million triangles, four tenths more than the longest painting. As for the disco, how fast that is drawn was not measured on a real device.
+
 ### Saving a picture
 
 The picture on screen is about 1,200 pixels wide whatever the page width, which is 10 to 30 pixels a cell and as few as 6 for a long file. That is too coarse to zoom into, so Save image draws the pattern again (`saveParts` in `pattern.js`).
@@ -390,7 +419,7 @@ The share of motifs that sit in a run of four statements which occurs more than 
 - **What is shown.** Files ending in `.py`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts` and `.tsx`, in path order, 48 at a time. Installed or built code (`node_modules`, `vendor`, `dist`, `build`, virtual environments, `.min.js`, `.d.ts`) is left out and can be switched on.
 - **Thumbnails** (`thumb.js`). The whole of each file's pattern at 40 cells wide, in the chosen style, fitted into 140 by 240 pixels. The pattern is cut into columns that stand side by side, like the pages of a chart book. A short file is drawn at 3, 2 or 1 pixels a cell. A long one is shrunk, several cells to a pixel, down to one sixth; each pixel takes the commonest ink of its block. Only a file too long even for that is cut off, and its card says how much is shown. A thumbnail is kept once drawn, so sorting and filtering do not fetch or draw again.
 - **Order and filter.** By folder (path order) or largest first (by size in bytes, which GitHub's listing gives without fetching). The filter matches any part of the path.
-- **Sharing.** The page's address takes `?link=` with the GitHub link and `&file=` with the open file, and opens the same view when loaded. "Share this view" opens the phone's share sheet where there is one and otherwise copies the address. The page title names the repository and file. `tools/icons.mjs` draws the site icon and the preview picture that link cards show; the preview's address in the page's `og:image` tag is the GitHub Pages one.
+- **Sharing.** The page's address takes `?link=` with the GitHub link, `&file=` with the open file and `&in=3d` if it is shown in 3D, and opens the same view when loaded. "Share this view" opens the phone's share sheet where there is one and otherwise copies the address. The page title names the repository and file. `tools/icons.mjs` draws the site icon and the preview picture that link cards show; the preview's address in the page's `og:image` tag is the GitHub Pages one.
 - **Inside Claude** a page may not fetch from other sites, so the link box is hidden there.
 
 ## The motif editor
@@ -428,7 +457,7 @@ The pattern is always drawn from the Python that the program writes, through the
 
 ### What the page keeps
 
-The program is kept as a draft in the browser's local storage, and with it the layout chosen for sound drawings and whether they are drawn in 3D or flat. Paintings, and what was sung to be drawn flat, are kept there too, each by itself (see Sound in 3D). A sound itself is never kept. Across a reload for a new version of the page, the host keeps the code box, the choices and the program.
+The program is kept as a draft in the browser's local storage, and with it the layout chosen for sound drawings, whether code and sounds are drawn in 3D or flat, and the look of each in 3D. Paintings, and what was sung to be drawn flat, are kept there too, each by itself (see Sound in 3D). A sound itself is never kept. Across a reload for a new version of the page, the host keeps the code box, the choices and the program.
 
 ## Loading
 
@@ -444,3 +473,4 @@ The page is one HTML file and a handful of scripts that import each other. They 
 - Private repositories cannot be read: there is no sign-in.
 - A file's pattern cannot be read back into code. The picture of one statement can be, in the tests; the page does not offer it yet.
 - The editor has no classes, try, break, continue or imports.
+- Look inside is offered in the flat drawing only.

@@ -16,6 +16,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import struct
 import sys
 import tempfile
@@ -520,6 +521,79 @@ with sync_playwright() as pw:
     check(beats[0] == beats[2] and page.evaluate(f"{DISCO}.lights.dials.disco.value") == 1 and page.evaluate(f"{DISCO}.lights.dials.dance.value") == 0 and still[0] < 0.05 and still[1] > 2 and words(page) == "This device asks for less motion, so the disco stands still.", "the disco: it stands still where less motion is asked for, and says why", [beats, still, words(page)])
     page.close(); context.close()
 
+    # ---- code in 3D: the program as a garland on the same stage, with its own look, its own words and a way to every function
+    SIGNS = """() => { const camera = %s.el.sceneEl.camera, r = document.getElementById('stage-hand').getBoundingClientRect(), v = new AFRAME.THREE.Vector3(), c = camera.getWorldPosition(new AFRAME.THREE.Vector3());
+      return [...%s.parts.values()].flatMap((m) => m.userData.crowd).sort((a, b) => a.slice - b.slice).map((o) => { v.set(...o.at); const far = v.distanceTo(c); v.project(camera); return { slice: o.slice, kind: o.kind, x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height, far, ahead: v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1 }; }); }""" % (EYE, PAINTING)
+    LONG = (ROOT / "site" / "sound.js").read_text()
+    context, page = new(380, 620, touch=True)
+    context.route("https://raw.githubusercontent.com/**", lambda route: route.fulfill(status=200, content_type="text/plain; charset=utf-8", headers={"access-control-allow-origin": "*"}, body=LONG))
+    page.goto(URL); page.wait_for_selector("#pattern img", timeout=30000)
+    before = stats(page); page.click("label[for='code-solid']"); ready(page); page.wait_for_function(f"() => {PAINTING}.parts.size > 5 && !{PAINTING}.waiting.length", timeout=20000)
+    shapes = page.evaluate(SHAPES)
+    check(page.is_visible("#stage") and not page.is_visible("#pattern") and not page.is_visible("#opt-all") and stats(page) == before and shapes.count("code ribbon") == shapes.count("|") + 1 and page.inner_text("#stage-open") == "Step inside" and not page.is_visible("#stage-example") and words(page) == "", "code in 3D: the program is on the stage, and the counts stay what they were", [stats(page), before, words(page)])
+    check(page.is_checked("#sky-night") and page.is_checked("#solid-ribbon") and "program" in page.get_attribute("#stage-hand", "aria-label"), "code in 3D: the first time it is a ribbon that glows in the dark")
+    check(page.evaluate("JSON.parse(localStorage.getItem('see-your-slop:draft:v1')).space.code.draw") == "solid", "code in 3D: the choice is kept at once")
+    check(page.evaluate("[...document.querySelectorAll('#legend > div')].filter((d) => !d.hidden).map((d) => d.id)") == ["legend-strand", "legend-code"] and page.evaluate("document.getElementById('jump').parentElement.id") == "opt-space" and page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") == 0, "code in 3D: it has its part of the reading guide, and the list of functions stands beside the switch")
+    page.click("#stage-open"); page.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000); page.wait_for_timeout(300)
+    page.click("#st-more"); shown = page.evaluate("[...document.querySelectorAll('#st-main > button, #st-brush, #st-sky, #st-mix-tick, #st-thread-tick')].filter((e) => e.getClientRects().length).map((e) => e.id)"); page.click("#st-more")
+    check(shown == ["st-view", "st-disco", "st-save", "st-more", "st-sky"] and "Tap a symbol to go round it." in words(page) and "paint" not in words(page), "code in 3D: what belongs to painting is not offered", [shown, words(page)])
+    tablet = Tablet(context, page, 380, 620, 0)
+    signs = page.evaluate(SIGNS); star = next(o for o in signs if o["kind"] == "star" and o["ahead"])
+    tablet.fingers("touchStart", (1, star["x"], star["y"])); time.sleep(0.04); tablet.fingers("touchEnd"); page.wait_for_timeout(1600); held = page.evaluate(HELD)
+    check(held and held["slice"] == star["slice"] and held["off"] < 0.03 and (said := re.match(r"Star: a function starts\. Line (\d+), “(def \w+\(.*\):)”\. Drag to go round it, pinch to move on\.", words(page))) and page.input_value("#code").split("\n")[int(said[1]) - 1] == said[2], "code in 3D: a tapped motif is in the middle, and the words say what it is and give its line", [held, star, words(page)])
+    tablet.pinch(100, 160); page.wait_for_timeout(500); check(page.evaluate(HELD) is None, "code in 3D: a pinch lets it go")
+    page.click("#stage-close"); page.wait_for_timeout(300)
+    # every function can be reached: one then stands before it
+    names = page.evaluate("[...document.getElementById('jump').options].slice(1).map((o) => o.textContent)"); page.select_option("#jump", label=names[-1]); page.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000); page.wait_for_timeout(500)
+    stars = [o for o in page.evaluate(SIGNS) if o["kind"] == "star"]; there = stars[len(names) - 1]
+    check(names == ["load_items", "total_value", "low_stock", "report"] and there["ahead"] and 2.5 < there["far"] < 3.6 and abs(there["y"] - 310) < 60 and "report" in words(page), "code in 3D: Jump to stands before the function", [names, there, words(page)])
+    page.click("#stage-close"); page.wait_for_timeout(300)
+    # the patterns; and each side of the page has a look of its own, which is there again the next time
+    page.click("label[for='solid-stitches']"); page.click("#st-thread"); page.wait_for_function(f"() => !{PAINTING}.waiting.length", timeout=15000); stitched = page.evaluate(SHAPES)
+    check(stitched.count("code stitches unthreaded") == stitched.count("|") + 1 and page.is_visible("#st-thread-tick"), "code in 3D: the other patterns, with the black thread or without")
+    page.click("label[for='mode-sound']"); page.wait_for_timeout(300); sound = [page.is_checked("#sky-paper"), page.is_checked("#solid-ribbon"), page.is_checked("#st-thread"), page.evaluate(SHAPES), page.is_visible("#stage"), page.inner_text("#stage-open")]
+    page.click("label[for='mode-read']"); page.wait_for_function(f"() => {PAINTING}.parts.size > 5 && !{PAINTING}.waiting.length", timeout=15000); code = [page.is_checked("#sky-night"), page.is_checked("#solid-stitches"), page.evaluate(SHAPES) == stitched]
+    check(sound == [True, True, True, "", True, "Paint in 3D"] and code == [True, True, True], "code and sound: each has a look of its own on the one stage", [sound[:3] + sound[4:], code])
+    page.click("label[for='sky-paper']"); page.wait_for_timeout(200); page.reload(); ready(page); page.wait_for_function(f"() => {PAINTING}.parts.size > 5 && !{PAINTING}.waiting.length", timeout=20000)
+    check(page.is_checked("#code-solid") and page.is_checked("#sky-paper") and page.evaluate(SHAPES) == stitched, "code in 3D: the choice and the look are kept in this browser")
+    # a painting that is opened from a link meanwhile comes in its own look, and leaves the program's alone
+    link = page.evaluate("async () => { const { example } = await import('./example.js'), { packPainting } = await import('./painting.js'), e = example(); return packPainting({ ...e, looks: e.looks.map(() => 2) }, { thread: false, night: true, disco: true }); }")
+    page.evaluate("(letters) => { location.hash = '#painting=' + letters; }", link); page.wait_for_function(f"() => document.getElementById('mode-sound').checked && {PAINTING}.parts.size > 5 && !{PAINTING}.waiting.length", timeout=20000)
+    came = [page.is_checked("#solid-ornaments"), page.is_checked("#sky-night"), page.get_attribute("#st-disco", "aria-pressed"), page.is_checked("#st-thread")]; page.click("label[for='mode-read']"); page.wait_for_function(f"() => [...{PAINTING}.parts.values()].some((m) => m.userData.key.startsWith('code')) && !{PAINTING}.waiting.length", timeout=20000)
+    check(came == [True, True, "true", False] and [page.is_checked("#solid-stitches"), page.is_checked("#sky-paper"), page.get_attribute("#st-disco", "aria-pressed")] == [True, True, "false"], "code in 3D: a painting from a link comes in the look it was left in", came)
+    # little code, or none: a class without methods can be reached too, one without anything in it is not offered, and an empty stage has no way in
+    page.click("#code-box summary"); page.fill("#code", "import os\n\nclass Kept(Exception):\n    '''Why.'''\n\nclass Both:\n    size = 1\n    def grow(self, by):\n        self.size += by\n"); page.wait_for_function("() => document.getElementById('jump').options.length === 4", timeout=5000)
+    names = page.evaluate("[...document.getElementById('jump').options].slice(1).map((o) => o.textContent)"); page.select_option("#jump", label="Kept"); page.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000); page.wait_for_timeout(300); said = words(page); page.click("#stage-close"); page.wait_for_timeout(200)
+    page.fill("#code", ""); page.wait_for_function(f"() => !{PAINTING}.parts.size", timeout=5000)
+    check(names == ["Kept", "Both", "Both · grow"] and said == "Hatch: docstring. Line 4, “'''Why.'''”." and not page.is_visible("#stage-open") and page.is_disabled("#save") and not page.is_visible("#jump"), "code in 3D: classes without methods, and no code at all", [names, said])
+    page.click("button[data-sample]:nth-of-type(1)"); page.wait_for_function(f"() => {PAINTING}.parts.size > 5 && !{PAINTING}.waiting.length", timeout=20000)
+    # the files
+    page.click("#save"); page.wait_for_selector("#save-box[open]", timeout=5000)
+    with page.expect_download(timeout=60000) as got_file:
+        page.click("#save-parts button")
+    with page.expect_download(timeout=60000) as got_model:
+        page.click("#save-model")
+    with page.expect_download(timeout=60000) as got_print:
+        page.click("#save-print")
+    names = [g.value.suggested_filename for g in (got_file, got_model, got_print)]; model, stl = (pathlib.Path(g.value.path()).read_bytes() for g in (got_model, got_print)); gltf = json.loads(model[20:20 + struct.unpack("<I", model[12:16])[0]]); corners = sum(gltf["accessors"][q["indices"]]["count"] for m in gltf["meshes"] for q in m["primitives"])
+    shown = page.evaluate(f"[...{PAINTING}.parts.values()].reduce((n, m) => n + m.geometry.index.count, 0)")
+    check(names == ["code-3d.png", "code-3d.glb", "code-3d.stl"] and corners == shown > 10000 and struct.unpack("<I", stl[80:84])[0] > 3000 and "of the program" in page.inner_text("#save-what") and "Its functions do not touch" in page.inner_text("#save-print-what"), "code in 3D: it is saved as a picture, as a model and for a printer, and what is saved is the program", [names, corners, shown, struct.unpack("<I", stl[80:84])[0]]); page.click("#save-close")
+    # a link to a long file on GitHub: it opens in 3D, holds what there is room for, and the rest can be reached
+    page.goto(URL + "?link=https://github.com/demo/code/blob/main/long.js&in=3d"); ready(page); page.wait_for_function("() => document.getElementById('note').textContent.includes('hang here')", timeout=20000); told = page.inner_text("#note")
+    page.wait_for_function(f"() => {PAINTING}.parts.size > 20 && !{PAINTING}.waiting.length", timeout=30000)
+    check(re.search(r"The first \d+ statements hang here, which is all the room can hold\.", told) and page.is_checked("#code-solid"), "code in 3D: of a long file it shows what there is room for, and says so", told)
+    page.click("#stage-open"); page.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000); page.click("#st-more"); page.click("#st-share"); page.wait_for_timeout(400); link = page.evaluate("navigator.clipboard.readText()")
+    check(link.endswith("?link=https%3A%2F%2Fgithub.com%2Fdemo%2Fcode%2Fblob%2Fmain%2Flong.js&in=3d") and words(page).startswith("Link copied."), "code in 3D: Share link is the address of the file", [link, words(page)])
+    page.click("#stage-close"); page.wait_for_timeout(200); page.select_option("#jump", label="packSound"); page.wait_for_function("() => document.getElementById('note').textContent.startsWith('From packSound on, ')", timeout=20000); page.wait_for_function(f"() => {EYE}.inside && !{EYE}.move && !{PAINTING}.waiting.length", timeout=30000); page.wait_for_timeout(400)
+    first = page.evaluate(SIGNS)[0]
+    check(first["kind"] == "star" and first["ahead"] and 2.4 < first["far"] < 3.8 and "packSound" in words(page), "code in 3D: a function that found no room gets it when one jumps to it", [first, words(page)])
+    page.click("#stage-close"); page.wait_for_timeout(200); page.click("label[for='code-flat']"); page.wait_for_selector("#pattern img", timeout=30000)
+    check("in=3d" not in page.evaluate("location.search") and page.is_visible("#pattern") and not page.is_visible("#stage"), "Flat: the page is as it was", page.evaluate("location.search"))
+    # what is written with motifs hangs there too, and grows
+    page.goto(URL + "#write"); page.wait_for_selector("#editor", timeout=15000); page.click("label[for='code-solid']"); ready(page); page.wait_for_function(f"() => {PAINTING}.parts.size > 1 && !{PAINTING}.waiting.length", timeout=20000)
+    check(page.evaluate(SHAPES).count("code ") > 1 and page.inner_text("#note").startswith("Drawn from your program."), "code in 3D: so does a program that is written with motifs", page.inner_text("#note"))
+    page.close(); context.close()
+
     # ---- a computer: the mouse, a sound file, the brush that is pressed
     context, desk = new(640, 480)
     desk.goto(URL + "#sound"); ready(desk)
@@ -695,6 +769,13 @@ with sync_playwright() as pw:
         worn.click("#st-go"); worn.wait_for_timeout(400); _, got = painted(worn)
         steps = [b - a for a, b in zip(got["yaw"], got["yaw"][1:])] if got else [0]
         check(got and len(got["strokes"]) == 1 and abs(sum(steps) / len(steps) - 3) < 1.2 and got["yaw"][0] > 25, "headset: it paints where the head points", got and got["yaw"])
+        # a program is only looked at: no microphone, and the grip leaves alone what was painted before
+        worn.click("#stage-close"); worn.click("label[for='mode-read']"); worn.click("label[for='code-solid']"); worn.wait_for_function(f"() => {PAINTING}.parts.size > 5 && !{PAINTING}.waiting.length", timeout=20000)
+        worn.click("#stage-open"); worn.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000); worn.click("#st-headset"); worn.wait_for_function(f"() => {EYE}.worn", timeout=15000)
+        worn.evaluate("headset.controllers.right.updateButtonValue('squeeze', 1)"); worn.wait_for_timeout(400); worn.evaluate("headset.controllers.right.updateButtonValue('squeeze', 0)"); worn.wait_for_timeout(300)
+        around = worn.evaluate(f"[{PAINTING}.parts.size > 5, document.getElementById('stage').classList.contains('painting')]"); worn.evaluate("(async () => { await document.querySelector('a-scene').exitVR(); })()"); worn.wait_for_function(f"() => !{EYE}.worn", timeout=10000)
+        worn.click("#stage-close"); worn.click("label[for='mode-sound']"); worn.wait_for_timeout(600)
+        check(around == [True, False] and worn.evaluate(strokes) == 1 and not errors, "headset: a program hangs there too, and the painting is as it was", [around, worn.evaluate(strokes), errors[:2]])
         worn.close(); context.close()
     else:
         print("left out: the headset (run npm ci to get its stand-in)")
@@ -727,7 +808,7 @@ with sync_playwright() as pw:
     check(stats(away)[2] == "8notes", "no A-Frame: the flat drawing still works", stats(away))
     away.close(); context.close()
     context, plain = new(520, 420, watched=False, script=MAKER + "const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...more) { return /webgl/.test(kind) ? null : get.call(this, kind, ...more); };")
-    plain.goto(URL + "#sound"); plain.wait_for_function("() => document.getElementById('stage-say').textContent === 'This browser cannot draw in 3D. Draw the sound flat instead.'", timeout=15000)
+    plain.goto(URL + "#sound"); plain.wait_for_function("() => document.getElementById('stage-say').textContent === 'This browser cannot draw in 3D. Choose Flat instead.'", timeout=15000)
     check(plain.evaluate("typeof AFRAME") == "undefined", "no WebGL: A-Frame is not even loaded")
     plain.close(); context.close()
 

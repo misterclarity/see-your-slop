@@ -499,7 +499,7 @@ export const LAYOUT = { teeth: "top", align: "left", spacing: 1, between: 2, mar
 /** The values the page offers for each. */
 export const LAYOUTS = { teeth: ["top", "around"], align: ["left", "centre", "right", "justify"], spacing: [1, 1.5, 2], between: [2, 6, 12], margin: [0, 3, 6] };
 // The teeth of a rail: how deep the tooth is at each place along it, over and over. More different notes in a phrase, bigger teeth.
-const TEETH = [[1, 0], [1, 2, 1, 0], [1, 2, 3, 2, 1, 0]];
+export const TEETH = [[1, 0], [1, 2, 1, 0], [1, 2, 3, 2, 1, 0]];
 
 /**
  * The looks of a flat sound drawing. "line": the sounds in a row on paper, the tune as a line below. "woven": the same

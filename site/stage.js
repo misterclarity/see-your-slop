@@ -116,6 +116,7 @@ function components(AFRAME) {
       this.trail = [];                                 // where the eye looked in the last seconds, and from where
       this.keys = new Set();
       this.handled = -1e9;                             // when the view was last turned or moved by hand
+      this.lean = 0.3;                                 // how far from above the view from outside begins, in radians
       this.a = new T.Vector3(); this.b = new T.Vector3(); this.q = new T.Quaternion(); this.e = new T.Euler(); this.m = new T.Matrix4(); this.r = new T.Quaternion();
       const scene = this.el.sceneEl, o = this.el.object3D;
       // In a headset the pose of the head is the camera's: nothing may be added to it. So the painter is back at the start, and walks on their own feet.
@@ -218,12 +219,12 @@ function components(AFRAME) {
       // Not out of the room. Holding on to something can have taken the painter a little further; from there they can only come back.
       EYE.forEach((start, q) => { const most = Math.max(ROAM * STITCH, Math.abs(this.eye.getComponent(q) - start)); this.goal.setComponent(q, start + clamp(this.goal.getComponent(q) - start, -most, most)); });
     },
-    /** Hold on to something: it stays in the middle of the view, which goes round it. `at` its middle, `size` how far it reaches from there, in metres, and the slice it belongs to. */
-    hold({ at, size, slice }) {
+    /** Hold on to something: it stays in the middle of the view, which goes round it. `at` its middle, `size` how far it reaches from there, in metres, and the slice it belongs to. `front`: from outside, go in to the side of it that is seen from the start. */
+    hold({ at, size, slice, front = false }) {
       if (this.worn) return;
       const o = this.el.object3D, camera = this.el.sceneEl.camera, wide = Math.tan(camera.fov * Math.PI / 360) * Math.min(1, camera.aspect), from = o.position.distanceTo(this.a.set(...at));
       if (!this.inside) {                              // from outside: in to where it is, looking the same way
-        const way = this.b.set(0, 0, -1).applyQuaternion(o.quaternion);
+        const way = front ? this.b.set(at[0] - EYE[0], at[1] - EYE[1], at[2] - EYE[2]).normalize() : this.b.set(0, 0, -1).applyQuaternion(o.quaternion);
         this.yaw = this.want.yaw = Math.atan2(way.x, -way.z); this.pitch = this.want.pitch = Math.asin(clamp(way.y, -1, 1));
         this.go(true);
       }
@@ -241,6 +242,14 @@ function components(AFRAME) {
       if (slowly && this.inside && !this.worn && !calm() && this.eye.distanceToSquared(to) > 1e-4) this.move = { p: o.position.clone(), q: o.quaternion.clone(), t: 0, takes: 900 };
       this.eye.copy(to); this.goal.copy(to);
     },
+    /** Stand before something, so many metres from it on the side of the start and as high as it is, and look at it. */
+    face(at, far) {
+      if (this.worn) return;
+      const x = at[0] - EYE[0], z = at[2] - EYE[2], long = Math.hypot(x, z) || 1, yaw = Math.atan2(x, -z);
+      this.stand([x - x / long * far, at[1] - EYE[1], z - z / long * far].map((v) => v / STITCH), true);
+      if (this.byTurning && this.zero !== null) this.zero += yaw - this.yaw;      // the device says how high it looks, and now this way is ahead
+      this.yaw = this.want.yaw = yaw; if (!this.byTurning) this.pitch = this.want.pitch = 0;
+    },
     /** Go inside or outside. `at`: the painting, as whole() of slop-painting tells it, to have in view from outside. */
     go(inside, at, slowly) {
       const o = this.el.object3D;
@@ -252,7 +261,7 @@ function components(AFRAME) {
     },
     frame({ middle, balls }, home) {
       const o = this.orbit, camera = this.el.sceneEl.camera, tall = Math.tan(camera.fov * Math.PI / 360), wide = tall * camera.aspect;
-      if (home) { const x = this.eye.x - middle.x, z = this.eye.z - middle.z; o.round = (Math.hypot(x, z) > 0.8 ? Math.atan2(x, z) : 0) + 0.45; o.high = 0.3; o.spin = true; }
+      if (home) { const x = this.eye.x - middle.x, z = this.eye.z - middle.z; o.round = (Math.hypot(x, z) > 0.8 ? Math.atan2(x, z) : 0) + 0.45; o.high = this.lean; o.spin = true; }
       // As near as it can be while all of it stays in view, from whichever side it is seen as it goes round.
       const c = Math.cos(o.high), s = Math.sin(o.high);
       let far = 0;
@@ -614,6 +623,10 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
     /** Go round one thing (see hold in slop-eye), and let go of it. */
     hold(thing) { eye.hold(thing); },
     letGo() { eye.release(); },
+    /** Stand before something and look at it. */
+    face(at, far = 3) { eye.face(at, far); },
+    /** How far from above the view from outside begins, in radians. */
+    set lean(high) { eye.lean = high; },
     /** Night, or day. */
     night(on, { slowly = true } = {}) { night.fall(on, slowly); },
     /** The disco, on or off; and the time it keeps, in slices from beat to beat (beatOf in sound.js), or null for its own. */

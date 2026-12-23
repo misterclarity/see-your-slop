@@ -6,6 +6,7 @@ Reads Python, JavaScript and TypeScript as cross-stitch style patterns, and writ
 - **From GitHub.** A repository link gives a gallery with the whole of each code file as a small pattern; sort it by size, filter it by name, and tap a file to draw it in full. A link to a folder or to a single file works too. The address of the page then leads back to the same view, so it can be shared.
 - **Long patterns.** A jump list goes straight to any function or class, tapping a motif shows the line it was drawn from, and the reading guide can be hidden so the picture takes the whole width.
 - **Look inside.** Tap a motif and choose Look inside to see its statement drawn with nothing left out: a tile for every character, a square for every whole number, and lines that show names, words, text and brackets. Tap a tile to see which character it is.
+- **Code in 3D.** The same pattern taken off the page: a garland that hangs around you, by day, glowing under the stars, or in the disco. Every function is a ribbon that opens with its star, a loop is a wreath that stands on it, and what lies inside another block comes nearer. Step inside, tap a motif to go round it and to see its line, and jump to any function. It is saved as a picture, as a 3D model or for a 3D printer, and a file on GitHub can be shared as a link that opens it in 3D.
 - **Sound to draw.** A third way in: sing, speak, whistle or clap into the microphone, or choose a sound file, and the sound is drawn with the same tiles, in 3D or flat.
 - **Sound in 3D.** Paint with sound: it is laid in the air where you look, on a stage made with [A-Frame](https://aframe.io). A phone or tablet paints where you turn it, a headset where your head points, and on a computer the mouse turns the view. Two fingers, or the mouse wheel, move you forward and back through the space, and each stroke is laid around the place where you stand. Tap or click a symbol and the view goes round that one until you move on. The background is a room of chart paper or a starry night, in which the patterns glow. In the disco every symbol turns and pulses in the rhythm it was sung in, and throws light in its own colours. There are three patterns to choose from: a woven ribbon, raised stitches, and ornaments that can be read from every side. The thin black thread between the sounds of the last two can be taken away. The brush goes by the sound itself or paints only while you press. Turn quickly and the ribbon stretches, slowly and it falls in ruffles, hold still and it winds into a rosette. A painting can be looked at from inside and outside, played, shared as a link that opens it again, and saved as a picture, as a 3D model for programs such as Blender, or as a file for a 3D printer. In the disco Play goes on, round after round and in time. Whoever comes for the first time finds an example on the stage, which one tap plays in the disco.
 - **What you painted.** Every painting, and every sound that was sung to be drawn flat, is kept in the browser by itself and shows as a small picture under the stage. A tap brings one back. Clear can be undone, and so can deleting.
@@ -21,7 +22,7 @@ Everything runs in the browser. Nothing is sent anywhere.
 npm run serve
 ```
 
-Then open http://localhost:8765. The page has no build step. It loads its two parsers and its fonts from the network, and A-Frame when a sound is drawn in 3D.
+Then open http://localhost:8765. The page has no build step. It loads its two parsers and its fonts from the network, and A-Frame when something is drawn in 3D.
 
 ## Check it
 
@@ -39,6 +40,7 @@ npm test
 - `test/sound.test.mjs` feeds made-up tones, noise and pauses to the sound reader and checks the notes, the loudness and the phrases it finds, then checks that the drawing uses the tile, colour and line of each, and that every layout puts each line where it says and loses no sound. It checks the woven look and the ribbon the same way, packs drawings into links and back, and plays them and listens again for the same notes. It checks that a steady run of sounds is given its beat and that sounds at random are given none, and that made-up chords are read as their notes, drawn, played and packed, while single notes, slides and noise are never given a second note. It checks that a made-up consonant between two sung notes ends as part of a note, while a loud clap, a long hiss and a noise alone stay noises.
 - `test/space.test.mjs` checks painting in 3D without a browser: that the path follows the eye, never turns sharply and never moves once it is laid, that a stroke painted slice by slice has the same shape as one laid at once, that every block is closed and seen from outside, that the parts of each pattern mean what the reading guide says, that the ribbon on a flat page is the one in the air, that only the black thread goes when it is taken away, that every symbol lies where a tap looks for it, that the colours of the night can be told apart, that in the disco each symbol knows its own blocks, gives light in its own colours and never pulses more than twice a second, that a stroke painted from elsewhere has the same shape there, that rests, taps, a lifted brush and a painter who walks are treated as they should, that a painting comes back from its link as it was and a broken link breaks nothing, and that the GLB, STL and ZIP files are put together as their formats say.
 - `test/shelf.test.mjs` checks what is kept in the browser: that a painting is there again as it was, that pictures and never paintings are given up when there is no more room, and what happens without storage and with broken entries.
+- `test/strand.test.mjs` checks code in 3D: that every statement hangs in the garland once, in the order it is read and with its motif from the flat drawing, that a loop is a closed ring and what is inside a block lies nearer, that no two motifs touch, no wreath hides a motif or lies on another, and there is air between two rounds, that a very long program is cut where the room ends and nowhere else, and that every shape is closed for a printer.
 - `test/chart.test.mjs` checks the chart to stitch: how a pattern is cut into pages, that the PDF holds every page with its grid and key, and that the stitches of each colour are counted rightly.
 - `test/stamp.test.mjs` checks the copy that is served: every address of one of the page's own scripts carries the build's id, and the stamped scripts still load each other.
 
@@ -54,7 +56,7 @@ There is also a walk-through of the page in a phone-sized browser, with GitHub's
 python3 test/browser/editor_walkthrough.py
 ```
 
-Painting in 3D has a walk-through of its own. It turns a make-believe tablet and pinches it, plays a tune into a make-believe microphone, moves a mouse and puts on a make-believe headset, and checks where the sounds were laid. It also plays the example, lets a painting go round in the disco, opens the page again to see whether what was painted is still there, goes round a symbol by finger, tablet and mouse, lets night fall and turns on the disco:
+The 3D stage has a walk-through of its own. It turns a make-believe tablet and pinches it, plays a tune into a make-believe microphone, moves a mouse and puts on a make-believe headset, and checks where the sounds were laid. It also plays the example, lets a painting go round in the disco, opens the page again to see whether what was painted is still there, goes round a symbol by finger, tablet and mouse, lets night fall and turns on the disco. Then it hangs a program up, taps its motifs, jumps to its functions, saves it and opens a long file in 3D from a link:
 
 ```
 python3 test/browser/stage_walkthrough.py
@@ -85,7 +87,7 @@ node tools/icons.mjs
 | `site/inside.js` | Looking inside a motif: takes a statement apart and draws it character by character |
 | `site/sound.js` | Sound to draw: reads sound samples into notes, chords, noise and silence, finds the beat, draws them as tiles, plays them and packs them into a link |
 | `site/audio.js` | The microphone, sound files and the loudspeaker |
-| `site/studio.js` | Painting in 3D: listens, asks where the eye is, keeps the painting and runs the controls of the stage |
+| `site/studio.js` | Painting in 3D: listens, asks where the eye is, keeps the painting and runs the controls of the stage, also while it shows a program |
 | `site/shelf.js` | The paintings kept in this browser |
 | `site/example.js` | The example, as a tune and the way its painter looked |
 | `site/stage.js` | The stage, in A-Frame: the view and how it is turned and moved, the painting, the needle, the room |
@@ -93,8 +95,9 @@ node tools/icons.mjs
 | `site/disco.js` | The disco: how the symbols turn and pulse, their beams, and the patterns they throw on the walls |
 | `site/brush.js` | Where a sound lands in space: the path a stroke takes through the air |
 | `site/solid.js` | The three 3D patterns: a stroke as blocks |
+| `site/strand.js` | Code in 3D: a program as a garland of strands and wreaths, in the same three patterns |
 | `site/painting.js` | A painting: its strokes, undo, and packing it into a link |
-| `site/model.js` | Writes a painting as a GLB or an STL file |
+| `site/model.js` | Writes a painting or a program as a GLB or an STL file |
 | `site/chart.js` | Writes a pattern as a chart to stitch, a PDF |
 | `site/listen.js` | Runs on the audio thread while listening and hands the microphone's samples to the page |
 | `site/icon.png`, `site/social.png` | The site icon and the share preview, made by `tools/icons.mjs` |
@@ -138,4 +141,4 @@ Required Notice: Copyright 2026 misterclarity (https://github.com/misterclarity/
 
 For commercial use, ask first: open an issue on the repository.
 
-The page loads two separate works when it runs, both under the MIT licence: the parsers, [Lezer](https://lezer.codemirror.net/), and for sound in 3D [A-Frame](https://aframe.io). The tests use [iwer](https://github.com/meta-quest/immersive-web-emulation-runtime) in place of a headset, also under the MIT licence.
+The page loads two separate works when it runs, both under the MIT licence: the parsers, [Lezer](https://lezer.codemirror.net/), and for everything in 3D [A-Frame](https://aframe.io). The tests use [iwer](https://github.com/meta-quest/immersive-web-emulation-runtime) in place of a headset, also under the MIT licence.
