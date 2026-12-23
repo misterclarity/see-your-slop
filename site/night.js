@@ -60,7 +60,7 @@ ${STEPS}
 vec3 inkOf(int ink, float shade) { return mix(inks[ink] * (0.9 + shade * 0.16), inks[ink + 6] * (0.72 + shade * 0.4), night); }
 ` + s.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
 vSlice = mark.z + mark.w * 256.0;
-int look = int(mark.x + 0.5), place = int(mark.y + 0.5), seam = place & 7, slot = place >> 3; float shade = float(look >> 3) / 15.0, age = now - vSlice;
+int look = int(mark.x + 0.5), place = int(mark.y + 0.5), seam = place & 7, slot = place >> 3; float shade = float(look >> 3) / 15.0, age = ageOf(vSlice);
 vInk = inkOf(look & 7, shade);
 vGlow = night * (vSlice > 65534.0 ? 0.42 : 0.86 + (age < 0.0 ? 0.0 : 1.5 * exp(-age * 0.11)));
 vSeam = seam == 0 ? vec2(0.5) : vec2(seam == 2 || seam == 3 ? 1.0 : 0.0, seam > 2 ? 1.0 : 0.0);

@@ -659,7 +659,7 @@ with sync_playwright() as pw:
       for (const C of [window.AudioContext, window.webkitAudioContext]) if (C) { const make = C.prototype.createBufferSource; C.prototype.createBufferSource = function () { window.__player.sources++; return make.call(this); }; }
     })()"""
     ear.context.add_init_script(COUNT)
-    FLAT = "(() => { try { if (!localStorage.getItem('see-your-slop:draft:v1')) localStorage.setItem('see-your-slop:draft:v1', JSON.stringify({ v: 1, mode: 'sound', space: { draw: 'flat' } })); } catch { /* no storage here */ } })()"      # as left by someone who chose Flat before
+    FLAT = "(() => { try { if (!localStorage.getItem('see-your-slop:draft:v1')) localStorage.setItem('see-your-slop:draft:v1', JSON.stringify({ v: 1, mode: 'sound', space: { draw: 'flat' } })); if (localStorage.getItem('see-your-slop:on-stage:v1') === null) localStorage.setItem('see-your-slop:on-stage:v1', ''); } catch { /* no storage here */ } })()"      # as left by someone who chose Flat before, and left the stage empty
     ear.context.add_init_script(FLAT)
     ear.goto(URL + "#sound")
     ear.wait_for_selector("#sound:not([hidden])", timeout=15000)

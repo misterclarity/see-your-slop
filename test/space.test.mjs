@@ -3,13 +3,14 @@
 // The stage itself (A-Frame) is checked in a browser: test/browser/stage_walkthrough.py.
 // Run from the repository root.
 import { ALPHABET } from '../site/pattern.js';
-import { SLOTS, beatOf, drawSound, levelsOf, noteColours, noteTile, PHRASE_GAP, MAX_SLICES } from '../site/sound.js';
+import { SLOTS, beatOf, drawSound, levelsOf, noteColours, noteTile, PHRASE_GAP, MAX_SLICES, roundOf } from '../site/sound.js';
 import { EYE, FARTHEST, NEAR, Path, ROAM, STEPS, STITCH, aim, distanceOf, eyeOf, pathOf, roomOf, standOf, strokesOf, wander } from '../site/brush.js';
 import { SOLIDS, TOGETHER, partsOf, symbolsOf } from '../site/solid.js';
 import { NIGHT, lightOf } from '../site/night.js';
 import { beamsOf, evenly, shareFor, shareOut, timeOf } from '../site/disco.js';
 import { Go, MOST, REST, blank, inLook, join, packPainting, takeBack, trimmed, unpackPainting } from '../site/painting.js';
 import { glbOf, sizeOf, stlOf, zipOf } from '../site/model.js';
+import { example } from '../site/example.js';
 
 const OLD_LINK = 'GBlXYAAAtKswBWIApGx0CcfhQlgVuryHXEgEA4m';
 let fails = 0;
@@ -424,6 +425,14 @@ SOLIDS.forEach((name, look) => {
   const data = new TextEncoder().encode('123456789'), zip = zipOf('a painting.glb', data), z = new DataView(zip.buffer), end = zip.length - 22, central = z.getUint32(end + 16, true), at = z.getUint32(central + 42, true), body = at + 30 + z.getUint16(at + 26, true) + z.getUint16(at + 28, true);
   check(z.getUint32(end, true) === 0x06054b50 && z.getUint16(end + 10, true) === 1 && z.getUint32(central, true) === 0x02014b50 && central + z.getUint32(end + 12, true) === end && z.getUint32(at, true) === 0x04034b50 && z.getUint32(central + 16, true) === 0xcbf43926 && z.getUint32(at + 14, true) === 0xcbf43926 && z.getUint16(central + 10, true) === 0
     && new TextDecoder().decode(zip.subarray(central + 46, central + 46 + z.getUint16(central + 28, true))) === 'a painting.glb' && new TextDecoder().decode(zip.subarray(body, body + z.getUint32(central + 24, true))) === '123456789', 'zip: the file inside comes back as it was');
+}
+
+{ // the example: one stroke of each pattern, on a beat that the disco finds, and a painting like any other
+  const p = example(), strokes = strokesOf(p), beat = beatOf(p.slices), back = unpackPainting(packPainting(p, { night: true, disco: true })), levels = levelsOf(p.slices);
+  check(strokes.map((s) => SOLIDS[s.look]).join() === 'ornaments,stitches,ribbon' && p.slices.length === 116 && p.eyes.length === 116 && p.looks.length === 116 && p.slices.every((s, k) => s.index === k), 'example: three strokes, one in each pattern', strokes.map((s) => s.look));
+  check(beat && beat.bpm === 120 && beat.period === 4 && beat.steady === 1 && roundOf(p.slices, beat.period) === 128, 'example: it keeps time, and a round is eight bars of two seconds', beat);
+  check(new Set(p.slices.filter((s) => s.kind === 'note').flatMap((s) => noteColours(s.note))).size === 4 && [1, 2, 3].every((n) => levels.includes(n)) && p.slices.some((s) => s.also), 'example: all four colours are in it, several degrees of loudness, and chords');
+  check(back && back.night && back.disco && back.eyes.every((e, k) => p.slices[k].kind === 'quiet' || e.join() === p.eyes[k].join()) && strokesOf(back).map((s) => s.look).join() === '2,1,0', 'example: it goes into a link like any painting');
 }
 
 console.log(fails ? `space: ${fails} FAILED` : 'space: all passed');

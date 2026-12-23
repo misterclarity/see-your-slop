@@ -34,15 +34,18 @@ const WIDE = 256;                             // columns of the table
  *   beat    the time, in beats, and `since` what it was when the disco was last turned on or off
  *   lag     how much later in beats a symbol pulses than the one a slice before it
  *   now     the slice that is being heard
+ *   lap     when a painting is played over and over: how many slices a round has, from the second one on; otherwise 0.
+ *           What is still to come in this round was then heard in the last one
  */
 export const STEPS = `
-uniform float disco, dance, beat, since, lag, now; uniform highp sampler2D crowd;
+uniform float disco, dance, beat, since, lag, now, lap; uniform highp sampler2D crowd;
+float ageOf(float slice) { return now - slice + (now < slice ? lap : 0.0); }      // how many slices ago it was heard; below 0 if it was not
 vec4 crowded(float slice, int slot, int which) { int n = (int(slice + 0.5) * ${SLOTS} + slot - 1) * 2 + which; return texelFetch(crowd, ivec2(n % ${WIDE}, n / ${WIDE}), 0); }
 vec3 turned(vec3 v, vec3 axis, float by) { float c = cos(by), s = sin(by); return v * c + cross(axis, v) * s + axis * dot(axis, v) * (1.0 - c); }
 float quarters(float b) { float n = floor(b), f = b - n; return (n + mix(f, f * f * (3.0 - 2.0 * f), 0.7)) * 1.5707963; }      // a quarter turn for each, lingering where the stitches are upright
 float turnAt(float slice, float spin) { float was = quarters((since - slice * lag) * abs(spin)); return (quarters((beat - slice * lag) * abs(spin)) - (1.0 - dance) * (was - 6.2831853 * floor(was / 6.2831853 + 0.5))) * sign(spin); }
 float hit(float slice) { float b = beat - slice * lag + 0.12, f = fract(b); return mix(0.5, (f < 0.12 ? smoothstep(0.0, 0.12, f) : 1.0 - smoothstep(0.12, 0.9, f)) * (mod(floor(b), 2.0) < 0.5 ? 1.0 : 0.62), dance); }      // up at once, slowly down; every second one is weaker
-float heard(float slice) { float age = now - slice; return age < 0.0 ? 0.0 : exp(-age * 0.3); }
+float heard(float slice) { float age = ageOf(slice); return age < 0.0 ? 0.0 : exp(-age * 0.3); }
 float lightTurn(float b, float spin) { return b * ${(LIGHT_TURNS * 2 * Math.PI / BAR).toFixed(7)} * sign(spin); }
 `;
 
@@ -54,7 +57,7 @@ export function crowdOf(T) {
   const rows = new Float32Array(Math.ceil(MAX_SLICES * SLOTS * 2 / WIDE) * WIDE * 4), table = new T.DataTexture(rows, WIDE, rows.length / WIDE / 4, T.RGBAFormat, T.FloatType);
   table.needsUpdate = true;
   return {
-    dials: { disco: { value: 0 }, dance: { value: 0 }, beat: { value: 0 }, since: { value: 0 }, lag: { value: 1 / PERIOD }, crowd: { value: table } },
+    dials: { disco: { value: 0 }, dance: { value: 0 }, beat: { value: 0 }, since: { value: 0 }, lag: { value: 1 / PERIOD }, lap: { value: 0 }, crowd: { value: table } },
     /** Put these symbols in it, as solid.js tells of them. Each has a place of its own there, so that the others stay. */
     fill(crowd) {
       for (const one of crowd) rows.set([...one.at, one.flat ? -one.size : one.size, ...one.axis, SPIN[one.kind] * ((one.slice + one.slot) % 2 ? -1 : 1)], (one.slice * SLOTS + one.slot - 1) * 8);      // its size is below 0 if it lies on cloth, from which it is lifted to turn

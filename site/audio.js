@@ -86,9 +86,10 @@ let voice = null;         // Web Audio's way out, made only if the player fails
 
 /**
  * Play samples made by synth, or a sound file as it is (`file`). Call it in a tap. `ended` is called when it is over by
- * itself, `failed` when it cannot be played here. Returns { clock, stop }: the seconds played so far, and the way to end it.
+ * itself, `failed` when it cannot be played here. With `loop` the samples are played over and over until they are
+ * stopped. Returns { clock, stop }: the seconds played so far, every time through counted, and the way to end it.
  */
-export function playSound({ samples = null, file = null, ended = () => {}, failed = () => {} }) {
+export function playSound({ samples = null, file = null, loop = false, ended = () => {}, failed = () => {} }) {
   audioSession("playback");
   let over = false;
   const mine = { clock: () => 0, stop() { if (over) return; over = true; halt(); } };
@@ -104,22 +105,23 @@ export function playSound({ samples = null, file = null, ended = () => {}, faile
       const buffer = voice.createBuffer(1, samples.length, PLAY_RATE);
       buffer.getChannelData(0).set(samples);
       const source = voice.createBufferSource(), began = voice.currentTime + 0.06;
-      source.buffer = buffer; source.connect(voice.destination); source.start(began);
+      source.buffer = buffer; source.loop = loop; source.connect(voice.destination); source.start(began);
       source.onended = () => finish(ended);
       mine.clock = () => voice.currentTime - began;
       halt = () => { source.onended = null; try { source.stop(); } catch { /* it had ended by itself */ } };
     } catch { finish(failed); }
   };
   try {
-    const url = URL.createObjectURL(file || new Blob([wavOf(samples)], { type: "audio/wav" }));
-    let moved = false;
+    const url = URL.createObjectURL(file || new Blob([wavOf(samples)], { type: "audio/wav" })), long = loop ? samples.length / PLAY_RATE : 0;
+    let moved = false, times = 0, was = 0;
     const drop = () => { speaker.onended = speaker.onerror = null; speaker.pause(); URL.revokeObjectURL(url); };
     const other = () => { if (moved || over) return; moved = true; drop(); byWebAudio(); };       // the player would not take it
     halt = drop;
     speaker.onended = () => finish(ended);
     speaker.onerror = other;
+    speaker.loop = loop;
     speaker.src = url;
-    mine.clock = () => speaker.currentTime;
+    mine.clock = () => { const now = speaker.currentTime; if (now < was - long / 2) times++; was = now; return times * long + now; };      // back at the start of the file: that was another time through
     const started = speaker.play();
     if (started && started.catch) started.catch((e) => { if (!over && !(e && e.name === "AbortError")) other(); });
   } catch { byWebAudio(); }

@@ -1004,6 +1004,24 @@ export function synth(slices, { from = 0, to = slices.length, rate = PLAY_RATE }
   return out;
 }
 
+/**
+ * How long one round is when a sound is played over and over, in slices: up to the bar line that follows its last sound,
+ * so that it comes in again in time. A bar is four beats of `period` slices. At least `breath` slices of silence lie
+ * between two rounds.
+ */
+export function roundOf(slices, period, breath = 0) {
+  let to = slices.length;
+  while (to > 0 && slices[to - 1].kind === "quiet") to--;
+  const bar = 4 * period;
+  return Math.max(1, Math.ceil((to + breath) / bar - 1e-6)) * bar;
+}
+/** The same samples so many times, each round `long` samples after the one before. */
+export function rounds(samples, long, many) {
+  const out = new Float32Array(long * many), one = samples.length > long ? samples.subarray(0, long) : samples;
+  for (let n = 0; n < many; n++) out.set(one, n * long);
+  return out;
+}
+
 /** Samples as a sound file: 16-bit WAV, one channel. Returns an ArrayBuffer. A sound file is played by the browser's own player. */
 export function wavOf(samples, rate = PLAY_RATE) {
   const data = new DataView(new ArrayBuffer(44 + samples.length * 2)), text = (at, word) => { for (let i = 0; i < word.length; i++) data.setUint8(at + i, word.charCodeAt(i)); };

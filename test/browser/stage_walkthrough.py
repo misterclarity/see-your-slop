@@ -128,7 +128,15 @@ SEE = f"""() => {{ const seen = {{}}; window.see = (name, beat, {{ beams = true,
   window.apart = (a, b) => {{ const p = seen[a].px, q = seen[b].px; let n = 0; for (let k = 0; k < p.length; k += 4) if (Math.abs(p[k] - q[k]) + Math.abs(p[k + 1] - q[k + 1]) + Math.abs(p[k + 2] - q[k + 2]) > 45) n++; return n * 400 / p.length; }};      // how many hundredths of the view differ
   window.bright = (name) => {{ const p = seen[name].px; let sum = 0; for (let k = 0; k < p.length; k += 4) sum += Math.max(p[k], p[k + 1], p[k + 2]); return sum * 4 / p.length; }};
   window.outline = (name) => {{ const {{ px, w, h }} = seen[name]; let n = 0, x0 = w, x1 = 0, y0 = h, y1 = 0; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {{ const k = (y * w + x) * 4; if (Math.hypot(x - w / 2, y - h / 2) > h * 0.42 || Math.max(px[k], px[k + 1], px[k + 2]) < 190) continue; n++; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }} return {{ many: n, box: (x1 - x0) * (y1 - y0) / n }}; }}; }}"""      # of the bright thing in the middle: how many points it has, and how large the box around it is for that
-MAKER = "window.navigator.share = undefined;"                   # so that Share link copies the link, on every kind of browser
+FIRST = "window.navigator.share = undefined;"                   # so that Share link copies the link, on every kind of browser
+MAKER = FIRST + "try { if (localStorage.getItem('see-your-slop:on-stage:v1') === null) localStorage.setItem('see-your-slop:on-stage:v1', ''); } catch { }"      # someone who has been here before, and left the stage empty: otherwise the example would be on it
+# what the stage looks like: day or night, the disco and how far it is on, how many parts are there; and the painting as it is played
+LOOK = f"() => [document.querySelector('input[name=sky]:checked').value, document.getElementById('st-disco').getAttribute('aria-pressed') === 'true', {DISCO}.much, {PAINTING}.parts.size]"
+HEARS = f"() => {{ const p = {PAINTING}; return [p.heard, p.past, p.upTo]; }}"
+PLAYS = "(word) => document.getElementById('st-play').textContent === word"
+# a microphone that is made here: the page's own thump() and sing() are heard by it
+MIC = """navigator.mediaDevices.getUserMedia = async () => { const c = new AudioContext(), out = c.createMediaStreamDestination(), play = (secs, f) => { const n = Math.round(secs * c.sampleRate), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0), s = c.createBufferSource(); for (let i = 0; i < n; i++) d[i] = f(i / c.sampleRate, i / n); s.buffer = b; s.connect(out); s.start(); };
+  window.thump = () => play(0.07, (t) => (Math.random() * 2 - 1) * 0.6 * Math.exp(-t / 0.03)); window.sing = () => play(0.6, (t, u) => 0.4 * Math.min(1, u * 20, (1 - u) * 20) * (Math.sin(2 * Math.PI * 220 * t) + 0.4 * Math.sin(4 * Math.PI * 220 * t))); await c.resume(); return out.stream; };"""
 stats = lambda page: page.evaluate("[...document.querySelectorAll('#stats li')].map((li) => li.textContent)")
 words = lambda page: page.evaluate("document.getElementById('stage-say').hidden ? '' : document.getElementById('stage-say').textContent")
 
@@ -171,12 +179,12 @@ with sync_playwright() as pw:
         return context, page
 
     # ---- a phone: Sound to draw opens in 3D
-    context, phone = new(390, 700, touch=True)
+    context, phone = new(390, 700, touch=True, script=FIRST)
     phone.goto(URL + "#sound"); ready(phone)
     first = phone.evaluate("""async () => { const { AFRAME: wanted } = await import('./stage.js'); return { version: AFRAME.version === wanted, say: document.getElementById('stage-say').textContent, open: document.getElementById('stage-open').textContent,
       overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, colours: [...document.querySelectorAll('meta[name=theme-color]')].map((m) => m.content), hidden: ['pattern', 'opt-all', 'mic-start', 'sound-hint-flat', 'st-headset'].every((id) => document.getElementById(id).getClientRects().length === 0),
-      guide: !document.getElementById('legend-solid').hidden && !document.getElementById('legend-sound').hidden, off: ['play', 'sound-share', 'save'].every((id) => document.getElementById(id).disabled) }; }""")
-    check(first == {"version": True, "say": "Nothing is painted yet.", "open": "Paint in 3D", "overflow": 0, "colours": ["#f8f6f1", "#1c1a1b"], "hidden": True, "guide": True, "off": True}, "a sound is drawn in 3D unless Flat is chosen, and the stage waits for the first sound", first)
+      guide: !document.getElementById('legend-solid').hidden && !document.getElementById('legend-sound').hidden, example: document.getElementById('stage-example').textContent, strip: document.getElementById('kept').hidden }; }""")
+    check(first == {"version": True, "say": "An example. What you paint takes its place.", "open": "Paint in 3D", "overflow": 0, "colours": ["#f8f6f1", "#1c1a1b"], "hidden": True, "guide": True, "example": "Play the example", "strip": True}, "a sound is drawn in 3D unless Flat is chosen, and the example is there until something is painted", first)
 
     phone.set_viewport_size({"width": 320, "height": 560}); phone.wait_for_timeout(200)
     check(phone.evaluate("document.documentElement.scrollWidth") == 320, "the page fits the narrowest phone", phone.evaluate("document.documentElement.scrollWidth"))
@@ -321,9 +329,7 @@ with sync_playwright() as pw:
     page.close(); context.close()
 
     # ---- the microphone hears a finger that comes down on the glass. The microphone is made here, so that the two come together.
-    THUMPS = MAKER + """navigator.mediaDevices.getUserMedia = async () => { const c = new AudioContext(), out = c.createMediaStreamDestination(), play = (secs, f) => { const n = Math.round(secs * c.sampleRate), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0), s = c.createBufferSource(); for (let i = 0; i < n; i++) d[i] = f(i / c.sampleRate, i / n); s.buffer = b; s.connect(out); s.start(); };
-      window.thump = () => play(0.07, (t) => (Math.random() * 2 - 1) * 0.6 * Math.exp(-t / 0.03)); window.sing = () => play(0.6, (t, u) => 0.4 * Math.min(1, u * 20, (1 - u) * 20) * (Math.sin(2 * Math.PI * 220 * t) + 0.4 * Math.sin(4 * Math.PI * 220 * t))); await c.resume(); return out.stream; };"""
-    context, page = new(380, 520, touch=True, script=THUMPS); tablet = Tablet(context, page, 380, 520, 0); tablet.turn(0)
+    context, page = new(380, 520, touch=True, script=MAKER + MIC); tablet = Tablet(context, page, 380, 520, 0); tablet.turn(0)
     page.goto(URL + "#sound"); ready(page); page.click("#stage-open"); page.wait_for_function(f"() => {EYE}.byTurning && !{EYE}.move", timeout=15000)
     page.click("#st-go"); page.wait_for_function("() => document.getElementById('stage-say').textContent.startsWith('Listening') && window.thump", timeout=15000); page.wait_for_timeout(700)
     page.evaluate("thump()"); page.wait_for_timeout(1500)
@@ -333,6 +339,87 @@ with sync_playwright() as pw:
     page.evaluate("sing()"); page.wait_for_timeout(1500)
     page.click("#st-go"); page.wait_for_timeout(400); _, got = painted(page)
     check(got and [set(got["notes"][a:b]) for a, b in got["strokes"]] == [{"x"}, {57}, {57}] and got["strokes"][0][1] <= 2 and got["stands"][1] == [0, 0, 0] and got["stands"][2][2] < -1, "a finger that comes down on the glass is not painted, whether it moves the painter or not; another tap is", got and [got["notes"], got["strokes"], got["stands"]])
+    page.close(); context.close()
+
+    # ---- the first visit: one tap plays the example in the disco, round after round, and it leaves nothing behind when it goes
+    context, page = new(380, 520, touch=True, script=FIRST + MIC)
+    page.goto(URL + "#sound"); ready(page); shown = page.evaluate(SHAPES)
+    check(page.evaluate(LOOK)[:3] == ["night", True, 1] and page.is_visible("#stage-example") and not page.is_visible("#sound-clear") and stats(page)[:2] == ["14.5seconds", "3strokes"], "the first visit: the example is on the stage, by night and in the disco", [page.evaluate(LOOK), stats(page)])
+    page.click("#stage-example"); page.wait_for_function(f"() => {EYE}.inside && {PAINTING}.upTo > 1", timeout=20000)
+    check(page.evaluate(PLAYS, "Stop") and words(page) == "This is an example. What you paint takes its place." and page.is_disabled("#st-back"), "the first visit: one tap steps in and plays it", words(page))
+    page.click("#st-go"); page.wait_for_function("() => document.getElementById('stage-say').textContent.startsWith('Listening')", timeout=15000)
+    check(page.evaluate(LOOK)[:2] == ["paper", False] and page.evaluate(LOOK)[3] == 0, "the example makes room for whoever starts to paint, and takes its night and its disco along", page.evaluate(LOOK))
+    page.wait_for_timeout(900); page.click("#st-go"); page.wait_for_timeout(500)
+    check(page.evaluate(SHAPES) == shown and page.evaluate(LOOK)[:2] == ["night", True] and page.evaluate("Object.keys(localStorage).filter((k) => k.includes('painting')).length") == 0, "nothing was painted: the example comes back, and nothing is kept", page.evaluate(LOOK))
+    page.click("#stage-close"); page.click("label[for='draw-flat']"); page.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0", timeout=20000)
+    check(page.inner_text("#note").startswith("An example. What you sing takes its place.") and stats(page)[1:3] == ["3phrases", "27notes"] and page.is_enabled("#play") and not page.is_visible("#sound-clear"), "the example can be seen flat as well", [page.inner_text("#note"), stats(page)])
+    page.close(); context.close()
+
+    # ---- played in the disco the music goes on, in time, until it is stopped or the disco is; without the disco a painting is played once
+    context, page = new(420, 760)
+    page.goto(URL + "#sound"); short = page.evaluate("""async () => { const { example } = await import('./example.js'), { packPainting } = await import('./painting.js'); const { slices, eyes, looks } = example(); return packPainting({ slices: slices.slice(40, 72), eyes: eyes.slice(40, 72), looks: looks.slice(40, 72) }, { disco: true }); }""")
+    page.goto("about:blank"); page.goto(URL + "#painting=" + short); ready(page); page.click("#stage-open"); page.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000)
+    page.click("#st-more"); page.click("#st-play"); page.wait_for_function(f"() => {PAINTING}.upTo > 3", timeout=15000); began = page.evaluate(VIEW)[0]
+    # turned by hand, the view is no longer led along
+    page.mouse.move(200, 300); page.mouse.down(); page.mouse.move(320, 300, steps=6); page.mouse.up(); page.wait_for_timeout(300); turned = page.evaluate(VIEW)[0]
+    page.wait_for_function(f"() => {PAINTING}.past === 32 && {PAINTING}.heard >= 2", timeout=15000); now = page.evaluate(HEARS); later = page.evaluate(VIEW)[0]
+    beat = page.evaluate(f"() => {{ const d = {DISCO}, off = (({PAINTING}.past + d.night.wools.dials.now.value) / d.period - d.beat) % 64; return Math.min(Math.abs(off), 64 - Math.abs(off)); }}")
+    check(now[2] is None and page.evaluate(PLAYS, "Stop") and beat < 0.5 and page.evaluate(f"{DISCO}.night.wools.dials.lap.value") == 32, "in the disco it comes in again after its eight beats, with all of the painting there and the beat running on", [now, beat])
+    check(abs(turned - began) > 10 and abs(later - turned) < 1.5, "a view that was turned by hand while it plays stays where it is", [began, turned, later])
+    page.click("#st-more"); page.click("#st-disco"); page.wait_for_function(PLAYS, arg="Play", timeout=9000); check(True, "the disco is turned off: it ends with the round")
+    page.click("#st-more") if not page.is_visible("#st-play") else None
+    page.click("#st-play"); page.wait_for_function(f"() => {PAINTING}.heard >= 20", timeout=15000); page.wait_for_function(PLAYS, arg="Play", timeout=6000)
+    check(page.evaluate(HEARS)[1] == 0, "without the disco it is played once", page.evaluate(HEARS))
+    page.click("#st-more"); page.click("#st-play"); page.wait_for_function(f"() => {PAINTING}.heard >= 3 && {PAINTING}.upTo !== null", timeout=15000); page.evaluate("document.getElementById('st-disco').click()"); page.wait_for_function(f"() => {PAINTING}.past === 32 && {PAINTING}.heard >= 2", timeout=15000)
+    check(page.evaluate(PLAYS, "Stop"), "the disco is turned on while it plays: it goes on after the end")
+    page.close(); context.close()
+
+    # ---- what is kept: every painting, in this browser, until it is deleted; and Clear can be undone
+    KEPT = "() => Object.keys(localStorage).filter((k) => k.startsWith('see-your-slop:painting:v1:')).sort().map((k) => { const e = JSON.parse(localStorage[k]); return [e.strokes, e.laid, e.picture.slice(0, 15), e.letters]; })"
+    STRIP = "() => [...document.querySelectorAll('#kept-list li')].map((li) => li.querySelector('small').textContent.split(' · ')[1])"
+    context, page = new(380, 620, touch=True, script=FIRST + MIC)
+    def step_in():
+        page.click("#stage-open"); page.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000)
+    def strokes(many):
+        page.click("#st-go"); page.wait_for_function("() => document.getElementById('stage-say').textContent.startsWith('Listening') && window.sing", timeout=15000); page.wait_for_timeout(500)
+        for _ in range(many):
+            page.evaluate("sing()"); page.wait_for_timeout(1700)
+    page.goto(URL + "#sound"); ready(page); step_in(); strokes(2); early = page.evaluate(KEPT)
+    check([e[0] for e in early] == [2] or [e[0] for e in early] == [1], "a stroke is kept as soon as it is finished, while painting goes on", early)
+    page.click("#st-go"); page.wait_for_timeout(900); one = page.evaluate(KEPT); two = page.evaluate(SHAPES)
+    check(len(one) == 1 and one[0][:3] == [2, False, "data:image/jpeg"], "a painting is kept by itself, with a small picture", [e[:3] for e in one])
+    page.click("#stage-close"); page.wait_for_timeout(300); check(page.evaluate(STRIP) == ["shown now"] and page.is_visible("#kept"), "it shows in the strip under the stage", page.evaluate(STRIP))
+    page.reload(); ready(page); page.wait_for_timeout(300)
+    check(page.evaluate(SHAPES) == two and page.evaluate(STRIP) == ["shown now"] and page.inner_text("#stage-open") == "Step inside", "the page is opened again: the painting is on the stage", page.evaluate(STRIP))
+    page.click("#sound-clear"); page.wait_for_timeout(300); gone = [page.evaluate(SHAPES), page.evaluate(STRIP), page.inner_text("#sound-status"), words(page), page.is_visible("#stage-example")]
+    page.click("#sound-back"); page.wait_for_timeout(300)
+    check(gone == ["", ["2 strokes"], "Cleared.", "Nothing is painted yet.", True] and page.evaluate(SHAPES) == two and page.evaluate(STRIP) == ["shown now"] and not page.is_visible("#sound-back"), "Clear empties the stage and not the strip, and Undo brings the painting back", gone)
+    step_in(); page.click("#st-more"); page.click("#st-clear"); page.wait_for_timeout(300); said = words(page); page.click("#st-back"); page.wait_for_timeout(300)
+    check(said == "Cleared. Undo brings it back." and page.evaluate(SHAPES) == two, "on the open stage too", said)
+    page.click("#st-more"); strokes(1); page.click("#st-go"); page.wait_for_timeout(900); more = page.evaluate(KEPT)
+    check([e[0] for e in more] == [3] and more[0][3] != one[0][3], "one more stroke goes to the same place", [e[:2] for e in more])
+    page.click("#st-back"); page.wait_for_timeout(200); same = page.evaluate(KEPT); page.click("#st-back"); page.wait_for_timeout(900); less = page.evaluate(KEPT)
+    check([e[0] for e in same] == [2] and [e[0] for e in less] == [2, 1] and page.evaluate(KEPT)[0][3] == one[0][3], "Undo never makes a painting smaller than it was when the page was opened: the rest gets a place of its own", [[e[0] for e in same], [e[0] for e in less]])
+    page.click("#stage-close"); page.wait_for_timeout(300); page.locator("#kept-list .kept-open").nth(1).click(); page.wait_for_timeout(400)
+    check(page.evaluate(SHAPES) == two and page.evaluate(STRIP) == ["1 stroke", "shown now"], "a tap in the strip puts that painting on the stage", page.evaluate(STRIP))
+    page.locator("#kept-list .kept-drop").nth(1).click(); page.wait_for_timeout(300); after = [page.evaluate(STRIP), page.evaluate(SHAPES), len(page.evaluate(KEPT)), page.is_visible("#kept-back")]
+    page.click("#kept-back"); page.wait_for_timeout(400)
+    check(after == [["1 stroke"], "", 1, True] and page.evaluate(STRIP) == ["1 stroke", "shown now"] and page.evaluate(SHAPES) == two and page.evaluate(KEPT)[0][3] == one[0][3] and not page.is_visible("#kept-gone"), "one that is deleted goes from the stage as well, and can be brought back", after)
+    page.click("label[for='sky-night']"); page.wait_for_timeout(1900); night = page.evaluate(KEPT); page.click("#kept-example"); page.wait_for_timeout(300); example = [page.evaluate(STRIP), page.is_checked("#sky-night"), stats(page)[1]]
+    page.reload(); ready(page); page.wait_for_timeout(300)
+    check(example == [["1 stroke", "2 strokes"], True, "3strokes"] and page.evaluate(SHAPES) == two and page.is_checked("#sky-night") and night[0][3] != one[0][3] and night[0][0] == 2, "the example is only visiting: opened again the page has the painting, in the look it was given last", example)
+    # another window with the same painting: what is painted in one does not take the place of what is painted in the other
+    twin = context.new_page(); twin.goto(URL + "#sound"); ready(twin); twin.click("label[for='solid-stitches']"); twin.wait_for_timeout(400); page.click("label[for='solid-ornaments']"); page.wait_for_timeout(1900); both = page.evaluate(KEPT); told = page.evaluate(STRIP); twin.close()
+    check([e[0] for e in both] == [2, 1] and "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".index(both[0][3][0]) >> 2 == 2 and told == ["1 stroke", "shown now"], "two windows: the one that comes later leaves what the other has kept", [[e[0] for e in both], told])
+    # what is sung to be drawn flat is kept too, and is shown above the drawing
+    page.click("label[for='draw-flat']"); page.click("#mic-start"); page.wait_for_function("() => document.getElementById('sound-status').textContent.startsWith('Listening') && window.sing", timeout=15000); page.wait_for_timeout(400); page.evaluate("sing()"); page.wait_for_timeout(1300); page.click("#mic-stop"); page.wait_for_timeout(500)
+    flat = page.evaluate(KEPT)[-1]; drawn = page.evaluate("document.querySelector('#pattern img').alt"); above = page.evaluate("document.getElementById('kept').getBoundingClientRect().bottom < document.getElementById('pattern').getBoundingClientRect().top"); page.reload(); page.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0", timeout=20000)
+    check(flat[:3] == [1, True, "data:image/png;"] and page.evaluate(STRIP)[0] == "shown now" and page.evaluate("document.querySelector('#pattern img').alt") == drawn and above, "a flat drawing of what was sung is kept as well", [flat[:3], page.evaluate(STRIP), above])
+    page.close(); context.close()
+    # a browser that gives a page no storage
+    context, page = new(380, 620, touch=True, script=FIRST + MIC + "Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('denied', 'SecurityError'); } });")
+    page.goto(URL + "#sound"); ready(page); step_in(); strokes(1); page.click("#st-go"); page.wait_for_timeout(900); page.click("#stage-close"); page.wait_for_timeout(300)
+    check(page.evaluate(STRIP) == ["shown now"] and page.inner_text("#kept-hint").endswith("so these last until it is closed."), "without storage the strip lasts as long as the page, and says so", page.inner_text("#kept-hint"))
     page.close(); context.close()
 
     # ---- one symbol by itself: a tap takes hold of it, and the view goes round it until two fingers let it go

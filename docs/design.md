@@ -330,6 +330,18 @@ Without the disco nothing has changed: twelve views, by day and by night, differ
 
 A stroke is painted from one place. Its path is worked out around the painter, and one who walked while it is laid would pull it apart. So the brush is up while the painter moves, by whatever they paint, and the next stroke is laid around the new place. To the stroke it makes no difference where that is: it is laid as if from the start and then set down there. Played from inside, the view goes to where each stroke was painted from.
 
+**What is kept** (`shelf.js`). Every painting is kept in the browser's local storage without being asked: the letters of its link, when it was painted, how long it is, and a picture of 288 by 216 points, some 15,000 letters in all. That happens with every stroke that is finished, also while painting goes on, so if the browser gives up the page, as tablets do when memory is short, no more than the last stroke is lost. When the page is opened again, the painting that was on the stage is there.
+
+- **One painting, one place.** More strokes go to the same place, and so does another look: by night, in stitches, in the disco. But Undo never makes a painting smaller than it was when it was opened. If somebody takes back more than they painted since, what is left gets a place of its own, because there is no way to redo a stroke.
+- **Clear can be undone.** Clear empties the stage and nothing else. Undo on an empty stage brings back what was there, on the open stage and in the page. One that is deleted from the strip can be brought back as well, until something else is opened or painted.
+- **What was sung to be drawn flat** is kept the same way, with a picture of the drawing. In 3D it is laid around the listener, like any sound that nobody painted. A sound file is not kept unless somebody paints with it, nor is a painting opened from a link unless somebody paints on.
+- **When there is no more room** the oldest pictures are given up first: a painting opens without one, and a new one is made. No painting is ever given up for another; the page says that there is no room.
+- **It is not for good.** A browser can throw away what a page keeps. Safari does so with pages that nobody has visited for some time. So the page says that a Share link is what keeps a painting, and that everything is in this one browser. Where a page is given no storage at all the strip lasts until it is closed, and says that too.
+
+**The example** (`example.js`) is on the stage when somebody is here for the first time, because an empty room does not show what this is about: 14.5 seconds of a tune made for it, at 120 beats a minute, in one stroke of each pattern. It is written down as notes and the way the painter looked. One tap steps in and plays it. It brings the night and the disco along and takes them away again: the look that was chosen here comes back when the example goes. It makes room for the first stroke; if nothing was heard, it comes back. It is not kept.
+
+**Playing** goes through the painting once and lets it grow as it was painted. In the disco the music would stop while the lights go on, so there it plays round after round until it is stopped or the disco is turned off; then it ends with the round. A round ends at the bar line after the last sound, a bar being four beats, so the next one comes in on the beat; without a beat it ends at least three quarters of a second after the last sound. From the second round on all of the painting is there, and the light runs through it. A browser's player can leave a small gap where it starts a sound again, so a minute of rounds is in the sound it is given. The view goes along with the brush until somebody turns it or walks; from then on it is theirs.
+
 Two fingers on the glass are also heard by the microphone. The page knows when a finger comes down, on the view or on a button. A sound with no note in that moment, at most a quarter of a second long, is taken for the finger and left out, wherever in the painting it is; beside a note it becomes more of that note. The first finger of a pinch is no press of the brush either, if the second follows within four tenths of a second.
 
 The time of a slice has to be right for it to land where the eye was. Pieces of sound reach the page late by differing amounts, but never early, so of all the pieces the one that came soonest after it was heard sets the clock.
@@ -416,7 +428,7 @@ The pattern is always drawn from the Python that the program writes, through the
 
 ### What the page keeps
 
-The program is kept as a draft in the browser's local storage, and with it the layout chosen for sound drawings and whether they are drawn in 3D or flat. A sound or a painting is not kept: its link holds it. Across a reload for a new version of the page, the host keeps the code box, the choices and the program.
+The program is kept as a draft in the browser's local storage, and with it the layout chosen for sound drawings and whether they are drawn in 3D or flat. Paintings, and what was sung to be drawn flat, are kept there too, each by itself (see Sound in 3D). A sound itself is never kept. Across a reload for a new version of the page, the host keeps the code box, the choices and the program.
 
 ## Loading
 

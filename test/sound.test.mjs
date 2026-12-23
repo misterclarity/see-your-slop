@@ -4,7 +4,7 @@
 import { ALPHABET, letterRows, glyphGrid } from '../site/pattern.js';
 import { SIGNS } from '../site/inside.js';
 import { SoundReader, readSound, drawSound, phrasesOf, eventsOf, levelsOf, medallion, sayAt, soundAround, withoutTaps, beatOf, noteName, noteLetter, noteColours,
-  SLICE, LOW_NOTE, HIGH_NOTE, PHRASE_GAP, NOISE_SIGNS, MAX_SLICES, LAYOUT, LAYOUTS, LOOKS, synth, wavOf, packSound, unpackSound, PLAY_RATE, notesIn, withConsonants, OVER } from '../site/sound.js';
+  SLICE, LOW_NOTE, HIGH_NOTE, PHRASE_GAP, NOISE_SIGNS, MAX_SLICES, LAYOUT, LAYOUTS, LOOKS, synth, wavOf, packSound, unpackSound, PLAY_RATE, notesIn, withConsonants, OVER, roundOf, rounds } from '../site/sound.js';
 
 let fails = 0;
 const check = (ok, what, got) => { if (!ok) { fails++; console.log('FAIL', what, got === undefined ? '' : `\n   got ${JSON.stringify(got)}`); } };
@@ -933,6 +933,14 @@ const written = {};
   // links: the ribbon has versions of its own, and those of the other looks are as before
   const letter = (how, list = piece) => packSound(list, how)[0], chord = made(N(57, 2).map((s) => ({ ...s, also: [64] })));
   check(letter({}) === letter({ look: 'woven' }).replace('G', 'E') && [letter({ look: 'ribbon' }), letter({ look: 'ribbon' }, chord), letter({}, chord)].map((l) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.indexOf(l) >> 2).join() === '3,4,2', 'ribbon: a link says so in its version', [letter({}), letter({ look: 'woven' }), letter({ look: 'ribbon' })]);
+}
+
+{ // over and over: a round ends at the bar line after the last sound, so that the next one comes in on the beat
+  const sing = (n, rest = 0) => [...Array(n).fill({ kind: 'note' }), ...Array(rest).fill({ kind: 'quiet' })];
+  check([[32, 4], [31, 4], [33, 4], [30, 5], [41, 5], [1, 4]].map(([n, period]) => roundOf(sing(n), period)).join() === '32,32,48,40,60,16', 'rounds: whole bars of four beats, and none is left empty', [[32, 4], [31, 4], [33, 4], [30, 5], [41, 5], [1, 4]].map(([n, period]) => roundOf(sing(n), period)));
+  check(roundOf(sing(32, 9), 4) === 32 && roundOf(sing(32), 4, 6) === 48 && roundOf([], 4) === 16 && Math.abs(roundOf(sing(20), 4.5, 6) - 36) < 1e-9, 'rounds: silence at the end is not part of the tune, and a breath can be asked for');
+  const three = rounds(Float32Array.of(1, 2, 3), 5, 3), cut = rounds(Float32Array.of(1, 2, 3), 2, 2);
+  check([...three].join('') === '123001230012300' && [...cut].join('') === '1212', 'rounds: the samples again and again, each round as long as it should be', [[...three], [...cut]]);
 }
 
 console.log(fails ? `sound: ${fails} FAILED` : 'sound: all passed');
