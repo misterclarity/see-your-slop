@@ -11,6 +11,7 @@
 //   slop-needle     the ring in the middle of the view, where the next stitch goes, and the thread that follows it.
 //   slop-room       a room of chart paper, and a small rug where the painter stands.
 //   slop-night      the other background: a starry sky in place of the room, and wool that glows in it (night.js).
+//   slop-disco      the symbols turn, pulse and throw light, in the sky or in the room with its lamps turned down (disco.js).
 //
 // What the painting is, and when it grows, is decided in studio.js.
 
@@ -18,6 +19,7 @@ import { PALETTE, glyphGrid } from "./pattern.js";
 import { EYE, FAR, ROAM, STITCH, aim, eyeOf, standOf } from "./brush.js";
 import { Shape } from "./solid.js";
 import { Glow, NIGHT, NO_SLICE, skyOf, woolOf } from "./night.js";
+import { BAR, lightsOf, timeOf } from "./disco.js";
 
 export const AFRAME = "1.8.0";
 const ADDRESS = `https://cdn.jsdelivr.net/npm/aframe@${AFRAME}/dist/aframe-v${AFRAME}.min.js`;
@@ -86,9 +88,9 @@ function components(AFRAME) {
   let worn = wool.plain;
   const wear = (kind) => { if (kind === worn) return; worn = kind; for (const one of woollen) one.traverse((m) => { if (m.isMesh) m.material = kind; }); };
   // A shape (see Shape in solid.js) as the wool wants it. `marks`: how many triangles there are up to the end of each slice; `from`: the number of the first.
-  const knit = ({ at, ink, seam, faces }, { marks = [Infinity], from = 0 } = {}) => {
+  const knit = ({ at, ink, seam, slot, faces }, { marks = [Infinity], from = 0 } = {}) => {
     const g = new T.BufferGeometry(), mark = new Uint8Array(ink.length * 4);
-    for (let i = 0; i < ink.length; i++) { mark[i * 4] = ink[i]; mark[i * 4 + 1] = seam[i]; }
+    for (let i = 0; i < ink.length; i++) { mark[i * 4] = ink[i]; mark[i * 4 + 1] = seam[i] | slot[i] << 3; }
     for (let k = 0, s = 0; k < faces.length; k++) { while (k >= marks[s] * 3) s++; const c = faces[k] * 4; mark[c + 2] = from + s & 255; mark[c + 3] = from + s >> 8; }
     g.setAttribute("position", new T.BufferAttribute(at, 3)); g.setAttribute("mark", new T.BufferAttribute(mark, 4)); g.setIndex(new T.BufferAttribute(faces, 1));
     g.computeBoundingSphere();
@@ -262,7 +264,7 @@ function components(AFRAME) {
   AFRAME.registerComponent("slop-painting", {
     init() {
       this.group = new T.Group(); this.el.setObject3D("mesh", this.group); woollen.push(this.group);
-      this.parts = new Map(); this.waiting = []; this.upTo = null;
+      this.parts = new Map(); this.waiting = []; this.upTo = null; this.crowded = false;      // whether there is light from all the symbols there are (slop-disco)
       this.heard = null; this.since = 0;               // the slice that was heard last, and when. In the dark it shines, and fades (see woolOf in night.js)
     },
     /** Show these parts (see partsOf in solid.js) and no others. A part that has not changed is left as it is; the rest are built in the frames that follow. */
@@ -273,12 +275,14 @@ function components(AFRAME) {
       for (const [id, part] of wanted) { const mesh = this.parts.get(id); if (!mesh || mesh.userData.key !== part.key) this.waiting.push([id, part]); }
       this.reveal(this.upTo);
     },
-    drop(mesh) { this.group.remove(mesh); mesh.geometry.dispose(); },
+    drop(mesh) { this.group.remove(mesh); mesh.geometry.dispose(); this.crowded = false; },
     build(id, part) {
       const shape = part.build(), mesh = new T.Mesh(knit(shape, { marks: shape.marks, from: part.from }), worn), old = this.parts.get(id);
-      mesh.userData = { key: part.key, from: part.from, to: part.to, marks: shape.marks };
+      wool.crowd.fill(shape.crowd);
+      mesh.userData = { key: part.key, from: part.from, to: part.to, marks: shape.marks, crowd: shape.crowd, ball: mesh.geometry.boundingSphere.clone() };
+      mesh.geometry.boundingSphere.radius += 0.2;      // a symbol that pulses reaches a little further
       if (old) this.drop(old);
-      this.group.add(mesh); this.parts.set(id, mesh);
+      this.group.add(mesh); this.parts.set(id, mesh); this.crowded = false;
       this.clip(mesh);
     },
     /** Show the painting only up to this slice, as it was when that was heard; null shows all of it. */
@@ -302,7 +306,7 @@ function components(AFRAME) {
     /** All of it: its middle, and the balls that hold its parts. Null if there is nothing. */
     whole() {
       this.finish();
-      const box = new T.Box3(), balls = [...this.parts.values()].map((m) => m.geometry.boundingSphere);
+      const box = new T.Box3(), balls = [...this.parts.values()].map((m) => m.userData.ball);
       for (const b of balls) box.expandByPoint(b.center);
       return balls.length ? { middle: box.getCenter(new T.Vector3()), balls } : null;
     },
@@ -374,17 +378,19 @@ function components(AFRAME) {
   AFRAME.registerComponent("slop-night", {
     init() {
       this.on = false; this.much = 0;                  // whether it is to be night, and how far it has fallen
+      this.low = 0;                                    // how far the lamps are turned down for the disco. It is then as dark as at night, with or without the sky
       this.lamps = [];                                 // the lamps of the room: [light, how strong by day, how strong at night]
-      this.walls = this.glow = null; this.things = [];      // what is there by day only, and what glows
+      this.walls = this.glow = this.beams = null; this.things = [];      // the room, and what glows; beams: those of the disco, while it is on
       const { group, dials } = skyOf(T);
       this.sky = group; this.dials = dials; this.wools = wool; this.el.setObject3D("mesh", group);
     },
     /** Let night fall, or day come. */
     fall(on, slowly) { this.on = on; if (!slowly || calm()) this.much = on ? 1 : 0; this.set(); },
     set() {
-      const m = this.much;
-      wool.dials.night.value = m; this.dials.shown.value = m; this.sky.visible = m > 0; this.walls.visible = m === 0;
-      for (const [lamp, day, night] of this.lamps) lamp.intensity = day + (night - day) * m;
+      const m = this.much, dark = this.dark = Math.max(m, this.low), left = 1 - 0.98 * this.low;
+      wool.dials.night.value = dark; this.dials.shown.value = m; this.dials.paper.value = left; this.sky.visible = m > 0; this.walls.visible = m === 0;
+      this.walls.material.color.setRGB(left, left, left + 0.012 * this.low); this.el.sceneEl.object3D.background.setHex(0xf3efe6).multiplyScalar(left);
+      for (const [lamp, day, night] of this.lamps) lamp.intensity = day + (night - day) * dark;
     },
     tick(time, dt) {
       const to = this.on ? 1 : 0;
@@ -395,8 +401,44 @@ function components(AFRAME) {
     /** Lay the light that spills over onto the view, which has just been drawn. In a headset the wool glows, and nothing spills over. */
     shine() {
       const { renderer, camera } = this.el.sceneEl;
-      if (!this.much || renderer.xr.isPresenting) return;
-      (this.glow ??= new Glow(T)).draw(renderer, camera, this.things, this.much);
+      if (!this.dark || renderer.xr.isPresenting) return;
+      (this.glow ??= new Glow(T)).draw(renderer, camera, this.things, wool.dials, { beams: this.beams, lit: this.walls.visible ? 0.6 : 1 });      // in the room the walls catch the light, and the air less of it
+    },
+  });
+
+  AFRAME.registerComponent("slop-disco", {
+    init() {
+      this.on = false; this.much = 0;                  // whether it is to be on, and how far it is
+      this.period = timeOf(null); this.beat = 0;       // slices from one beat to the next, and the time in beats
+      this.lights = this.painting = this.night = null;
+    },
+    /** Turn it on or off. */
+    turn(on, slowly) {
+      if (on !== this.on) wool.dials.since.value = this.beat;
+      this.on = on; if (!slowly || calm()) this.much = on ? 1 : 0;
+      this.set();
+    },
+    /** Keep the time of a painting: so many slices from one beat to the next, or null for its own. */
+    keep(period) { this.period = timeOf(period); wool.dials.lag.value = 1 / this.period; },
+    set() {
+      const m = ease(this.much), { beams, pictures } = this.lights;
+      wool.dials.disco.value = m; wool.dials.dance.value = calm() ? 0 : m;
+      this.night.low = m; this.night.set(); this.night.beams = m > 0 ? beams : null; pictures.visible = m > 0 && this.night.walls.visible;
+    },
+    tick(time, dt) {
+      const to = this.on ? 1 : 0, { painting } = this;
+      if (this.much !== to) { this.much = clamp(this.much + Math.sign(to - this.much) * Math.min(dt, 100) / 900, 0, 1); this.set(); }
+      if (!this.much) return;
+      if (!painting.crowded && !painting.waiting.length) { this.lights.show([...painting.parts.values()].flatMap((m) => m.userData.crowd)); painting.crowded = true; }
+      this.lights.dials.upTo.value = painting.upTo ?? 1e6; this.lights.pictures.visible = this.night.walls.visible;
+      this.lights.straight(this.el.sceneEl.renderer.xr.isPresenting);      // otherwise they are drawn with the light that spills over (Glow in night.js)
+      if (this.on && !calm()) {
+        // The time goes on by itself, and keeps to the sound while there is one.
+        this.beat += Math.min(dt, 1000) / 125 / this.period;
+        if (painting.heard !== null) { const off = ((wool.dials.now.value / this.period - this.beat) % BAR + BAR * 1.5) % BAR - BAR / 2; this.beat += Math.abs(off) > 0.5 ? off : off * clamp(dt / 250, 0, 1); }
+        this.beat = (this.beat % BAR + BAR) % BAR;
+      }
+      wool.dials.beat.value = this.beat;
     },
   });
 }
@@ -430,13 +472,15 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
   make(scene, "a-entity", { "slop-room": "" });
   make(scene, "a-entity", { "slop-night": "" });
   make(scene, "a-entity", { "slop-painting": "" });
+  make(scene, "a-entity", { "slop-disco": "" });
   make(scene, "a-entity", { "slop-needle": "" });
   const ready = new Promise((ok) => scene.addEventListener("renderstart", ok, { once: true }));
   box.prepend(scene);
   await ready;
-  const part = (name) => scene.querySelector(`[${name}]`).components[name], eye = part("slop-eye"), painting = part("slop-painting"), needle = part("slop-needle"), room = part("slop-room"), night = part("slop-night");
+  const part = (name) => scene.querySelector(`[${name}]`).components[name], eye = part("slop-eye"), painting = part("slop-painting"), needle = part("slop-needle"), room = part("slop-room"), night = part("slop-night"), disco = part("slop-disco");
   const camera = () => scene.camera;
   night.walls = room.walls; night.things = [painting.group, room.rug]; night.lamps = lamps.map((e, i) => { const lamp = e.getObject3D("light"); return [lamp, lamp.intensity, [0.16, 0.3][i]]; });
+  disco.night = night; disco.painting = painting; disco.lights = lightsOf(AFRAME.THREE, night.wools.dials, { paper: room.walls.material.map, square: 40 / 60, half: 30 }); scene.object3D.add(disco.lights.beams, disco.lights.pictures);
 
   // the size of the view. A phone held upright sees more up and down, so that it still sees enough to either side.
   const dense = () => { const many = Math.min(window.devicePixelRatio || 1, 2); scene.renderer.setPixelRatio(many); night.dials.dense.value = many; };
@@ -563,6 +607,9 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
     letGo() { eye.release(); },
     /** Night, or day. */
     night(on, { slowly = true } = {}) { night.fall(on, slowly); },
+    /** The disco, on or off; and the time it keeps, in slices from beat to beat (beatOf in sound.js), or null for its own. */
+    disco(on, { slowly = true } = {}) { disco.turn(on, slowly); },
+    keepTime(period) { disco.keep(period); },
     /** Whether the brush is held down to paint: a finger then does not turn the view as well when the sensors do. */
     holding: false,
     /** Whether the mouse steers the view, or did a moment ago: an Escape was then meant for that. */

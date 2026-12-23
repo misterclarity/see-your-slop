@@ -116,6 +116,18 @@ WHERE = f"""async (text) => {{ const {{ unpackPainting }} = await import('./pain
   const p = unpackPainting(text), levels = levelsOf(p.slices), camera = {EYE}.el.sceneEl.camera, r = document.getElementById('stage-hand').getBoundingClientRect();
   return Object.fromEntries(strokesOf(p).flatMap((s) => symbolsOf(s, levels)).map((o) => {{ const v = new AFRAME.THREE.Vector3(...o.at).project(camera); return [o.kind + ' ' + o.slice, [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]]; }})); }}"""
 HELD = f"() => {{ const e = {EYE}, a = e.around, v = new AFRAME.THREE.Vector3(); e.el.sceneEl.camera.getWorldPosition(v); return a && {{ slice: a.slice, off: Math.hypot(...a.at.clone().project(e.el.sceneEl.camera).toArray().slice(0, 2)), far: v.distanceTo(a.at), size: a.size }}; }}"      # what the view goes round: which slice, how far from the middle of the view, from how far away
+# the disco: a steady tune in stitches, a loud note every half second; and drawing the stage as it is at any beat, to compare one moment with another
+STEADY = """async () => { const { packPainting } = await import('./painting.js'); const slices = Array.from({ length: 56 }, (_, k) => (k % 4 === 3 ? { kind: 'quiet', index: k } : { kind: 'note', note: [64, 60, 67, 64][(k >> 2) % 4], hz: 440 * 2 ** (([64, 60, 67, 64][(k >> 2) % 4] - 69) / 12), db: -8, bright: 0, index: k }));
+  return packPainting({ slices, eyes: slices.map((_, k) => [(720 + k * 9 - 20) % 720, 0]), looks: slices.map(() => 1) }, { disco: true }); }"""
+DISCO, DARK = "document.querySelector('[slop-disco]').components['slop-disco']", "document.querySelector('[slop-night]').components['slop-night']"
+SEE = f"""() => {{ const seen = {{}}; window.see = (name, beat, {{ beams = true, pictures = true }} = {{}}) => {{
+    const d = {DISCO}, n = {DARK}, s = n.el.sceneEl, r = s.renderer, gl = r.getContext(), had = n.beams, shown = d.lights.pictures.visible, w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+    d.lights.dials.beat.value = beat; if (!beams) n.beams = null; if (!pictures) d.lights.pictures.visible = false;
+    r.render(s.object3D, s.camera); n.shine(); seen[name] = {{ px: new Uint8Array(w * h * 4), w, h }}; gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, seen[name].px);
+    n.beams = had; d.lights.pictures.visible = shown; }};
+  window.apart = (a, b) => {{ const p = seen[a].px, q = seen[b].px; let n = 0; for (let k = 0; k < p.length; k += 4) if (Math.abs(p[k] - q[k]) + Math.abs(p[k + 1] - q[k + 1]) + Math.abs(p[k + 2] - q[k + 2]) > 45) n++; return n * 400 / p.length; }};      // how many hundredths of the view differ
+  window.bright = (name) => {{ const p = seen[name].px; let sum = 0; for (let k = 0; k < p.length; k += 4) sum += Math.max(p[k], p[k + 1], p[k + 2]); return sum * 4 / p.length; }};
+  window.outline = (name) => {{ const {{ px, w, h }} = seen[name]; let n = 0, x0 = w, x1 = 0, y0 = h, y1 = 0; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {{ const k = (y * w + x) * 4; if (Math.hypot(x - w / 2, y - h / 2) > h * 0.42 || Math.max(px[k], px[k + 1], px[k + 2]) < 190) continue; n++; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }} return {{ many: n, box: (x1 - x0) * (y1 - y0) / n }}; }}; }}"""      # of the bright thing in the middle: how many points it has, and how large the box around it is for that
 MAKER = "window.navigator.share = undefined;"                   # so that Share link copies the link, on every kind of browser
 stats = lambda page: page.evaluate("[...document.querySelectorAll('#stats li')].map((li) => li.textContent)")
 words = lambda page: page.evaluate("document.getElementById('stage-say').hidden ? '' : document.getElementById('stage-say').textContent")
@@ -149,8 +161,8 @@ with sync_playwright() as pw:
     ALLOWED = ["microphone", "clipboard-read", "clipboard-write", "accelerometer", "gyroscope", "magnetometer"]
     errors = []
 
-    def new(width, height, touch=False, script=MAKER, permissions=ALLOWED, watched=True):
-        context = browser.new_context(viewport={"width": width, "height": height}, has_touch=touch, is_mobile=touch, permissions=permissions, accept_downloads=True)
+    def new(width, height, touch=False, script=MAKER, permissions=ALLOWED, watched=True, **more):
+        context = browser.new_context(viewport={"width": width, "height": height}, has_touch=touch, is_mobile=touch, permissions=permissions, accept_downloads=True, **more)
         context.add_init_script(script)
         page = context.new_page()
         if watched:
@@ -373,6 +385,52 @@ with sync_playwright() as pw:
     check(max(struct.unpack(">II", seen[16:24])) == 3200 and abs(shot[0] - dark[0]) < 25 and shot[1] > 0.2, "the starry night: the saved picture has it, stars and glow", [shot, dark])
     page.click("label[for='sky-paper']"); page.wait_for_function("() => document.querySelector('[slop-night]').components['slop-night'].much === 0", timeout=15000); page.wait_for_timeout(400); again = light(page.locator("#stage-view").screenshot())
     check(abs(again[0] - day[0]) < 6, "Paper: the day comes back", [day, again])
+
+    # ---- the disco: in the room and by night the symbols turn, pulse and throw light, and at the end they stand where they stood
+    FULLY = f"(on) => {DISCO}.much === (on ? 1 : 0)"
+    page.evaluate(SEE); page.click("#st-disco"); page.wait_for_function(FULLY, arg=True, timeout=20000); page.wait_for_timeout(400); low = light(page.locator("#stage-view").screenshot())
+    check(page.get_attribute("#st-disco", "aria-pressed") == "true" and low[0] < 110 and day[0] - low[0] > 100, "the disco: the lamps of the room go down", [day, low])
+    lit = page.evaluate("() => { const out = { air: 9, walls: 0, round: 0 }; for (const b of [0, 2.5, 5, 7.5, 21]) { see('all', b); see('no beams', b, { beams: false }); see('no pictures', b, { pictures: false }); see('later', b + 64); out.air = Math.min(out.air, apart('all', 'no beams')); out.walls = Math.max(out.walls, apart('all', 'no pictures')); out.round = Math.max(out.round, apart('all', 'later')); } return out; }")
+    check(lit["air"] > 1.5 and lit["walls"] > 0.4, "the disco: beams light up the air, and patterns the walls", lit)
+    check(lit["round"] < 0.05, "the disco: after 64 beats all has come round, and the time can start again", lit)
+    page.click("label[for='sky-night']"); page.wait_for_function(f"() => {DARK}.much === 1", timeout=20000); page.wait_for_timeout(300)
+    check(page.evaluate(f"!{DISCO}.lights.pictures.visible && {DARK}.sky.visible") and page.evaluate("() => { see('all', 3); see('no beams', 3, { beams: false }); return apart('all', 'no beams'); }") > 1.5, "the disco: under the stars there are beams and no walls")
+    _, got = painted(page, "#sound-share"); link = page.evaluate("navigator.clipboard.readText()"); other, guest = new(380, 420, touch=True); guest.goto(link); ready(guest); guest.wait_for_timeout(300)
+    check(guest.get_attribute("#st-disco", "aria-pressed") == "true" and guest.is_checked("#sky-night") and guest.evaluate(f"{DISCO}.much") == 1 and guest.evaluate(SHAPES) == page.evaluate(SHAPES), "the disco: a link opens the painting in it")
+    guest.goto("about:blank"); guest.goto(URL + "#sound"); ready(guest); check(guest.get_attribute("#st-disco", "aria-pressed") == "true", "the disco: the choice is kept in this browser"); other.close()
+    page.click("#save"); page.wait_for_selector("#save-box[open]", timeout=5000)
+    with page.expect_download(timeout=60000) as got_file:
+        page.click("#save-parts button")
+    seen = pathlib.Path(got_file.value.path()).read_bytes(); shot = light(seen); page.click("#save-close"); lit = page.evaluate(f"() => {{ see('with', {DISCO}.beat); see('without', {DISCO}.beat, {{ beams: false }}); return [bright('with'), bright('without')]; }}")
+    check(max(struct.unpack(">II", seen[16:24])) == 3200 and lit[0] > lit[1] + 1 and abs(shot[0] - lit[0]) < (lit[0] - lit[1]) * 0.75, "the disco: the saved picture has its light", [shot, lit])
+    page.click("#st-disco"); page.wait_for_function(FULLY, arg=False, timeout=20000); page.wait_for_timeout(300)
+    check(page.evaluate(f"{DARK}.beams === null && {DARK}.dark === 1") and page.get_attribute("#st-disco", "aria-pressed") == "false", "the disco: turned off, the night is as it was")
+    page.click("label[for='sky-paper']"); page.wait_for_function(f"() => {DARK}.much === 0", timeout=15000); page.wait_for_timeout(400); again = light(page.locator("#stage-view").screenshot())
+    check(abs(again[0] - day[0]) < 6, "the disco: turned off, the lamps are up again", [day, again])
+    page.close(); context.close()
+
+    # one symbol, held in the middle of the view: a square that stands upright on the beat, on a corner a beat later, and grows with each
+    context, page = new(420, 420); page.goto(URL + "#sound"); steady = page.evaluate(STEADY); page.goto("about:blank"); page.goto(URL + "#painting=" + steady); ready(page); page.evaluate(SEE)
+    check(page.get_attribute("#st-disco", "aria-pressed") == "true" and page.evaluate(f"[{DISCO}.much, {DISCO}.period]") == [1, 4], "the disco: it keeps the time of the painting", page.evaluate(f"[{DISCO}.much, {DISCO}.period]"))
+    page.click("#stage-open"); page.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000); page.wait_for_timeout(500); spots = page.evaluate(WHERE, steady); page.mouse.click(*spots["medal 0"]); page.wait_for_function(f"() => {EYE}.around && !{EYE}.move && {DARK}.wools.dials.apart.value > 0.97", timeout=20000)
+    shape = page.evaluate("() => Object.fromEntries([['beat', 8], ['next', 9], ['before', 7.88]].map(([name, b]) => { see(name, b, { beams: false, pictures: false }); return [name, outline(name)]; }))")
+    check(shape["next"]["box"] > shape["beat"]["box"] * 1.35, "the disco: the symbols turn", shape)
+    check(shape["beat"]["many"] > shape["before"]["many"] * 1.4, "the disco: the symbols pulse", shape)
+    page.keyboard.press("Escape"); page.wait_for_timeout(300)
+    # played, each symbol pulses as it is heard
+    if page.evaluate("!!document.pointerLockElement"):
+        page.evaluate("document.exitPointerLock()"); page.wait_for_timeout(500)
+    page.click("#st-more"); page.click("#st-play"); late = []
+    for _ in range(6):
+        page.wait_for_timeout(600); late.append(page.evaluate(f"(() => {{ const d = {DISCO}; return [d.painting.heard, ((d.lights.dials.now.value / d.period - d.beat) % 64 + 96) % 64 - 32]; }})()"))
+    check(late[-1][0] > late[0][0] + 12 and sum(abs(off) for _, off in late) / len(late) < 0.22, "the disco: a painting that is played pulses as it is heard", late)
+    page.close(); context.close()
+
+    # whoever asks their device for less motion gets the light without it
+    context, page = new(400, 400, reduced_motion="reduce"); page.goto(URL + "#painting=" + steady); ready(page); page.evaluate(SEE); page.locator("#stage-view").scroll_into_view_if_needed(); page.wait_for_timeout(700)
+    beats = [page.evaluate(f"see('one', {DISCO}.beat), {DISCO}.beat"), page.wait_for_timeout(700), page.evaluate(f"see('two', {DISCO}.beat), {DISCO}.beat")]; still = page.evaluate("() => { see('dark', 0, { beams: false, pictures: false }); return [apart('one', 'two'), apart('one', 'dark')]; }")
+    page.click("#st-disco"); page.click("#st-disco"); page.wait_for_timeout(200)
+    check(beats[0] == beats[2] and page.evaluate(f"{DISCO}.lights.dials.disco.value") == 1 and page.evaluate(f"{DISCO}.lights.dials.dance.value") == 0 and still[0] < 0.05 and still[1] > 2 and words(page) == "This device asks for less motion, so the disco stands still.", "the disco: it stands still where less motion is asked for, and says why", [beats, still, words(page)])
     page.close(); context.close()
 
     # ---- a computer: the mouse, a sound file, the brush that is pressed
@@ -542,7 +600,9 @@ with sync_playwright() as pw:
         worn.evaluate("headset.controllers.right.updateButtonValue('squeeze', 1)"); worn.wait_for_timeout(400); worn.evaluate("headset.controllers.right.updateButtonValue('squeeze', 0)"); worn.wait_for_timeout(300)
         check(two == 2 and worn.evaluate(strokes) == 1, "headset: the trigger is the brush, and the grip takes a stroke back", [two, worn.evaluate(strokes)])
         turn = "(id) => { const r = document.getElementById(id); r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); }"; worn.evaluate(turn, "sky-night"); worn.wait_for_timeout(2500)
-        check(worn.evaluate("document.querySelector('[slop-night]').components['slop-night'].much") == 1 and worn.evaluate(f"{EYE}.worn") and not errors, "headset: night falls there too", errors[:2]); worn.evaluate(turn, "sky-paper"); worn.wait_for_timeout(1500)
+        check(worn.evaluate("document.querySelector('[slop-night]').components['slop-night'].much") == 1 and worn.evaluate(f"{EYE}.worn") and not errors, "headset: night falls there too", errors[:2])
+        worn.evaluate("document.getElementById('st-disco').click()"); worn.wait_for_timeout(2500)
+        check(worn.evaluate(f"{DISCO}.much === 1 && {DISCO}.lights.beams.visible") and not errors, "headset: there is a disco too, with its beams", errors[:2]); worn.evaluate("document.getElementById('st-disco').click()"); worn.evaluate(turn, "sky-paper"); worn.wait_for_timeout(1500)
         worn.evaluate("(async () => { await document.querySelector('a-scene').exitVR(); })()"); worn.wait_for_function(f"() => !{EYE}.worn", timeout=10000)
         check(worn.inner_text("#st-go") == "Stop", "headset: taking it off leaves the painting going")
         worn.click("#st-go"); worn.wait_for_timeout(400); _, got = painted(worn)

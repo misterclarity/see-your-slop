@@ -26,7 +26,7 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
   let chosen = null;                               // the symbol the view goes round, one of symbols()
   const paths = [], area = $("stage"), view = $("stage-view"), hand = $("stage-hand");
   const picked = (name) => document.querySelector(`input[name="${name}"]:checked`).value;
-  const look = () => Math.max(0, SOLIDS.indexOf(picked("solid"))), byPress = () => picked("brush") === "press", thread = () => $("st-thread").checked, night = () => picked("sky") === "night";
+  const look = () => Math.max(0, SOLIDS.indexOf(picked("solid"))), byPress = () => picked("brush") === "press", thread = () => $("st-thread").checked, night = () => picked("sky") === "night", disco = () => $("st-disco").getAttribute("aria-pressed") === "true";
   // The black thread is there only in stitches and ornaments: whether any stroke is in one of these, or the next would be.
   const threads = () => look() !== 0 || base.looks.some((n, k) => n !== 0 && base.slices[k].kind !== "quiet");
   let fading = 0;
@@ -44,6 +44,7 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
     const go = doing && doing.go, all = go ? trimmed(join(base, go.painted())) : base;
     if (!stage) return all;
     const levels = levelsOf(all.slices), beat = go ? null : beatOf(all.slices), beats = new Set(beat ? beat.beats : []), strokes = strokesOf(all);
+    if (!go) stage.keepTime(beat && beat.period);          // while it is being painted, the disco keeps the time it has
     const last = strokes[strokes.length - 1], growing = !!go && !go.up && !!last && last.from >= base.slices.length && all.slices.length - last.to < PHRASE_GAP;
     paths.length = Math.min(paths.length, strokes.length);
     stage.painting.show(strokes.flatMap((s, i) => {
@@ -72,7 +73,7 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
         throw e;
       }
       stage.headset().then((yes) => { $("st-headset").hidden = !yes; });
-      stage.night(night(), { slowly: false });
+      stage.night(night(), { slowly: false }); stage.disco(disco(), { slowly: false });
       redraw(); stage.view(false, { slowly: false });
       rest(); idle();
     })();
@@ -317,7 +318,7 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
     stop();
     const got = unpackPainting(text), looks = got ? got.looks.filter((_, k) => got.slices[k].kind !== "quiet") : [];
     base = got ? { slices: got.slices, eyes: got.eyes, looks: got.looks } : blank(); laid = false; source = null;
-    if (got) { $("st-thread").checked = got.thread; document.querySelector(`input[name="sky"][value="${got.night ? "night" : "paper"}"]`).checked = true; sky(); }      // as the painter left it
+    if (got) { $("st-thread").checked = got.thread; document.querySelector(`input[name="sky"][value="${got.night ? "night" : "paper"}"]`).checked = true; dance(got.disco); }      // as the painter left it
     if (looks.length) { document.querySelector(`input[name="solid"][value="${SOLIDS[looks[0]]}"]`).checked = true; $("st-mix").checked = looks.some((n) => n !== looks[0]); }
     settled("link"); hint(); idle();
     return looks.length > 0;
@@ -348,8 +349,16 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
   });
   for (const r of document.querySelectorAll('input[name="solid"]')) r.addEventListener("change", dress);
   $("st-thread").addEventListener("change", redraw);
-  const sky = () => { area.classList.toggle("night", night()); if (stage) stage.night(night()); };
+  const sky = () => { area.classList.toggle("dark", night() || disco()); if (stage) { stage.night(night()); stage.disco(disco()); } };
   for (const r of document.querySelectorAll('input[name="sky"]')) r.addEventListener("change", sky);
+  const dance = (on) => { $("st-disco").setAttribute("aria-pressed", String(on)); sky(); };
+  tap("st-disco", () => {
+    dance(!disco());
+    if (disco()) more(false);                              // what More opened would cover it
+    if (painting()) hand.focus({ preventScroll: true });      // the space bar still belongs to the brush
+    if (disco() && matchMedia("(prefers-reduced-motion: reduce)").matches) say("This device asks for less motion, so the disco stands still.", { passing: true });
+    else { hint(); idle(); }
+  });
   for (const r of document.querySelectorAll('input[name="brush"]')) r.addEventListener("change", () => { dress(); hint(); });
   addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !full || document.querySelector("dialog[open]") || (stage && stage.steers)) return;      // Escape also takes the mouse back from the view, and closes a box
@@ -374,7 +383,7 @@ export function createStudio({ $, changed = () => {}, busy = () => {} }) {
     get shown() { return shown; },
     get strokes() { return strokesOf(base).length; },
     /** The painting as letters for a link. */
-    link: () => packPainting(base, { thread: thread(), night: night() }),
+    link: () => packPainting(base, { thread: thread(), night: night(), disco: disco() }),
     /** Whether there would be a black thread in it, and it is hidden. */
     get unthreaded() { return threads() && !thread(); },
     /** Whether there are ornaments in it. */
