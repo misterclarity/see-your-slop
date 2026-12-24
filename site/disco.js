@@ -10,10 +10,12 @@
 //
 // Time is counted in beats. Every symbol keeps its own place in the rhythm it was sung in: two notes that were sung a beat
 // apart pulse together, one that came between them pulses between, and along a note that was held the pulse runs from
-// bead to bead. Played back, a symbol pulses as it is heard.
+// bead to bead. Played back, a symbol pulses as it is heard. The signs of a program have their places in its tune (tune.js).
+//
+// With music in the room (live.js) they fall into step: all of them pulse on its beat, and each shines as its own note sounds.
 //
 // Flashing light can bring on a seizure. The web's rules for safe pages draw the line at three flashes a second (WCAG
-// 2.3.1). Here nothing pulses more than twice a second: where the beat is faster, every second one is left out. Light
+// 2.3.1). Here nothing pulses more than twice a second, or 2.2 times with live music: where the beat is faster, every second one is left out. Light
 // swells and fades and is never switched, and any one place on a beam brightens once with each beat.
 
 import { MAX_SLICES, SLOTS } from "./sound.js";
@@ -25,7 +27,7 @@ export const timeOf = (period) => { let slices = period > 0 ? period : PERIOD; w
 /** Time is counted up to this many beats and then from the start again. All that turns has then come round. */
 export const BAR = 64;
 const LIGHT_TURNS = 3;                        // how often the light goes round in that time
-const WIDE = 256;                             // columns of the table
+const WIDE = 256, TEXELS = 3;                 // columns of the table, and how many of its places one symbol takes
 
 /**
  * What the shaders share. In `dials`:
@@ -34,15 +36,26 @@ const WIDE = 256;                             // columns of the table
  *   beat    the time, in beats, and `since` what it was when the disco was last turned on or off
  *   lag     how much later in beats a symbol pulses than the one a slice before it
  *   now     the slice that is being heard
+ *   lap     when a painting is played over and over: how many slices a round has, from the second one on; otherwise 0.
+ *           What is still to come in this round was then heard in the last one
+ *   score   1 if it is a program that is shown. A slice is then the number of a sign, and `struck` says of each when it was
+ *           played last and when it is played first, in slices: a loop comes round again, so they are not played in a row
+ *   live    how far the light goes by the music in the room, 0 to 1, and `tones` how much there is in that of each of the
+ *           twelve notes, and of what has no note
+ *   tight   how far all of them have fallen into step with it, and `swing` how much they pulse: less where it is quiet
  */
 export const STEPS = `
-uniform float disco, dance, beat, since, lag, now; uniform highp sampler2D crowd;
-vec4 crowded(float slice, int slot, int which) { int n = (int(slice + 0.5) * ${SLOTS} + slot - 1) * 2 + which; return texelFetch(crowd, ivec2(n % ${WIDE}, n / ${WIDE}), 0); }
+uniform float disco, dance, beat, since, lag, now, lap, score, live, tight, swing, tones[13]; uniform highp sampler2D crowd, struck;
+vec2 played(float slice) { return texelFetch(struck, ivec2(int(slice + 0.5), 0), 0).rg; }
+float ageOf(float slice) { return score > 0.5 ? now - played(slice).r : now - slice + (now < slice ? lap : 0.0); }      // how many slices ago it was heard; below 0 if it was not
+float placeOf(float slice) { float b = (score > 0.5 ? played(slice).g : slice) * lag; return mix(b, floor(b + 0.5), tight); }      // its place in the rhythm, in beats
+vec4 crowded(float slice, int slot, int which) { int n = (int(slice + 0.5) * ${SLOTS} + slot - 1) * ${TEXELS} + which; return texelFetch(crowd, ivec2(n % ${WIDE}, n / ${WIDE}), 0); }
 vec3 turned(vec3 v, vec3 axis, float by) { float c = cos(by), s = sin(by); return v * c + cross(axis, v) * s + axis * dot(axis, v) * (1.0 - c); }
 float quarters(float b) { float n = floor(b), f = b - n; return (n + mix(f, f * f * (3.0 - 2.0 * f), 0.7)) * 1.5707963; }      // a quarter turn for each, lingering where the stitches are upright
-float turnAt(float slice, float spin) { float was = quarters((since - slice * lag) * abs(spin)); return (quarters((beat - slice * lag) * abs(spin)) - (1.0 - dance) * (was - 6.2831853 * floor(was / 6.2831853 + 0.5))) * sign(spin); }
-float hit(float slice) { float b = beat - slice * lag + 0.12, f = fract(b); return mix(0.5, (f < 0.12 ? smoothstep(0.0, 0.12, f) : 1.0 - smoothstep(0.12, 0.9, f)) * (mod(floor(b), 2.0) < 0.5 ? 1.0 : 0.62), dance); }      // up at once, slowly down; every second one is weaker
-float heard(float slice) { float age = now - slice; return age < 0.0 ? 0.0 : exp(-age * 0.3); }
+float turnAt(float slice, float spin) { float at = placeOf(slice), was = quarters((since - at) * abs(spin)); return (quarters((beat - at) * abs(spin)) - (1.0 - dance) * (was - 6.2831853 * floor(was / 6.2831853 + 0.5))) * sign(spin); }
+float hit(float slice) { float b = beat - placeOf(slice) + 0.12, f = fract(b); return mix(0.5, (f < 0.12 ? smoothstep(0.0, 0.12, f) : 1.0 - smoothstep(0.12, 0.9, f)) * (mod(floor(b), 2.0) < 0.5 ? 1.0 : 0.62), dance * swing); }      // up at once, slowly down; every second one is weaker
+float heard(float slice) { float age = ageOf(slice); return age < 0.0 ? 0.0 : exp(-age * 0.3); }
+float ringing(float slice, float name) { return mix(heard(slice), tones[int(name + 0.5)], live); }      // how much a symbol sounds: when it is played, or in the room
 float lightTurn(float b, float spin) { return b * ${(LIGHT_TURNS * 2 * Math.PI / BAR).toFixed(7)} * sign(spin); }
 `;
 
@@ -51,15 +64,28 @@ const SPIN = { star: 0.5, medal: 0.5, chord: 0.5, bead: 1 };
 
 /** The table, as { dials, fill }. */
 export function crowdOf(T) {
-  const rows = new Float32Array(Math.ceil(MAX_SLICES * SLOTS * 2 / WIDE) * WIDE * 4), table = new T.DataTexture(rows, WIDE, rows.length / WIDE / 4, T.RGBAFormat, T.FloatType);
-  table.needsUpdate = true;
+  const rows = new Float32Array(Math.ceil(MAX_SLICES * SLOTS * TEXELS / WIDE) * WIDE * 4), table = new T.DataTexture(rows, WIDE, rows.length / WIDE / 4, T.RGBAFormat, T.FloatType);
+  const times = new Float32Array(MAX_SLICES * 2), struck = new T.DataTexture(times, MAX_SLICES, 1, T.RGFormat, T.FloatType), score = { value: 0 };
+  table.needsUpdate = struck.needsUpdate = true;
   return {
-    dials: { disco: { value: 0 }, dance: { value: 0 }, beat: { value: 0 }, since: { value: 0 }, lag: { value: 1 / PERIOD }, crowd: { value: table } },
+    dials: {
+      disco: { value: 0 }, dance: { value: 0 }, beat: { value: 0 }, since: { value: 0 }, lag: { value: 1 / PERIOD }, lap: { value: 0 }, crowd: { value: table }, struck: { value: struck }, score,
+      live: { value: 0 }, tight: { value: 0 }, swing: { value: 1 }, tones: { value: new Float32Array(13) },
+    },
     /** Put these symbols in it, as solid.js tells of them. Each has a place of its own there, so that the others stay. */
     fill(crowd) {
-      for (const one of crowd) rows.set([...one.at, one.flat ? -one.size : one.size, ...one.axis, SPIN[one.kind] * ((one.slice + one.slot) % 2 ? -1 : 1)], (one.slice * SLOTS + one.slot - 1) * 8);      // its size is below 0 if it lies on cloth, from which it is lifted to turn
+      for (const one of crowd) rows.set([...one.at, one.flat ? -one.size : one.size, ...one.axis, SPIN[one.kind] * ((one.slice + one.slot) % 2 ? -1 : 1), one.name ?? 12, 0, 0, 0], (one.slice * SLOTS + one.slot - 1) * TEXELS * 4);      // its size is below 0 if it lies on cloth, from which it is lifted to turn
       table.needsUpdate = true;
     },
+    /** What is shown is a program, whose signs are played at these times, in slices (tuneOf in tune.js); or, with null, a painting. */
+    score(places) {
+      score.value = places ? 1 : 0;
+      if (!places) return;
+      for (let k = 0; k < MAX_SLICES; k++) { times[k * 2] = -1e6; times[k * 2 + 1] = places[k] ?? 0; }
+      struck.needsUpdate = true;
+    },
+    /** A sign of it is played, at this time. */
+    strike(k, t) { times[k * 2] = t; struck.needsUpdate = true; },
   };
 }
 
@@ -123,20 +149,20 @@ float shown() { return disco * (1.0 - 0.85 * apart * step(0.5, abs(who.x - whose
     vertexShader: `${STEPS}${from}uniform vec3 inks[12]; varying vec3 vLight; varying vec2 vPlace; varying float vWave, vFar;
 void main() {
   find();
-  vWave = fract(beat - who.x * lag);      // with every beat light runs out along the beam
-  float rings = heard(who.x), size = abs(hub.w), far = size + who.w * (0.95 + 0.8 * rings);
+  vWave = fract(beat - placeOf(who.x));      // with every beat light runs out along the beam; less of it with live music, in which the notes brighten the beam as well
+  float rings = ringing(who.x, crowded(who.x, int(who.y + 0.5), 2).x), size = abs(hub.w), far = size + who.w * (0.95 + 0.8 * rings);
   vec3 dir = turned(way, axis.xyz, lightTurn(beat, axis.w)), at = hub.xyz + dir * far * position.y, side = cross(dir, cameraPosition - at);
-  vLight = inks[int(who.z + 0.5) + 6] * (0.32 + 0.8 * rings) * shown() * smoothstep(0.3, 0.85, distance(at, cameraPosition) / distance(hub.xyz, cameraPosition));      // what comes towards the eye dies away, or it would flood the view as it sweeps over
+  vLight = inks[int(who.z + 0.5) + 6] * mix(0.32 + 0.8 * rings, 0.08 + 1.2 * rings, live) * shown() * smoothstep(0.3, 0.85, distance(at, cameraPosition) / distance(hub.xyz, cameraPosition));      // what comes towards the eye dies away, or it would flood the view as it sweeps over
   at += side / max(length(side), 1e-4) * position.x * (size * 0.3 + far * position.y * 0.05);
   vPlace = position.xy; vFar = distance(at, cameraPosition);
   gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.0);
 }`,
-    fragmentShader: `uniform float dance, strong; uniform sampler2D own; varying vec3 vLight; varying vec2 vPlace; varying float vWave, vFar;
+    fragmentShader: `uniform float dance, strong, live; uniform sampler2D own; varying vec3 vLight; varying vec2 vPlace; varying float vWave, vFar;
 void main() {
   float beside = 1.0 - vPlace.x * vPlace.x, left = 1.0 - vPlace.y, wave = (vPlace.y - vWave * 1.2) * 5.0;
   ivec2 size = textureSize(own, 0);      // in a headset there is no small picture to say what is behind
   float room = size.x > 1 ? smoothstep(0.0, 0.35, texelFetch(own, ivec2(gl_FragCoord.xy), 0).a - vFar) : 1.0;
-  gl_FragColor = vec4(vLight * strong * room * beside * beside * left * (left + 1.1 * dance * exp(-wave * wave)), 1.0);
+  gl_FragColor = vec4(vLight * strong * room * beside * beside * left * (left + 1.1 * (1.0 - 0.6 * live) * dance * exp(-wave * wave)), 1.0);
   #include <colorspace_fragment>
 }`,
   });
@@ -147,9 +173,9 @@ void main() {
     vertexShader: `${STEPS}${from}uniform float seldom; varying vec2 vCell, vPaper; varying float vLit; flat varying int vTile;
 void main() {
   find();
-  float b = (beat - who.x * lag) * 0.5 + 0.06, n = floor(b), f = b - n;
+  float b = (beat - placeOf(who.x)) * 0.5 + 0.06, n = floor(b), f = b - n;
   float chance = fract(sin(dot(vec3(who.xz, mod(n, ${(BAR / 2).toFixed(1)})), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-  vLit = mix(0.6, smoothstep(0.0, 0.07, f) * (1.0 - smoothstep(0.3, 1.0, f)), dance) * shown() * step(chance, seldom);
+  vLit = mix(0.6, smoothstep(0.0, 0.07, f) * (1.0 - smoothstep(0.3, 1.0, f)), dance) * mix(1.0, 0.1 + ringing(who.x, crowded(who.x, int(who.y + 0.5), 2).x), live) * shown() * step(chance, seldom);
   vec3 dir = turned(way, axis.xyz, lightTurn(n * 2.0, axis.w)), side = step(0.0, dir) * 2.0 - 1.0, start = hub.xyz - vec3(${EYE}), to = abs((side * ${(half * square).toFixed(3)} - start) / (abs(dir) + 1e-5));      // to: how far it is to the wall on that side, left or right, up or down, ahead or behind
   vec3 wall = to.x < to.y && to.x < to.z ? vec3(side.x, 0, 0) : to.y < to.z ? vec3(0, side.y, 0) : vec3(0, 0, side.z), up = wall.y == 0.0 ? vec3(0, 1, 0) : vec3(0, 0, wall.y), right = cross(wall, up);
   vec3 at = (start + dir * min(to.x, min(to.y, to.z))) / ${(square * 10).toFixed(6)};

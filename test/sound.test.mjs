@@ -4,7 +4,7 @@
 import { ALPHABET, letterRows, glyphGrid } from '../site/pattern.js';
 import { SIGNS } from '../site/inside.js';
 import { SoundReader, readSound, drawSound, phrasesOf, eventsOf, levelsOf, medallion, sayAt, soundAround, withoutTaps, beatOf, noteName, noteLetter, noteColours,
-  SLICE, LOW_NOTE, HIGH_NOTE, PHRASE_GAP, NOISE_SIGNS, MAX_SLICES, LAYOUT, LAYOUTS, LOOKS, synth, wavOf, packSound, unpackSound, PLAY_RATE, notesIn, withConsonants, OVER } from '../site/sound.js';
+  SLICE, LOW_NOTE, HIGH_NOTE, PHRASE_GAP, NOISE_SIGNS, SNAP, MAX_SLICES, LAYOUT, LAYOUTS, LOOKS, synth, wavOf, packSound, unpackSound, PLAY_RATE, notesIn, withConsonants, OVER, roundOf, rounds } from '../site/sound.js';
 
 let fails = 0;
 const check = (ok, what, got) => { if (!ok) { fails++; console.log('FAIL', what, got === undefined ? '' : `\n   got ${JSON.stringify(got)}`); } };
@@ -161,6 +161,12 @@ const inked = (rows, keep) => { let n = 0; rows.forEach((r, y) => r.forEach((ink
     check(m.every((r) => r.every((ink) => ink === 0 || ink === 1)) && picture.every((line, y) => [...line].every((c, x) => (m[y + 2][x + 2] === 1) === (c !== '.'))) && inked(m, (d) => d === 4) === 0 && inked(m, (d) => d === 3) === 24,
       `a noise has a black middle, the picture of its sign, a ring and no points (${NOISE_SIGNS[sign]})`);
   }
+  // a snap: a high sound that is over after one slice has a sign of its own, which nothing else has
+  const middle = (m) => Array.from({ length: 5 }, (_, y) => Array.from({ length: 5 }, (_, x) => (m[y + 2][x + 2] ? '#' : '.')).join('')), hiss = { kind: 'noise', sign: 2, db: -20, index: 0 };
+  check(String(middle(medallion(hiss, 2, true))) === String(SNAP) && String(middle(medallion(hiss, 2))) !== String(SNAP) && !Object.values(SIGNS).some((rows) => String(rows.map((r) => r.replace(/[^.]/g, '#'))) === String(SNAP)) && inked(medallion(hiss, 2, true), (d, ink) => ink > 1 || d === 4) === 0, 'a snap has a sign of its own, in black');
+  check([{ ...hiss, sign: 0 }, { ...hiss, sign: 1 }, note].every((one) => String(medallion(one, 2, true)) === String(medallion(one, 2))), 'only a snap has it');
+  const says = (list, look) => { const p = drawSound(list.map((one, index) => ({ ...one, index })), { width: 60, look }), b = p.boxes.find((one) => one.glyph === 'sound' && one.h === 9); return Array.from({ length: 5 }, (_, y) => Array.from({ length: 5 }, (_, x) => (p.cells[(b.y + 2 + y) * p.w + b.x + 2 + x] ? '#' : '.')).join('')).join(); };
+  check(LOOKS.every((look) => says([hiss], look) === String(SNAP) && says([hiss, hiss], look) !== String(SNAP)), 'drawn flat, a snap has its sign in every look, and a hiss that goes on has its own', LOOKS.map((look) => says([hiss], look)));
 }
 
 // ---- the drawing
@@ -933,6 +939,14 @@ const written = {};
   // links: the ribbon has versions of its own, and those of the other looks are as before
   const letter = (how, list = piece) => packSound(list, how)[0], chord = made(N(57, 2).map((s) => ({ ...s, also: [64] })));
   check(letter({}) === letter({ look: 'woven' }).replace('G', 'E') && [letter({ look: 'ribbon' }), letter({ look: 'ribbon' }, chord), letter({}, chord)].map((l) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.indexOf(l) >> 2).join() === '3,4,2', 'ribbon: a link says so in its version', [letter({}), letter({ look: 'woven' }), letter({ look: 'ribbon' })]);
+}
+
+{ // over and over: a round ends at the bar line after the last sound, so that the next one comes in on the beat
+  const sing = (n, rest = 0) => [...Array(n).fill({ kind: 'note' }), ...Array(rest).fill({ kind: 'quiet' })];
+  check([[32, 4], [31, 4], [33, 4], [30, 5], [41, 5], [1, 4]].map(([n, period]) => roundOf(sing(n), period)).join() === '32,32,48,40,60,16', 'rounds: whole bars of four beats, and none is left empty', [[32, 4], [31, 4], [33, 4], [30, 5], [41, 5], [1, 4]].map(([n, period]) => roundOf(sing(n), period)));
+  check(roundOf(sing(32, 9), 4) === 32 && roundOf(sing(32), 4, 6) === 48 && roundOf([], 4) === 16 && Math.abs(roundOf(sing(20), 4.5, 6) - 36) < 1e-9, 'rounds: silence at the end is not part of the tune, and a breath can be asked for');
+  const three = rounds(Float32Array.of(1, 2, 3), 5, 3), cut = rounds(Float32Array.of(1, 2, 3), 2, 2);
+  check([...three].join('') === '123001230012300' && [...cut].join('') === '1212', 'rounds: the samples again and again, each round as long as it should be', [[...three], [...cut]]);
 }
 
 console.log(fails ? `sound: ${fails} FAILED` : 'sound: all passed');

@@ -114,7 +114,10 @@ function components(AFRAME) {
       this.around = null;                              // what the view goes round from inside, if it holds on to something: { at, size, slice, far, since }
       this.loose = () => {};                           // called when it has let go
       this.trail = [];                                 // where the eye looked in the last seconds, and from where
+      this.going = null;                               // the point it looks at while it goes along with something that is played (ride)
       this.keys = new Set();
+      this.handled = -1e9;                             // when the view was last turned or moved by hand
+      this.lean = 0.3;                                 // how far from above the view from outside begins, in radians
       this.a = new T.Vector3(); this.b = new T.Vector3(); this.q = new T.Quaternion(); this.e = new T.Euler(); this.m = new T.Matrix4(); this.r = new T.Quaternion();
       const scene = this.el.sceneEl, o = this.el.object3D;
       // In a headset the pose of the head is the camera's: nothing may be added to it. So the painter is back at the start, and walks on their own feet.
@@ -160,6 +163,9 @@ function components(AFRAME) {
         p.copy(this.eye);
         return;
       }
+      this.outside(p, q);
+    },
+    outside(p, q) {
       const o = this.orbit;
       p.set(Math.sin(o.round) * Math.cos(o.high), Math.sin(o.high), Math.cos(o.round) * Math.cos(o.high)).multiplyScalar(o.far).add(o.middle);
       q.setFromRotationMatrix(this.m.lookAt(p, o.middle, this.up));
@@ -198,6 +204,7 @@ function components(AFRAME) {
     },
     /** Turn the view, or go round the painting. */
     turn(x, y) {
+      if (x || y) this.handled = performance.now();
       if (this.inside) {
         if (this.byTurning) { this.zero += x; return; }
         this.want.yaw += x; this.want.pitch = clamp(this.want.pitch + y, -HIGHEST, HIGHEST);
@@ -205,6 +212,7 @@ function components(AFRAME) {
     },
     /** Come nearer (`by` below 1) or go further: from outside to the painting, from inside through the space, the way the view points. */
     zoom(by) {
+      this.handled = performance.now();
       if (!this.inside) { this.orbit.far = clamp(this.orbit.far * by, 1.2, 60); this.orbit.spin = false; return; }
       this.release();
       if (this.worn || this.move) return;
@@ -212,12 +220,12 @@ function components(AFRAME) {
       // Not out of the room. Holding on to something can have taken the painter a little further; from there they can only come back.
       EYE.forEach((start, q) => { const most = Math.max(ROAM * STITCH, Math.abs(this.eye.getComponent(q) - start)); this.goal.setComponent(q, start + clamp(this.goal.getComponent(q) - start, -most, most)); });
     },
-    /** Hold on to something: it stays in the middle of the view, which goes round it. `at` its middle, `size` how far it reaches from there, in metres, and the slice it belongs to. */
-    hold({ at, size, slice }) {
+    /** Hold on to something: it stays in the middle of the view, which goes round it. `at` its middle, `size` how far it reaches from there, in metres, and the slice it belongs to. `front`: from outside, go in to the side of it that is seen from the start. */
+    hold({ at, size, slice, front = false }) {
       if (this.worn) return;
       const o = this.el.object3D, camera = this.el.sceneEl.camera, wide = Math.tan(camera.fov * Math.PI / 360) * Math.min(1, camera.aspect), from = o.position.distanceTo(this.a.set(...at));
       if (!this.inside) {                              // from outside: in to where it is, looking the same way
-        const way = this.b.set(0, 0, -1).applyQuaternion(o.quaternion);
+        const way = front ? this.b.set(at[0] - EYE[0], at[1] - EYE[1], at[2] - EYE[2]).normalize() : this.b.set(0, 0, -1).applyQuaternion(o.quaternion);
         this.yaw = this.want.yaw = Math.atan2(way.x, -way.z); this.pitch = this.want.pitch = Math.asin(clamp(way.y, -1, 1));
         this.go(true);
       }
@@ -235,6 +243,14 @@ function components(AFRAME) {
       if (slowly && this.inside && !this.worn && !calm() && this.eye.distanceToSquared(to) > 1e-4) this.move = { p: o.position.clone(), q: o.quaternion.clone(), t: 0, takes: 900 };
       this.eye.copy(to); this.goal.copy(to);
     },
+    /** Stand before something, so many metres from it on the side of the start and as high as it is, and look at it. */
+    face(at, far) {
+      if (this.worn) return;
+      const x = at[0] - EYE[0], z = at[2] - EYE[2], long = Math.hypot(x, z) || 1, yaw = Math.atan2(x, -z);
+      this.stand([x - x / long * far, at[1] - EYE[1], z - z / long * far].map((v) => v / STITCH), true);
+      if (this.byTurning && this.zero !== null) this.zero += yaw - this.yaw;      // the device says how high it looks, and now this way is ahead
+      this.yaw = this.want.yaw = yaw; if (!this.byTurning) this.pitch = this.want.pitch = 0;
+    },
     /** Go inside or outside. `at`: the painting, as whole() of slop-painting tells it, to have in view from outside. */
     go(inside, at, slowly) {
       const o = this.el.object3D;
@@ -246,7 +262,7 @@ function components(AFRAME) {
     },
     frame({ middle, balls }, home) {
       const o = this.orbit, camera = this.el.sceneEl.camera, tall = Math.tan(camera.fov * Math.PI / 360), wide = tall * camera.aspect;
-      if (home) { const x = this.eye.x - middle.x, z = this.eye.z - middle.z; o.round = (Math.hypot(x, z) > 0.8 ? Math.atan2(x, z) : 0) + 0.45; o.high = 0.3; o.spin = true; }
+      if (home) { const x = this.eye.x - middle.x, z = this.eye.z - middle.z; o.round = (Math.hypot(x, z) > 0.8 ? Math.atan2(x, z) : 0) + 0.45; o.high = this.lean; o.spin = true; }
       // As near as it can be while all of it stays in view, from whichever side it is seen as it goes round.
       const c = Math.cos(o.high), s = Math.sin(o.high);
       let far = 0;
@@ -257,6 +273,16 @@ function components(AFRAME) {
       }
       o.middle.copy(middle); o.far = clamp(far * 1.04, 1.6, 60);
     },
+    /** Go along with what is played of a program: stay so far before it, on the side of the start and as high as it is, and look at it. Call it for every frame; `dt` is how long that takes, in milliseconds. Null: no longer. */
+    ride(at, far = 3.6, dt = 16) {
+      if (!at || this.worn || this.byTurning || this.move || calm()) { this.going = null; return; }
+      const to = this.a.set(...at), goes = this.going ??= this.b.set(0, 0, -1).applyQuaternion(this.el.object3D.quaternion).multiplyScalar(far).add(this.eye).clone(), off = goes.distanceTo(to);
+      if (off > 1e-4) goes.lerp(to, Math.min(1 - Math.exp(-dt / 700), dt * 0.006 / off));      // softly after it, and never faster than six metres a second
+      const x = goes.x - EYE[0], z = goes.z - EYE[2], out = Math.max(0.01, Math.hypot(x, z)), near = Math.max(0, out - far) / out;
+      this.goal.set(EYE[0] + x * near, goes.y, EYE[2] + z * near);
+      const way = this.b.copy(goes).sub(this.eye).normalize();
+      this.follow(Math.atan2(way.x, -way.z), Math.asin(clamp(way.y, -1, 1)), 1 - Math.exp(-dt / 160));
+    },
     /** Look this way, slowly: the view follows the brush while a painting is played. */
     follow(yaw, pitch, near) { if (this.byTurning || this.worn) return; const round = Math.PI * 2, by = ((yaw - this.want.yaw) % round + round * 1.5) % round - Math.PI; this.want.yaw += by * near; this.want.pitch += (clamp(pitch, -HIGHEST, HIGHEST) - this.want.pitch) * near; },
   });
@@ -266,7 +292,14 @@ function components(AFRAME) {
       this.group = new T.Group(); this.el.setObject3D("mesh", this.group); woollen.push(this.group);
       this.parts = new Map(); this.waiting = []; this.upTo = null; this.crowded = false;      // whether there is light from all the symbols there are (slop-disco)
       this.heard = null; this.since = 0;               // the slice that was heard last, and when. In the dark it shines, and fades (see woolOf in night.js)
+      this.past = 0;                                   // slices in the rounds before this one, when it is played over and over
+      this.places = null;                              // of a program: when each of its signs is played (tuneOf in tune.js)
+      Object.defineProperty(this, "time", { get: () => this.heard + (performance.now() - this.since) / 125 });      // the slice that is being heard, as it goes on between two
     },
+    /** What is shown is a program, and these are the times of its signs, or null for a painting. */
+    score(places) { if (String(places) === String(this.places)) return; this.places = places; wool.crowd.score(places); },
+    /** A sign of the program is played, at this time of its tune. */
+    strike(k, t) { wool.crowd.strike(k, this.past + t); },
     /** Show these parts (see partsOf in solid.js) and no others. A part that has not changed is left as it is; the rest are built in the frames that follow. */
     show(parts) {
       const wanted = new Map(parts.map((p) => [`${p.nth} ${p.from}`, p]));
@@ -290,15 +323,15 @@ function components(AFRAME) {
       this.upTo = slice; for (const mesh of this.parts.values()) this.clip(mesh);
       if (slice !== null) this.hear(slice); else if ([...this.parts.values()].some((m) => m.userData.to > this.heard + 4)) this.hear(null);      // broken off: what comes next will not be heard
     },
-    /** This slice is being heard now; null: nothing is, and nothing was lately. */
-    hear(slice) { if (slice !== this.heard) { this.heard = slice; this.since = performance.now(); } },
+    /** This slice is being heard now; null: nothing is, and nothing was lately. When it is played over and over: how many times it was before, and how many slices a round has. */
+    hear(slice, times = 0, round = 0) { if (slice !== this.heard || times * round !== this.past) { this.heard = slice; this.since = performance.now(); this.past = times * round; wool.dials.lap.value = times ? round : 0; } },
     clip(mesh) {
       const { from, to, marks } = mesh.userData, up = this.upTo;
       mesh.visible = up === null || up >= from;
       mesh.geometry.setDrawRange(0, up === null || up >= to - 1 ? Infinity : up < from ? 0 : marks[up - from] * 3);
     },
     tick() {
-      wool.dials.now.value = this.heard === null || calm() ? 1e6 : this.heard + (performance.now() - this.since) / 125;
+      wool.dials.now.value = this.heard === null || calm() ? 1e6 : this.time + (this.places ? this.past : 0);
       const until = performance.now() + (this.waiting.length > 40 ? 14 : 7);
       while (this.waiting.length) { const [id, part] = this.waiting.shift(); this.build(id, part); if (performance.now() > until) break; }
     },
@@ -382,7 +415,7 @@ function components(AFRAME) {
       this.lamps = [];                                 // the lamps of the room: [light, how strong by day, how strong at night]
       this.walls = this.glow = this.beams = null; this.things = [];      // the room, and what glows; beams: those of the disco, while it is on
       const { group, dials } = skyOf(T);
-      this.sky = group; this.dials = dials; this.wools = wool; this.el.setObject3D("mesh", group);
+      this.sky = group; this.dials = dials; this.wools = wool; this.wear = wear; this.el.setObject3D("mesh", group);
     },
     /** Let night fall, or day come. */
     fall(on, slowly) { this.on = on; if (!slowly || calm()) this.much = on ? 1 : 0; this.set(); },
@@ -411,7 +444,10 @@ function components(AFRAME) {
       this.on = false; this.much = 0;                  // whether it is to be on, and how far it is
       this.period = timeOf(null); this.beat = 0;       // slices from one beat to the next, and the time in beats
       this.lights = this.painting = this.night = null;
+      this.music = null;                               // what is heard of the music in the room (LiveMusic in live.js)
     },
+    /** Go by the music in the room, or, with null, by its own time again. */
+    listen(music) { this.music = music; if (music) music.beat = this.beat; },
     /** Turn it on or off. */
     turn(on, slowly) {
       if (on !== this.on) wool.dials.since.value = this.beat;
@@ -425,17 +461,23 @@ function components(AFRAME) {
       wool.dials.disco.value = m; wool.dials.dance.value = calm() ? 0 : m;
       this.night.low = m; this.night.set(); this.night.beams = m > 0 ? beams : null; pictures.visible = m > 0 && this.night.walls.visible;
     },
+    /** Give each symbol its light, once all of them are there. */
+    gather() { const { painting } = this; if (painting.crowded || painting.waiting.length) return; this.lights.show([...painting.parts.values()].flatMap((m) => m.userData.crowd)); painting.crowded = true; },
     tick(time, dt) {
       const to = this.on ? 1 : 0, { painting } = this;
       if (this.much !== to) { this.much = clamp(this.much + Math.sign(to - this.much) * Math.min(dt, 100) / 900, 0, 1); this.set(); }
       if (!this.much) return;
-      if (!painting.crowded && !painting.waiting.length) { this.lights.show([...painting.parts.values()].flatMap((m) => m.userData.crowd)); painting.crowded = true; }
+      this.gather();
       this.lights.dials.upTo.value = painting.upTo ?? 1e6; this.lights.pictures.visible = this.night.walls.visible;
       this.lights.straight(this.el.sceneEl.renderer.xr.isPresenting);      // otherwise they are drawn with the light that spills over (Glow in night.js)
-      if (this.on && !calm()) {
+      const { live, tight, swing, tones } = wool.dials, hears = this.music && this.music.frame(performance.now() / 1000, Math.min(dt, 1000) / 1000), near = (takes) => 1 - Math.exp(-Math.min(dt, 100) / takes);
+      live.value += ((hears ? 1 : 0) - live.value) * near(300); tight.value += ((hears ? 1 : 0) - tight.value) * near(700); swing.value += ((hears ? hears.swing : 1) - swing.value) * near(120);
+      if (hears) tones.value.set(hears.tones); else if (live.value < 0.005) live.value = tight.value = 0;
+      if (this.on && !calm() && hears) this.beat = (hears.beat % BAR + BAR) % BAR;
+      else if (this.on && !calm()) {
         // The time goes on by itself, and keeps to the sound while there is one.
         this.beat += Math.min(dt, 1000) / 125 / this.period;
-        if (painting.heard !== null) { const off = ((wool.dials.now.value / this.period - this.beat) % BAR + BAR * 1.5) % BAR - BAR / 2; this.beat += Math.abs(off) > 0.5 ? off : off * clamp(dt / 250, 0, 1); }
+        if (painting.heard !== null) { const off = (((painting.past + painting.time) / this.period - this.beat) % BAR + BAR * 1.5) % BAR - BAR / 2; this.beat += Math.abs(off) > 0.5 ? off : off * clamp(dt / 250, 0, 1); }
         this.beat = (this.beat % BAR + BAR) % BAR;
       }
       wool.dials.beat.value = this.beat;
@@ -605,11 +647,19 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
     /** Go round one thing (see hold in slop-eye), and let go of it. */
     hold(thing) { eye.hold(thing); },
     letGo() { eye.release(); },
+    /** Stand before something and look at it. */
+    face(at, far = 3) { eye.face(at, far); },
+    /** Go along with something (see ride in slop-eye). */
+    ride(at, far, dt) { eye.ride(at, far, dt); },
+    /** How far from above the view from outside begins, in radians. */
+    set lean(high) { eye.lean = high; },
     /** Night, or day. */
     night(on, { slowly = true } = {}) { night.fall(on, slowly); },
     /** The disco, on or off; and the time it keeps, in slices from beat to beat (beatOf in sound.js), or null for its own. */
     disco(on, { slowly = true } = {}) { disco.turn(on, slowly); },
     keepTime(period) { disco.keep(period); },
+    /** Let the disco go by music that is listened to: a LiveMusic, which is given its samples by the clock of performance.now(), in seconds. Null: no longer. */
+    listen(music) { disco.listen(music); },
     /** Whether the brush is held down to paint: a finger then does not turn the view as well when the sensors do. */
     holding: false,
     /** Whether the mouse steers the view, or did a moment ago: an Escape was then meant for that. */
@@ -671,6 +721,31 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
       dense(); fit(); r.render(scene.object3D, camera()); night.shine();
       return new Promise((ok, no) => canvas.toBlob((blob) => (blob ? ok(blob) : no(new Error("no picture"))), "image/png"));
     },
+    /** A small picture of the whole painting as it is seen from outside, as a data URL, or "" if there is nothing to see. The view stays as it is. */
+    snap(width, height) {
+      const r = scene.renderer, cam = camera(), o = eye.el.object3D, whole = painting.whole(), { dials } = night.wools;
+      if (!whole || r.xr.isPresenting) return "";
+      const seen = [o.position.clone(), o.quaternion.clone(), cam.fov, cam.aspect, eye.orbit, eye.inside], was = [night.much, disco.much, dials.apart.value, dials.now.value, painting.upTo], marks = needle.group.visible, thread = needle.thread.count, canvas = document.createElement("canvas");
+      const show = ([much, dance, apart, now, upTo]) => {
+        night.much = much; disco.much = dance; if (dance) disco.gather();
+        night.set(); disco.set(); dials.apart.value = apart; dials.now.value = now; night.wear(apart ? night.wools.cut : night.wools.plain);
+        painting.upTo = upTo; for (const mesh of painting.parts.values()) painting.clip(mesh);
+        disco.lights.dials.upTo.value = upTo ?? 1e6; disco.lights.pictures.visible = dance > 0 && room.walls.visible; disco.lights.straight(false);
+      };
+      canvas.width = width; canvas.height = height;
+      eye.orbit = { ...eye.orbit, middle: eye.orbit.middle.clone() }; eye.inside = false; cam.fov = 52; cam.aspect = width / height; cam.updateProjectionMatrix();
+      needle.group.visible = false; needle.thread.count = 0;
+      show([night.on ? 1 : 0, disco.on ? 1 : 0, 0, 1e6, null]);
+      eye.frame(whole, true); eye.orbit.far *= 0.92; eye.outside(o.position, o.quaternion);
+      r.setPixelRatio(1); r.setSize(width * 2, height * 2, false); night.dials.dense.value = 1; r.render(scene.object3D, cam); night.shine();      // twice as large as it will be: made smaller again it is smoother
+      const g = canvas.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(r.domElement, 0, 0, width, height);
+      [cam.fov, cam.aspect, eye.orbit, eye.inside] = seen.slice(2); o.position.copy(seen[0]); o.quaternion.copy(seen[1]); cam.updateProjectionMatrix();
+      show(was); needle.group.visible = marks; needle.thread.count = thread;
+      dense(); fit(); r.render(scene.object3D, cam); night.shine();
+      return canvas.toDataURL("image/jpeg", 0.8);
+    },
+    /** When the view was last turned or moved by hand. */
+    get handled() { return eye.handled; },
     /** Stop drawing while nobody sees it, and start again. */
     rest(on) { if (scene.is("vr-mode")) return; scene.renderer.setAnimationLoop(on ? null : scene.render); },
   };

@@ -166,7 +166,7 @@ with sync_playwright() as pw:
     width = int(page.evaluate("() => +document.querySelector('input[name=width]:checked').value"))
     cell = box["width"] / width
     seen = set()
-    for row in range(6, int((844 - box["y"]) / cell) - 2, 5):
+    for row in range(6, int((700 - box["y"]) / cell), 5):        # above the bar at the bottom, which comes with the first tap and has buttons of its own
         for col in (6, 12, 20, 30):
             page.mouse.click(box["x"] + cell * (col + .5), box["y"] + cell * (row + .5))
             if state()["tapped"]:
@@ -253,6 +253,41 @@ with sync_playwright() as pw:
     check(not page.is_visible("#legend") and page.inner_text("#guide-toggle") == "Show the reading guide", "guide: hidden on request")
     page.click("#guide-toggle")
     check(page.is_visible("#legend") and page.get_attribute("#guide-toggle", "aria-expanded") == "true", "guide: shown again")
+
+    # ---- hear your code: Play on the drawing. A frame goes from motif to motif, and the bar says which function that is and has a Stop
+    HEARD = """() => { const m = document.querySelector('#pattern .now'), r = m && m.getBoundingClientRect(), hidden = document.getElementById('tapped').hidden, words = (id) => document.getElementById(id).textContent;
+      return { at: m && m.offsetLeft + ' ' + m.offsetTop, seen: !!r && r.top >= 0 && r.bottom <= innerHeight, frames: document.querySelectorAll('#pattern .now').length, what: hidden ? null : words('tapped-what'), line: words('tapped-text'), stop: words('tapped-play'), play: words('play') }; }"""
+    page.evaluate("() => scrollTo(0, 0)"); page.click("#play"); heard = []
+    for _ in range(9):
+        page.wait_for_timeout(500); heard.append(page.evaluate(HEARD))
+    named = [h["what"] for h in heard if h["what"]]
+    check(all(h["frames"] == 1 and h["play"] == "Stop" and h["stop"] == "Stop" for h in heard) and len({h["at"] for h in heard}) >= 6 and heard[-1]["seen"], "hear your code: while it plays a frame goes from motif to motif, and the page goes along", heard)
+    check(named[0] == "Outside any function" and "load_items" in named and "total_value" in named and heard[-1]["line"] == "Line 16: def total_value(items):", "hear your code: the bar says which function is heard, and its line", named + [heard[-1]["line"]])
+    page.click("#tapped-play"); page.wait_for_timeout(200); quiet = page.evaluate(HEARD)
+    check(quiet["frames"] == 0 and quiet["what"] is None and quiet["play"] == "Play", "hear your code: Stop in the bar ends it, and the bar goes", quiet)
+    page.select_option("#jump", label="report"); page.wait_for_timeout(900); check(page.inner_text("#tapped-play") == "Play from here", "hear your code: a tapped motif offers to play from there")
+    page.click("#tapped-play"); page.wait_for_timeout(900); there = page.evaluate(HEARD); page.click("#tapped-play")
+    check(there["what"] == "report" and there["line"] == "Line 33: def report(path):" and there["frames"] == 1, "hear your code: it begins with the function that was tapped", there)
+    # loops in loops can take longer than the five minutes that are played: what comes after them can still be played from
+    if not page.evaluate("() => document.getElementById('code-box').open"):
+        page.click("#code-box summary")
+    page.fill("#code", "".join(f"def {name}():\n" + "".join("    " * (i + 1) + f"for {v} in {v}0:\n" for i, v in enumerate("abcde")) + ("    " * 6 + f"step({name})\n") * 20 for name in ("first", "second", "third")) + "def last(x):\n    return x\n"); settle()
+    page.click("#play"); page.wait_for_timeout(600); told = page.inner_text("#note"); page.click("#play"); page.evaluate("() => document.getElementById('pattern').scrollIntoView()"); page.wait_for_function("() => !document.getElementById('jump').hidden", timeout=5000); page.select_option("#jump", label="last"); page.wait_for_timeout(900); page.click("#tapped-play"); page.wait_for_timeout(900); there = page.evaluate(HEARD); page.click("#tapped-play")
+    check(told.startswith("The first five minutes of its tune are played.") and there["what"] == "last" and there["frames"] == 1, "hear your code: of a very long tune five minutes are played, and what comes after them from its own function on", [told, there])
+    page.click("button[data-sample='tidy-python']"); settle()
+    # in the other two styles the motifs lie elsewhere; other code ends the tune; and without code there is nothing to play
+    for style, halves in (("detail", 1), ("chart", 2)):      # the chart look draws every motif twice, face to face
+        page.click(f"label[for='style-{style}']"); settle(); page.click("#play"); page.wait_for_timeout(1500); there = page.evaluate(HEARD); page.click("#play")
+        check(there["frames"] == halves and there["what"], f"hear your code: the frame finds its motif in the {style} style too", there)
+    page.click("label[for='style-plain']"); settle(); page.click("#play"); page.wait_for_timeout(400)
+    if not page.evaluate("() => document.getElementById('code-box').open"):
+        page.click("#code-box summary")
+    page.fill("#code", "x = 1\n"); page.wait_for_timeout(1500); quiet = page.evaluate(HEARD)
+    check(quiet["frames"] == 0 and quiet["what"] is None and quiet["play"] == "Play", "hear your code: when the code changes the tune ends", quiet)
+    page.fill("#code", ""); page.wait_for_function("() => document.getElementById('play').disabled", timeout=5000); check(True, "hear your code: without code there is nothing to play")
+    page.fill("#code", "x = 1\n"); settle(); page.click("#play"); page.wait_for_function("() => document.getElementById('play').textContent === 'Play'", timeout=9000)
+    check(page.evaluate(HEARD)["frames"] == 0, "hear your code: at its end it stops by itself")
+    page.click("button[data-sample='tidy-python']"); settle(); page.evaluate("() => scrollTo(0, 0)")
 
     # ---- outside Claude: the picture downloads, and the hint about sending Claude a link is not shown
     check(page.evaluate("() => getComputedStyle(document.getElementById('guide-toggle')).backgroundColor") == "rgb(233, 196, 56)", "guide: its button is coloured")
@@ -659,7 +694,7 @@ with sync_playwright() as pw:
       for (const C of [window.AudioContext, window.webkitAudioContext]) if (C) { const make = C.prototype.createBufferSource; C.prototype.createBufferSource = function () { window.__player.sources++; return make.call(this); }; }
     })()"""
     ear.context.add_init_script(COUNT)
-    FLAT = "(() => { try { if (!localStorage.getItem('see-your-slop:draft:v1')) localStorage.setItem('see-your-slop:draft:v1', JSON.stringify({ v: 1, mode: 'sound', space: { draw: 'flat' } })); } catch { /* no storage here */ } })()"      # as left by someone who chose Flat before
+    FLAT = "(() => { try { if (!localStorage.getItem('see-your-slop:draft:v1')) localStorage.setItem('see-your-slop:draft:v1', JSON.stringify({ v: 1, mode: 'sound', space: { draw: 'flat' } })); if (localStorage.getItem('see-your-slop:on-stage:v1') === null) localStorage.setItem('see-your-slop:on-stage:v1', ''); } catch { /* no storage here */ } })()"      # as left by someone who chose Flat before, and left the stage empty
     ear.context.add_init_script(FLAT)
     ear.goto(URL + "#sound")
     ear.wait_for_selector("#sound:not([hidden])", timeout=15000)
@@ -703,7 +738,7 @@ with sync_playwright() as pw:
     ear.wait_for_selector("#mic-stop:not([hidden])", timeout=15000)
     ear.click("label[for='mode-read']")
     ear.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0 && !document.getElementById('legend-code').hidden", timeout=20000)
-    check(not ear.is_visible("#opt-layout") and not ear.is_visible("#opt-look") and not ear.is_visible("#play") and not ear.is_visible("#sound-share") and ear.is_visible("#opt-style"), "sound: the look, the layout, Play and Share link are not offered for code")
+    check(not ear.is_visible("#opt-layout") and not ear.is_visible("#opt-look") and not ear.is_visible("#sound-share") and ear.is_visible("#opt-style") and ear.is_enabled("#play"), "sound: the look, the layout and Share link are not offered for code, and Play is")
     ear.click("label[for='mode-sound']")
     check(ear.is_visible("#mic-start") and not ear.is_visible("#mic-stop") and not ear.is_visible("#live"), "sound: switching to code stops the listening")
     # the same tune as a file gives the same notes, every time

@@ -157,7 +157,7 @@ Sound is the third way in, beside code and motifs. It is drawn with what the pat
 | other notes sounding with it, a chord | small tiles right after the medallion, one for each other note, at most two. Each is the middle of that note's own medallion, in its colours. One sits on the string; two sit above and below it, the higher note above. The medallion and the line of the tune show the note that leads |
 | the beat | a dash, three cells wide, below whatever starts on a beat: black under the line of the tune, and in the other two looks paper-coloured in the ground below. It is drawn only where the sounds keep time |
 | the tune | the line under the medallions: within a phrase the highest note is on its top row and the lowest on its bottom row, and it steps where the note changes |
-| sound with no note in it | a medallion with a black middle. Its sign says how high the sound lies: two bars for low, a star for in between, a hash for high. Whether it is short or goes on is seen from its beads, and it is named for both: a thump or a rumble, a clap or a breath, a snap or a hiss. It has a ring and no points |
+| sound with no note in it | a medallion with a black middle. Its sign says how high the sound lies: two bars for low, a star for in between, a hash for high. Whether it is short or goes on is seen from its beads, and it is named for both: a thump or a rumble, a clap or a breath, a snap or a hiss. A snap has a sign of its own: four corners with a star of paper between them. It has a ring and no points |
 | silence | an empty place as wide as a bead, so the picture keeps time |
 | a pause of three quarters of a second | the frame ends; each black frame is one phrase |
 | the phrase as a whole | a star opens it, as a star opens a function. The star and the rail under the top of the frame take the colours of the note heard most. The rail grows teeth with the number of different notes: dotted up to 2, small teeth up to 7, large teeth beyond |
@@ -293,7 +293,7 @@ In stitches and ornaments a thin black thread leads from one sound to the next. 
 
 The ribbon needed care in bends. Each row of it goes the way the path goes, taken as the mean over a stretch that is longer the further out the row lies. The cloth then fans out round a bend and falls in even pleats, where it would otherwise fold over itself at the edge. What is still too close to the middle of a bend is drawn in.
 
-**The stage** (`stage.js`) is an A-Frame scene with components of its own: the eye, the painting, the needle, a room of chart paper, the night and the disco. A-Frame 1.8.0 is loaded from jsDelivr the first time a sound is drawn in 3D, and the browser checks that the file is the one that was tested. It is not loaded for code.
+**The stage** (`stage.js`) is an A-Frame scene with components of its own: the eye, the painting, the needle, a room of chart paper, the night and the disco. A-Frame 1.8.0 is loaded from jsDelivr the first time something is drawn in 3D, and the browser checks that the file is the one that was tested. For flat drawings it is not loaded.
 
 - **The eye.** On a phone or tablet the view follows the sensors of the device, whichever way it is held. An iPad or iPhone asks the person first, and only in a tap, so it is asked on Paint in 3D. For the picture to stand upright the page has to know how it is shown turned on the device, and browsers say that in ways that do not agree: Safari counts the angle of an iPad's screen from landscape, while the iPad's sensors count from portrait. So two values are compared, and where they differ or one is missing, gravity says which side is up. Without sensors, or if they are refused, a finger turns the view. With a mouse, dragging turns it, and a click hands the mouse over so that it steers without being held. The arrow keys work too. In a headset the view is that of the head.
 - **Moving.** Two fingers take the painter through the space, along the middle of the view: brought twice as far apart, they go two metres forward, so that one wide pinch reaches a pattern five metres away, and brought together again they go back. How far they go does not depend on what lies ahead, so one can come close to a pattern and also pass through it. A hand is never quite still, so the fingers have to move ten pixels before they count, and while there are two they do not turn the view. Of more than two the last two count, because a thumb that holds the tablet may lie on the glass. The mouse wheel, a pinch on a trackpad and the plus and minus keys do the same. The painter can go nearly 13 metres from the start each way; the room is large enough for what is painted from there.
@@ -326,9 +326,29 @@ Flashing light can bring on a seizure, so how often it flashes was counted. The 
 
 Without the disco nothing has changed: twelve views, by day and by night, differed from those of the version before by at most 1 of 255.
 
+**Live music** (`live.js`). The disco can go by the music in the room instead of the painting's own rhythm. The microphone listens, all symbols fall into step, and each one shines, grows and sends its beams further while its own note sounds.
+
+- **The beat** is found in three steps. Some ninety times a second the sound is put into ten bands, and what has grown in each since a moment ago is added up; a drum, a plucked string and a new chord all make a peak. Twice a second the last seven seconds of these peaks are laid over themselves, moved by every tempo from 56 to 200 beats a minute, and the one that fits best, also over two, three and four beats, is the tempo. A comb with teeth so far apart then finds where the beats fall. So the next beats are known before they are played, and the light is on time although listening takes a while. The first beat is found after two and a half seconds. After more than a second of quiet the beat is forgotten, and the next song has its own. A device can lose a few samples now and then; the time of the music is therefore judged by what came in the last seconds, or the light would run ahead of it and stay there.
+- **The notes** are the peaks of a longer spectrum, twelve times a second, by name, whatever the octave. Only narrow peaks count: a held tone makes one, a drum or a hiss makes a broad one. A symbol has the note it was painted with, a star the first note of its stroke, and a motif of a program the note of its colours. What has no note shines with what is struck high up, such as a cymbal.
+- **Not too fast.** Above 132 beats a minute only every second beat is taken, and a note that has begun to shine does not begin again for about half a second. The flashes were counted as described above, with a made-up song of 131 beats a minute that has a new chord on every beat, in 16 views of a painting and of a program. In squares of 8 by 8 points light flashed more often than three times a second in at most 0.3% of any field of ten degrees, and red light in at most 5.4%; point by point it was at most 22.8% and 18.1%. The first version pulsed up to 2.6 times a second and came to 14.9% in squares, so it was made slower, and the wave of light along the beams weaker.
+- **What was tried.** Seventeen made-up songs with drums, bass and chords and a small room around them, from 70 to 174 beats a minute, among them waltzes, a piano without drums, a noisy place, and one that gets faster: the tempo was right in all of them, or for the fastest half of it, and at least 96% of the pulses fell within 60 thousandths of a second of a beat. Of the three notes that shone most, 75 to 95% were in the chord that was sounding, where chance gives 25%. Real music in a real room was not tried.
+- **Nothing is kept.** Samples are looked at and dropped. Listening ends when the button is pressed again, with the disco, with Play, when the stage is closed or scrolled out of sight, and when the page is put away. An iPad or iPhone may pause its own music while a page listens, so the music has to come from somewhere else. For someone who asks their device for less motion the symbols shine and nothing moves.
+
 **Painting** (`studio.js`, `painting.js`). The brush goes by one of two things. By the sound: whatever is heard is laid, and a pause of three quarters of a second ends a stroke, as it ends a phrase in the flat drawing. Or by a press, of a finger, the mouse button, the space bar or a headset's trigger: what sounds while it is held for at least half of a slice is laid, and letting go ends the stroke. Silence before the first sound is not kept, and a rest between strokes is cut to a second and a half. The taps on Start and Stop and the consonants of a sung line are treated as in the flat drawing. A noise that has just been heard waits for the next slice, which says whether it was the start of a note.
 
 A stroke is painted from one place. Its path is worked out around the painter, and one who walked while it is laid would pull it apart. So the brush is up while the painter moves, by whatever they paint, and the next stroke is laid around the new place. To the stroke it makes no difference where that is: it is laid as if from the start and then set down there. Played from inside, the view goes to where each stroke was painted from.
+
+**What is kept** (`shelf.js`). Every painting is kept in the browser's local storage without being asked: the letters of its link, when it was painted, how long it is, and a picture of 288 by 216 points, some 15,000 letters in all. That happens with every stroke that is finished, also while painting goes on, so if the browser gives up the page, as tablets do when memory is short, no more than the last stroke is lost. When the page is opened again, the painting that was on the stage is there.
+
+- **One painting, one place.** More strokes go to the same place, and so does another look: by night, in stitches, in the disco. But Undo never makes a painting smaller than it was when it was opened. If somebody takes back more than they painted since, what is left gets a place of its own, because there is no way to redo a stroke.
+- **Clear can be undone.** Clear empties the stage and nothing else. Undo on an empty stage brings back what was there, on the open stage and in the page. One that is deleted from the strip can be brought back as well, until something else is opened or painted.
+- **What was sung to be drawn flat** is kept the same way, with a picture of the drawing. In 3D it is laid around the listener, like any sound that nobody painted. A sound file is not kept unless somebody paints with it, nor is a painting opened from a link unless somebody paints on.
+- **When there is no more room** the oldest pictures are given up first: a painting opens without one, and a new one is made. No painting is ever given up for another; the page says that there is no room.
+- **It is not for good.** A browser can throw away what a page keeps. Safari does so with pages that nobody has visited for some time. So the page says that a Share link is what keeps a painting, and that everything is in this one browser. Where a page is given no storage at all the strip lasts until it is closed, and says that too.
+
+**The example** (`example.js`) is on the stage when somebody is here for the first time, because an empty room does not show what this is about: 14.5 seconds of a tune made for it, at 120 beats a minute, in one stroke of each pattern. It is written down as notes and the way the painter looked. One tap steps in and plays it. It brings the night and the disco along and takes them away again: the look that was chosen here comes back when the example goes. It makes room for the first stroke; if nothing was heard, it comes back. It is not kept.
+
+**Playing** goes through the painting once and lets it grow as it was painted. In the disco the music would stop while the lights go on, so there it plays round after round until it is stopped or the disco is turned off; then it ends with the round. A round ends at the bar line after the last sound, a bar being four beats, so the next one comes in on the beat; without a beat it ends at least three quarters of a second after the last sound. From the second round on all of the painting is there, and the light runs through it. A browser's player can leave a small gap where it starts a sound again, so a minute of rounds is in the sound it is given. The view goes along with the brush until somebody turns it or walks; from then on it is theirs.
 
 Two fingers on the glass are also heard by the microphone. The page knows when a finger comes down, on the view or on a button. A sound with no note in that moment, at most a quarter of a second long, is taken for the finger and left out, wherever in the painting it is; beside a note it becomes more of that note. The first finger of a pinch is no press of the brush either, if the second follows within four tenths of a second.
 
@@ -344,6 +364,60 @@ A sound file can be painted with as it plays. A sound nobody has painted, from a
 - **STL**, for a printer: one millimetre for each stitch, without colours. The blocks reach into each other, the ribbon is a slab one stitch thick, the cube of an ornament has a solid middle, and what floats around it is held by rods, so that a stroke is closed all round and in one piece. Strokes that do not touch are separate pieces.
 
 **What was tried.** The turning of a tablet was tried with made-up angles, worked out from the web's definition of them apart from the page's own code: held upright and on either side, the view goes where it points to within a degree and a half. A tune played into a made-up microphone while the tablet turned was laid, on average, within three hundredths of a degree a slice of the speed it turned at. The headset was an emulator, and GLB files were read without a complaint by the Khronos validator. On a real iPad Pro the first version drew the world turned by a quarter, because of the screen's angle described above; what Safari says on an iPad, held each of four ways, is now part of the walk-through, and on the iPad the view goes the right way. Pinches were tried with made-up fingers on the made-up tablet: they go as far as they should, and what is painted before and after lies around its own place. On the iPad they work well. How fast the night and the disco are drawn was not measured on a real device: the drawing here was done without a graphics card, where the night took about twice as long as the day, and the disco 15 to 20% longer than the night. Not tried: a real iPhone, Android device or headset, and a real print.
+
+### Code in 3D
+
+The flat pattern taken off the page and hung in the air around whoever looks at it: a garland (`strand.js`). It hangs on the stage described above, in the same three patterns, by day, by night and in the disco. It is made from the statements and motifs of Code detail (`strandsOf` in `pattern.js`), so a motif means the same in both.
+
+| In the garland | What it says |
+| --- | --- |
+| a strand | one function: it opens with the star, with a dot for each parameter. Code outside any function is a plain strip with a dotted edge |
+| from left to right | the order in which the code is read |
+| a wreath | a loop |
+| nearer to the eye | inside another block, five stitches for every block |
+| lines along a ribbon; gates and coloured string in the other patterns | the frames of the flat drawing, in the same colours |
+| how far the stitches stand out | how much there is in the statement: fewer than 5 syntax nodes, fewer than 10, fewer than 20, or more |
+| on black, or in a black cage | a run of statements that occurs more than once |
+| ground and teeth | the colours of the function's name; the methods of a class share a ground in the colours of the class |
+
+**Wreaths.** In a loop reading does not go on to the right, it starts again; so of all blocks a loop is the one that is round. The ring stands on the strand above the sign of the loop and is read clockwise from the bottom, where it is held. A loop inside the loop is a smaller wreath on the outside of the first. A ring is as small as its motifs, its frames and the wreaths on it allow, and the strand makes room, so that no wreath lies on another or on a motif. No more than two stand on each other. A loop that is deeper, or that would need more than 288 stitches around, stays in line in a red frame like the other blocks.
+
+**Where it hangs.** A short program hangs 4.6 metres from the eye, a long one up to 12, so that the whole is about as high as it is wide. It begins to the left, a little below the eye. What does not fit in one round hangs below it in the next, as high as there is room for under what is above, and never steeper than one in six. The cloth leans back to face the eye; seen at that slant two rounds need more height between them, and get it.
+
+**Its end.** The room holds a garland 18.3 metres high, and the disco's table has places for 960 signs. A program with 260 statements and 16 wreaths hangs there whole. A longer one is cut at the end; the page says how many statements hang there, and a jump to a function beyond the cut hangs the garland up again from that function on.
+
+**One stage for two things.** A motif has a number where a painting has the number of a slice. So the material, the table of the disco, the tap on a symbol and the 3D files need not know which of the two they are given. In the disco the pulse runs through the program in the order it is read. Each side has a look of its own, and finds it again when the page turns back to it; while a program is shown the painting waits.
+
+**In ornaments** a motif has to be readable from every side, and those of code are not as even as a medallion. One that looks the same from all four sides is there three times, crossed; one that is only even from left to right, or only from top to bottom, twice, sharing the line that it is even about. The black outline of a motif is left out where there is enough colour without it, because from the side it would hide the colour.
+
+**On the page.** Flat or In 3D is chosen above the pattern. The jump list goes with it: it steps inside and stands before the function, with what follows to the right. A tap on a motif goes round it and shows its line. While somebody types, the garland is hung up again after every change and is seen from the same side as before.
+
+**What was tried.** 164 files, those of this site and of Python's library, were hung up: none failed, and each of their 5,938 functions and classes was reached by the list. The largest garland of ribbon is 1.7 million triangles, four tenths more than the longest painting. As for the disco, how fast that is drawn was not measured on a real device.
+
+### Hear your code
+
+Play makes music of a program (`tune.js`), flat and in 3D. A name's colours are the colours of a note in Sound to draw, so every program has a tune already; it only has to be read.
+
+| In the tune | What it says |
+| --- | --- |
+| which note | the colours of the motif, one of twelve. The same name is the same note wherever it stands; a statement without a name is an E |
+| an octave higher, two at the most | inside another block |
+| which instrument | the motif: a square is struck wood, a ring or a cross a bell, a diamond, a spiral or a T-mark a plucked string. A tooth and an X ring twice as long, with the octave below |
+| a gong at the start of a bar, and ticks after it | a function, and its parameters, up to three |
+| how loud | how much there is in the statement |
+| it comes round twice, each round on a beat | a loop. One with more than 24 signs in it is played once |
+| doubled an octave lower | a run of statements that occurs more than once |
+| a breath | a comment |
+| a short high bell | an import |
+| more drums | one block deeper |
+
+Time is counted as in Sound to draw, in eighths of a second, four to a beat and two beats to a bar. Two statements fill a beat.
+
+**What is not in the code.** Twelve colour pairs in the order of the statements make a tune, but not always a pleasant one. So chords lie under it (`harmonyOf`), one for each bar: of eleven kinds of chord on twelve roots the one is taken that has most of what is played in that bar in it, that leans to the note of the function's name, and that follows well on the one before. In the files that were tried 85 to 95% of the notes lie in their chord. The page's reading guide says that the chords, the bass and the drums are not code.
+
+**The band** (`band.js`) gives samples and touches no loudspeaker. Each voice is a handful of tones that ring and die away; under it are the held chords, a bass and drums, and around all of it a little echo. So the sound is made in one go, half a second for two and a half minutes, goes through the same player as Sound to draw, is heard on a silent iPad, and is the same every time. The page's own listener, given the tune without the band, hears the right note for nine out of ten.
+
+**On the page.** On the flat drawing a frame goes from motif to motif, the page goes along until somebody scrolls, and the bar at the bottom says which function is heard, with a Stop. In 3D a motif swells and shines as it is heard, and from inside the view goes along until somebody turns it. In the disco it goes on round after round, with the pulse of each motif at its own place in the tune. A tapped motif offers to play from there, from the start of its bar. At most five minutes are played; what comes later is reached by a tap further down.
 
 ### Saving a picture
 
@@ -378,7 +452,7 @@ The share of motifs that sit in a run of four statements which occurs more than 
 - **What is shown.** Files ending in `.py`, `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts` and `.tsx`, in path order, 48 at a time. Installed or built code (`node_modules`, `vendor`, `dist`, `build`, virtual environments, `.min.js`, `.d.ts`) is left out and can be switched on.
 - **Thumbnails** (`thumb.js`). The whole of each file's pattern at 40 cells wide, in the chosen style, fitted into 140 by 240 pixels. The pattern is cut into columns that stand side by side, like the pages of a chart book. A short file is drawn at 3, 2 or 1 pixels a cell. A long one is shrunk, several cells to a pixel, down to one sixth; each pixel takes the commonest ink of its block. Only a file too long even for that is cut off, and its card says how much is shown. A thumbnail is kept once drawn, so sorting and filtering do not fetch or draw again.
 - **Order and filter.** By folder (path order) or largest first (by size in bytes, which GitHub's listing gives without fetching). The filter matches any part of the path.
-- **Sharing.** The page's address takes `?link=` with the GitHub link and `&file=` with the open file, and opens the same view when loaded. "Share this view" opens the phone's share sheet where there is one and otherwise copies the address. The page title names the repository and file. `tools/icons.mjs` draws the site icon and the preview picture that link cards show; the preview's address in the page's `og:image` tag is the GitHub Pages one.
+- **Sharing.** The page's address takes `?link=` with the GitHub link, `&file=` with the open file and `&in=3d` if it is shown in 3D, and opens the same view when loaded. "Share this view" opens the phone's share sheet where there is one and otherwise copies the address. The page title names the repository and file. `tools/icons.mjs` draws the site icon and the preview picture that link cards show; the preview's address in the page's `og:image` tag is the GitHub Pages one.
 - **Inside Claude** a page may not fetch from other sites, so the link box is hidden there.
 
 ## The motif editor
@@ -416,7 +490,7 @@ The pattern is always drawn from the Python that the program writes, through the
 
 ### What the page keeps
 
-The program is kept as a draft in the browser's local storage, and with it the layout chosen for sound drawings and whether they are drawn in 3D or flat. A sound or a painting is not kept: its link holds it. Across a reload for a new version of the page, the host keeps the code box, the choices and the program.
+The program is kept as a draft in the browser's local storage, and with it the layout chosen for sound drawings, whether code and sounds are drawn in 3D or flat, and the look of each in 3D. Paintings, and what was sung to be drawn flat, are kept there too, each by itself (see Sound in 3D). A sound itself is never kept. Across a reload for a new version of the page, the host keeps the code box, the choices and the program.
 
 ## Loading
 
@@ -432,3 +506,4 @@ The page is one HTML file and a handful of scripts that import each other. They 
 - Private repositories cannot be read: there is no sign-in.
 - A file's pattern cannot be read back into code. The picture of one statement can be, in the tests; the page does not offer it yet.
 - The editor has no classes, try, break, continue or imports.
+- Look inside is offered in the flat drawing only.

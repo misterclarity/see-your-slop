@@ -3,13 +3,14 @@
 // The stage itself (A-Frame) is checked in a browser: test/browser/stage_walkthrough.py.
 // Run from the repository root.
 import { ALPHABET } from '../site/pattern.js';
-import { SLOTS, beatOf, drawSound, levelsOf, noteColours, noteTile, PHRASE_GAP, MAX_SLICES } from '../site/sound.js';
+import { SLOTS, SNAP, beatOf, drawSound, levelsOf, noteColours, noteTile, PHRASE_GAP, MAX_SLICES, roundOf } from '../site/sound.js';
 import { EYE, FARTHEST, NEAR, Path, ROAM, STEPS, STITCH, aim, distanceOf, eyeOf, pathOf, roomOf, standOf, strokesOf, wander } from '../site/brush.js';
 import { SOLIDS, TOGETHER, partsOf, symbolsOf } from '../site/solid.js';
 import { NIGHT, lightOf } from '../site/night.js';
 import { beamsOf, evenly, shareFor, shareOut, timeOf } from '../site/disco.js';
 import { Go, MOST, REST, blank, inLook, join, packPainting, takeBack, trimmed, unpackPainting } from '../site/painting.js';
 import { glbOf, sizeOf, stlOf, zipOf } from '../site/model.js';
+import { example } from '../site/example.js';
 
 const OLD_LINK = 'GBlXYAAAtKswBWIApGx0CcfhQlgVuryHXEgEA4m';
 let fails = 0;
@@ -176,6 +177,9 @@ SOLIDS.forEach((name, look) => {
   const far = (look, level) => { const p = { slices: made(times(6, () => note(57))), eyes: times(6, (k) => [k * 8, 0]), looks: times(6, () => look) }, { at } = partsOf(strokesOf(p)[0], times(6, () => level))[0].build(); let near = 99; for (let i = 0; i < at.length; i += 3) near = Math.min(near, Math.hypot(at[i], at[i + 1] - 1.6, at[i + 2])); return near; };
   check([0, 1].every((look) => far(look, 0) > far(look, 1) && far(look, 1) > far(look, 2) && far(look, 2) > far(look, 3)), 'ribbon and stitches: the louder, the further the blocks stand out');
   const wide = (level) => { const p = { slices: made(times(24, () => note(57))), eyes: times(24, (k) => [k * 8, 0]), looks: times(24, () => 0) }; return partsOf(strokesOf(p)[0], times(24, () => level))[1].build().seam.reduce((n, one) => n + (one === 1), 0); };
+  // a snap has its own sign in every pattern. What starts like one and goes on is built again as a hiss
+  const high = { kind: 'noise', sign: 2, db: -20 }, begun = (many, look) => partsOf(strokesOf({ slices: made(times(many, () => high)), eyes: times(many, (k) => [k * 6, 0]), looks: times(many, () => look) })[0], times(many, () => 2), { closed: false })[0], sign = (part) => part.build().crowd.find((one) => one.kind === 'medal').rows.slice(2, 7).map((r) => Array.from(r).slice(2, 7).map((ink) => (ink ? '#' : '.')).join(''));
+  for (const look of [0, 1, 2]) check(String(sign(begun(1, look))) === String(SNAP) && String(sign(begun(2, look))) !== String(SNAP) && begun(1, look).key !== begun(2, look).key, `${SOLIDS[look]}: a snap has its own sign, until it goes on`, sign(begun(1, look)));
   check(wide(0) < wide(1) && wide(1) < wide(2) && wide(2) < wide(3), 'ribbon: the louder, the wider it opens', times(4, wide));
 }
 
@@ -236,12 +240,13 @@ SOLIDS.forEach((name, look) => {
 // ---- the disco: each symbol knows its own blocks, its middle and its stitches, and gives light by them
 {
   const len = (v) => Math.hypot(...v), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], crowds = [[], [], []];
-  let strange = 0, lost = 0, off = 0, sunk = 0, miscounted = 0, tried = 0;
+  let strange = 0, lost = 0, off = 0, sunk = 0, miscounted = 0, misnamed = 0, tried = 0;
   for (let n = 0; n < 24; n++) for (const look of [0, 1, 2]) {
     const p = paint(tune(30, { chords: 0.3, noises: 0.2, rests: 0.2 }), GAZES[['turning steadily', 'turning fast', 'nodding', 'still'][n % 4]], look), lv = levelsOf(p.slices);
     for (const part of strokesOf(p).flatMap((s) => partsOf(s, lv))) {
       const { at, ink, seam, slot, faces, marks, crowd } = part.build(), mine = new Map(crowd.map((o) => [`${o.slice} ${o.slot}`, { o, corners: [] }]));
       crowds[look].push(...crowd);
+      for (const o of crowd) { const s = p.slices[o.slice], first = p.slices.slice(part.key ? strokesOf(p).find((one) => o.slice >= one.from && o.slice < one.to).from : 0).find((one) => one.kind === 'note'); if (o.name !== (o.kind === 'star' ? (first ? first.note % 12 : 12) : s.kind !== 'note' ? 12 : o.kind === 'chord' ? s.also.find((v) => String(noteTile(v)) === String(o.rows)) % 12 : s.note % 12)) misnamed++; }
       if (slot.length !== ink.length || mine.size !== crowd.length || slot.some((s) => s > SLOTS) || crowd.some((o) => o.slice < part.from || o.slice >= part.to || o.slot < 1)) strange++;
       let t = 0;
       const seen = new Set();
@@ -260,6 +265,7 @@ SOLIDS.forEach((name, look) => {
     }
   }
   check(tried > 2000 && strange === 0 && lost === 0 && off === 0 && sunk === 0 && miscounted === 0, 'disco: the blocks of each symbol are marked as its own, and it says where its middle is and how many stitches it has', { tried, strange, lost, off, sunk, miscounted });
+  check(misnamed === 0, 'live music: each symbol knows which of the twelve notes it is, and a star that of its stroke', misnamed);
   const kinds = crowds.map((all) => [...new Set(all.map((o) => `${o.kind} ${o.slot}`))].sort());
   check(kinds.every((k) => same(k, ['bead 2', 'chord 3', 'chord 4', 'medal 2', 'star 1'])), 'disco: stars, medallions, beads and both notes of a chord take part in every pattern', kinds);
 
@@ -424,6 +430,14 @@ SOLIDS.forEach((name, look) => {
   const data = new TextEncoder().encode('123456789'), zip = zipOf('a painting.glb', data), z = new DataView(zip.buffer), end = zip.length - 22, central = z.getUint32(end + 16, true), at = z.getUint32(central + 42, true), body = at + 30 + z.getUint16(at + 26, true) + z.getUint16(at + 28, true);
   check(z.getUint32(end, true) === 0x06054b50 && z.getUint16(end + 10, true) === 1 && z.getUint32(central, true) === 0x02014b50 && central + z.getUint32(end + 12, true) === end && z.getUint32(at, true) === 0x04034b50 && z.getUint32(central + 16, true) === 0xcbf43926 && z.getUint32(at + 14, true) === 0xcbf43926 && z.getUint16(central + 10, true) === 0
     && new TextDecoder().decode(zip.subarray(central + 46, central + 46 + z.getUint16(central + 28, true))) === 'a painting.glb' && new TextDecoder().decode(zip.subarray(body, body + z.getUint32(central + 24, true))) === '123456789', 'zip: the file inside comes back as it was');
+}
+
+{ // the example: one stroke of each pattern, on a beat that the disco finds, and a painting like any other
+  const p = example(), strokes = strokesOf(p), beat = beatOf(p.slices), back = unpackPainting(packPainting(p, { night: true, disco: true })), levels = levelsOf(p.slices);
+  check(strokes.map((s) => SOLIDS[s.look]).join() === 'ornaments,stitches,ribbon' && p.slices.length === 116 && p.eyes.length === 116 && p.looks.length === 116 && p.slices.every((s, k) => s.index === k), 'example: three strokes, one in each pattern', strokes.map((s) => s.look));
+  check(beat && beat.bpm === 120 && beat.period === 4 && beat.steady === 1 && roundOf(p.slices, beat.period) === 128, 'example: it keeps time, and a round is eight bars of two seconds', beat);
+  check(new Set(p.slices.filter((s) => s.kind === 'note').flatMap((s) => noteColours(s.note))).size === 4 && [1, 2, 3].every((n) => levels.includes(n)) && p.slices.some((s) => s.also), 'example: all four colours are in it, several degrees of loudness, and chords');
+  check(back && back.night && back.disco && back.eyes.every((e, k) => p.slices[k].kind === 'quiet' || e.join() === p.eyes[k].join()) && strokesOf(back).map((s) => s.look).join() === '2,1,0', 'example: it goes into a link like any painting');
 }
 
 console.log(fails ? `space: ${fails} FAILED` : 'space: all passed');

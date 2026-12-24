@@ -11,12 +11,14 @@ const say = (words) => Object.assign(new Error(words), { shown: true });
 
 /**
  * Open the microphone. `take` is given the samples, piece by piece, as they are heard. Call it in the tap itself: some
- * browsers only let sound start from a tap. Resolves to { rate, close }; fails with words that can be shown.
+ * browsers only let sound start from a tap. Resolves to { rate, start, close }; fails with words that can be shown.
+ * `file`: whether a sound file would do as well, which is then said.
  */
-export async function openEar(take) {
+export async function openEar(take, { file = true } = {}) {
   audioSession("auto");                                  // back to what the browser picks by itself, which lets the microphone in
   const Context = window.AudioContext || window.webkitAudioContext, media = navigator.mediaDevices;
-  if (!Context || !media || !media.getUserMedia) throw say("This browser cannot give a page the microphone. Choose a sound file instead.");
+  const or = file ? " Choose a sound file instead." : "";
+  if (!Context || !media || !media.getUserMedia) throw say(`This browser cannot give a page the microphone.${or}`);
   const context = new Context();
   context.resume().catch(() => {});
   let stream;
@@ -25,8 +27,8 @@ export async function openEar(take) {
     stream = await media.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
   } catch (e) {
     context.close().catch(() => {});
-    throw say(e && (e.name === "NotAllowedError" || e.name === "SecurityError") ? "The microphone was not allowed. Allow it for this page in the browser's settings, or choose a sound file instead."
-      : e && e.name === "NotFoundError" ? "No microphone was found. Choose a sound file instead." : "The microphone could not be opened. Choose a sound file instead.");
+    throw say(e && (e.name === "NotAllowedError" || e.name === "SecurityError") ? `The microphone was not allowed. Allow it for this page in the browser's settings${file ? ", or choose a sound file instead" : ""}.`
+      : e && e.name === "NotFoundError" ? `No microphone was found.${or}` : `The microphone could not be opened.${or}`);
   }
   const source = context.createMediaStreamSource(stream), mute = context.createGain();
   mute.gain.value = 0;                                  // the page listens; it plays nothing back
@@ -85,10 +87,11 @@ const speaker = new Audio();
 let voice = null;         // Web Audio's way out, made only if the player fails
 
 /**
- * Play samples made by synth, or a sound file as it is (`file`). Call it in a tap. `ended` is called when it is over by
- * itself, `failed` when it cannot be played here. Returns { clock, stop }: the seconds played so far, and the way to end it.
+ * Play samples, `rate` a second, or a sound file as it is (`file`). Call it in a tap. `ended` is called when it is over by
+ * itself, `failed` when it cannot be played here. With `loop` the samples are played over and over until they are
+ * stopped. Returns { clock, stop }: the seconds played so far, every time through counted, and the way to end it.
  */
-export function playSound({ samples = null, file = null, ended = () => {}, failed = () => {} }) {
+export function playSound({ samples = null, rate = PLAY_RATE, file = null, loop = false, ended = () => {}, failed = () => {} }) {
   audioSession("playback");
   let over = false;
   const mine = { clock: () => 0, stop() { if (over) return; over = true; halt(); } };
@@ -101,25 +104,26 @@ export function playSound({ samples = null, file = null, ended = () => {}, faile
     try {
       voice = voice || new Context();
       if (voice.state === "suspended") voice.resume();
-      const buffer = voice.createBuffer(1, samples.length, PLAY_RATE);
+      const buffer = voice.createBuffer(1, samples.length, rate);
       buffer.getChannelData(0).set(samples);
       const source = voice.createBufferSource(), began = voice.currentTime + 0.06;
-      source.buffer = buffer; source.connect(voice.destination); source.start(began);
+      source.buffer = buffer; source.loop = loop; source.connect(voice.destination); source.start(began);
       source.onended = () => finish(ended);
       mine.clock = () => voice.currentTime - began;
       halt = () => { source.onended = null; try { source.stop(); } catch { /* it had ended by itself */ } };
     } catch { finish(failed); }
   };
   try {
-    const url = URL.createObjectURL(file || new Blob([wavOf(samples)], { type: "audio/wav" }));
-    let moved = false;
+    const url = URL.createObjectURL(file || new Blob([wavOf(samples, rate)], { type: "audio/wav" })), long = loop ? samples.length / rate : 0;
+    let moved = false, times = 0, was = 0;
     const drop = () => { speaker.onended = speaker.onerror = null; speaker.pause(); URL.revokeObjectURL(url); };
     const other = () => { if (moved || over) return; moved = true; drop(); byWebAudio(); };       // the player would not take it
     halt = drop;
     speaker.onended = () => finish(ended);
     speaker.onerror = other;
+    speaker.loop = loop;
     speaker.src = url;
-    mine.clock = () => speaker.currentTime;
+    mine.clock = () => { const now = speaker.currentTime; if (now < was - long / 2) times++; was = now; return times * long + now; };      // back at the start of the file: that was another time through
     const started = speaker.play();
     if (started && started.catch) started.catch((e) => { if (!over && !(e && e.name === "AbortError")) other(); });
   } catch { byWebAudio(); }

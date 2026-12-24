@@ -16,6 +16,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import struct
 import sys
 import tempfile
@@ -128,7 +129,23 @@ SEE = f"""() => {{ const seen = {{}}; window.see = (name, beat, {{ beams = true,
   window.apart = (a, b) => {{ const p = seen[a].px, q = seen[b].px; let n = 0; for (let k = 0; k < p.length; k += 4) if (Math.abs(p[k] - q[k]) + Math.abs(p[k + 1] - q[k + 1]) + Math.abs(p[k + 2] - q[k + 2]) > 45) n++; return n * 400 / p.length; }};      // how many hundredths of the view differ
   window.bright = (name) => {{ const p = seen[name].px; let sum = 0; for (let k = 0; k < p.length; k += 4) sum += Math.max(p[k], p[k + 1], p[k + 2]); return sum * 4 / p.length; }};
   window.outline = (name) => {{ const {{ px, w, h }} = seen[name]; let n = 0, x0 = w, x1 = 0, y0 = h, y1 = 0; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {{ const k = (y * w + x) * 4; if (Math.hypot(x - w / 2, y - h / 2) > h * 0.42 || Math.max(px[k], px[k + 1], px[k + 2]) < 190) continue; n++; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }} return {{ many: n, box: (x1 - x0) * (y1 - y0) / n }}; }}; }}"""      # of the bright thing in the middle: how many points it has, and how large the box around it is for that
-MAKER = "window.navigator.share = undefined;"                   # so that Share link copies the link, on every kind of browser
+# a program on the stage: where its signs are on the screen, and which of them was played last, and when
+SIGNS = """() => { const camera = %s.el.sceneEl.camera, r = document.getElementById('stage-hand').getBoundingClientRect(), v = new AFRAME.THREE.Vector3(), c = camera.getWorldPosition(new AFRAME.THREE.Vector3());
+  return [...%s.parts.values()].flatMap((m) => m.userData.crowd).sort((a, b) => a.slice - b.slice).map((o) => { v.set(...o.at); const far = v.distanceTo(c); v.project(camera); return { slice: o.slice, kind: o.kind, x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height, far, ahead: v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1 }; }); }""" % (EYE, PAINTING)
+SIGN = f"""() => {{ const {{ struck }} = {DISCO}.lights.dials, times = struck.value.image.data, p = {PAINTING}; let k = -1, last = -1e5; for (let i = 0; i * 2 < times.length; i++) if (times[i * 2] > last) {{ last = times[i * 2]; k = i; }} return {{ k, last, heard: p.heard, past: p.past, first: times[k * 2 + 1] }}; }}"""      # which sign was played last, and when
+FIRST = "window.navigator.share = undefined;"                   # so that Share link copies the link, on every kind of browser
+MAKER = FIRST + "try { if (localStorage.getItem('see-your-slop:on-stage:v1') === null) localStorage.setItem('see-your-slop:on-stage:v1', ''); } catch { }"      # someone who has been here before, and left the stage empty: otherwise the example would be on it
+# what the stage looks like: day or night, the disco and how far it is on, how many parts are there; and the painting as it is played
+LOOK = f"() => [document.querySelector('input[name=sky]:checked').value, document.getElementById('st-disco').getAttribute('aria-pressed') === 'true', {DISCO}.much, {PAINTING}.parts.size]"
+HEARS = f"() => {{ const p = {PAINTING}; return [p.heard, p.past, p.upTo]; }}"
+PLAYS = "(word) => document.getElementById('st-play').textContent === word"
+# a microphone that is made here: the page's own thump() and sing() are heard by it
+MIC = """navigator.mediaDevices.getUserMedia = async () => { const c = new AudioContext(), out = c.createMediaStreamDestination(), play = (secs, f) => { const n = Math.round(secs * c.sampleRate), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0), s = c.createBufferSource(); for (let i = 0; i < n; i++) d[i] = f(i / c.sampleRate, i / n); s.buffer = b; s.connect(out); s.start(); };
+  window.thump = () => play(0.07, (t) => (Math.random() * 2 - 1) * 0.6 * Math.exp(-t / 0.03)); window.sing = () => play(0.6, (t, u) => 0.4 * Math.min(1, u * 20, (1 - u) * 20) * (Math.sin(2 * Math.PI * 220 * t) + 0.4 * Math.sin(4 * Math.PI * 220 * t))); await c.resume(); return out.stream; };"""
+# and one in a room with a small band: a drum on every beat, 116 a minute, and an A minor chord that sounds on and on
+BAND = """navigator.mediaDevices.getUserMedia = async () => { const c = new AudioContext(), out = c.createMediaStreamDestination(), R = c.sampleRate, beat = 60 / 116, n = Math.round(R * beat * 8), b = c.createBuffer(1, n, R), d = b.getChannelData(0), s = c.createBufferSource();
+  for (let k = 0; k < 8; k++) { const a = Math.round(k * beat * R); let p = 0; for (let i = 0; i < 0.2 * R; i++) { const t = i / R; p += 2 * Math.PI * (50 + 130 * Math.exp(-t / 0.025)) / R; d[(a + i) % n] += 0.5 * Math.sin(p) * Math.exp(-t / 0.07); } if (k % 4 === 0) for (const m of [57, 60, 64]) for (let i = 0; i < beat * 3.9 * R; i++) { const t = i / R, f = 440 * 2 ** ((m - 69) / 12); d[(a + i) % n] += 0.09 * (Math.sin(6.28318 * f * t) + 0.4 * Math.sin(12.56637 * f * t)) * Math.exp(-t / 1.6) * Math.min(1, t / 0.01); } }
+  s.buffer = b; s.loop = true; s.connect(out); await c.resume(); s.start(); window.band = { began: performance.now(), stream: out.stream }; return out.stream; };"""
 stats = lambda page: page.evaluate("[...document.querySelectorAll('#stats li')].map((li) => li.textContent)")
 words = lambda page: page.evaluate("document.getElementById('stage-say').hidden ? '' : document.getElementById('stage-say').textContent")
 
@@ -171,12 +188,12 @@ with sync_playwright() as pw:
         return context, page
 
     # ---- a phone: Sound to draw opens in 3D
-    context, phone = new(390, 700, touch=True)
+    context, phone = new(390, 700, touch=True, script=FIRST)
     phone.goto(URL + "#sound"); ready(phone)
     first = phone.evaluate("""async () => { const { AFRAME: wanted } = await import('./stage.js'); return { version: AFRAME.version === wanted, say: document.getElementById('stage-say').textContent, open: document.getElementById('stage-open').textContent,
       overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, colours: [...document.querySelectorAll('meta[name=theme-color]')].map((m) => m.content), hidden: ['pattern', 'opt-all', 'mic-start', 'sound-hint-flat', 'st-headset'].every((id) => document.getElementById(id).getClientRects().length === 0),
-      guide: !document.getElementById('legend-solid').hidden && !document.getElementById('legend-sound').hidden, off: ['play', 'sound-share', 'save'].every((id) => document.getElementById(id).disabled) }; }""")
-    check(first == {"version": True, "say": "Nothing is painted yet.", "open": "Paint in 3D", "overflow": 0, "colours": ["#f8f6f1", "#1c1a1b"], "hidden": True, "guide": True, "off": True}, "a sound is drawn in 3D unless Flat is chosen, and the stage waits for the first sound", first)
+      guide: !document.getElementById('legend-solid').hidden && !document.getElementById('legend-sound').hidden, example: document.getElementById('stage-example').textContent, strip: document.getElementById('kept').hidden }; }""")
+    check(first == {"version": True, "say": "An example. What you paint takes its place.", "open": "Paint in 3D", "overflow": 0, "colours": ["#f8f6f1", "#1c1a1b"], "hidden": True, "guide": True, "example": "Play the example", "strip": True}, "a sound is drawn in 3D unless Flat is chosen, and the example is there until something is painted", first)
 
     phone.set_viewport_size({"width": 320, "height": 560}); phone.wait_for_timeout(200)
     check(phone.evaluate("document.documentElement.scrollWidth") == 320, "the page fits the narrowest phone", phone.evaluate("document.documentElement.scrollWidth"))
@@ -321,9 +338,7 @@ with sync_playwright() as pw:
     page.close(); context.close()
 
     # ---- the microphone hears a finger that comes down on the glass. The microphone is made here, so that the two come together.
-    THUMPS = MAKER + """navigator.mediaDevices.getUserMedia = async () => { const c = new AudioContext(), out = c.createMediaStreamDestination(), play = (secs, f) => { const n = Math.round(secs * c.sampleRate), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0), s = c.createBufferSource(); for (let i = 0; i < n; i++) d[i] = f(i / c.sampleRate, i / n); s.buffer = b; s.connect(out); s.start(); };
-      window.thump = () => play(0.07, (t) => (Math.random() * 2 - 1) * 0.6 * Math.exp(-t / 0.03)); window.sing = () => play(0.6, (t, u) => 0.4 * Math.min(1, u * 20, (1 - u) * 20) * (Math.sin(2 * Math.PI * 220 * t) + 0.4 * Math.sin(4 * Math.PI * 220 * t))); await c.resume(); return out.stream; };"""
-    context, page = new(380, 520, touch=True, script=THUMPS); tablet = Tablet(context, page, 380, 520, 0); tablet.turn(0)
+    context, page = new(380, 520, touch=True, script=MAKER + MIC); tablet = Tablet(context, page, 380, 520, 0); tablet.turn(0)
     page.goto(URL + "#sound"); ready(page); page.click("#stage-open"); page.wait_for_function(f"() => {EYE}.byTurning && !{EYE}.move", timeout=15000)
     page.click("#st-go"); page.wait_for_function("() => document.getElementById('stage-say').textContent.startsWith('Listening') && window.thump", timeout=15000); page.wait_for_timeout(700)
     page.evaluate("thump()"); page.wait_for_timeout(1500)
@@ -333,6 +348,87 @@ with sync_playwright() as pw:
     page.evaluate("sing()"); page.wait_for_timeout(1500)
     page.click("#st-go"); page.wait_for_timeout(400); _, got = painted(page)
     check(got and [set(got["notes"][a:b]) for a, b in got["strokes"]] == [{"x"}, {57}, {57}] and got["strokes"][0][1] <= 2 and got["stands"][1] == [0, 0, 0] and got["stands"][2][2] < -1, "a finger that comes down on the glass is not painted, whether it moves the painter or not; another tap is", got and [got["notes"], got["strokes"], got["stands"]])
+    page.close(); context.close()
+
+    # ---- the first visit: one tap plays the example in the disco, round after round, and it leaves nothing behind when it goes
+    context, page = new(380, 520, touch=True, script=FIRST + MIC)
+    page.goto(URL + "#sound"); ready(page); shown = page.evaluate(SHAPES)
+    check(page.evaluate(LOOK)[:3] == ["night", True, 1] and page.is_visible("#stage-example") and not page.is_visible("#sound-clear") and stats(page)[:2] == ["14.5seconds", "3strokes"], "the first visit: the example is on the stage, by night and in the disco", [page.evaluate(LOOK), stats(page)])
+    page.click("#stage-example"); page.wait_for_function(f"() => {EYE}.inside && {PAINTING}.upTo > 1", timeout=20000)
+    check(page.evaluate(PLAYS, "Stop") and words(page) == "This is an example. What you paint takes its place." and page.is_disabled("#st-back"), "the first visit: one tap steps in and plays it", words(page))
+    page.click("#st-go"); page.wait_for_function("() => document.getElementById('stage-say').textContent.startsWith('Listening')", timeout=15000)
+    check(page.evaluate(LOOK)[:2] == ["paper", False] and page.evaluate(LOOK)[3] == 0, "the example makes room for whoever starts to paint, and takes its night and its disco along", page.evaluate(LOOK))
+    page.wait_for_timeout(900); page.click("#st-go"); page.wait_for_timeout(500)
+    check(page.evaluate(SHAPES) == shown and page.evaluate(LOOK)[:2] == ["night", True] and page.evaluate("Object.keys(localStorage).filter((k) => k.includes('painting')).length") == 0, "nothing was painted: the example comes back, and nothing is kept", page.evaluate(LOOK))
+    page.click("#stage-close"); page.click("label[for='draw-flat']"); page.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0", timeout=20000)
+    check(page.inner_text("#note").startswith("An example. What you sing takes its place.") and stats(page)[1:3] == ["3phrases", "27notes"] and page.is_enabled("#play") and not page.is_visible("#sound-clear"), "the example can be seen flat as well", [page.inner_text("#note"), stats(page)])
+    page.close(); context.close()
+
+    # ---- played in the disco the music goes on, in time, until it is stopped or the disco is; without the disco a painting is played once
+    context, page = new(420, 760)
+    page.goto(URL + "#sound"); short = page.evaluate("""async () => { const { example } = await import('./example.js'), { packPainting } = await import('./painting.js'); const { slices, eyes, looks } = example(); return packPainting({ slices: slices.slice(40, 72), eyes: eyes.slice(40, 72), looks: looks.slice(40, 72) }, { disco: true }); }""")
+    page.goto("about:blank"); page.goto(URL + "#painting=" + short); ready(page); page.click("#stage-open"); page.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000)
+    page.click("#st-more"); page.click("#st-play"); page.wait_for_function(f"() => {PAINTING}.upTo > 3", timeout=15000); began = page.evaluate(VIEW)[0]
+    # turned by hand, the view is no longer led along
+    page.mouse.move(200, 300); page.mouse.down(); page.mouse.move(320, 300, steps=6); page.mouse.up(); page.wait_for_timeout(300); turned = page.evaluate(VIEW)[0]
+    page.wait_for_function(f"() => {PAINTING}.past === 32 && {PAINTING}.heard >= 2", timeout=15000); now = page.evaluate(HEARS); later = page.evaluate(VIEW)[0]
+    beat = page.evaluate(f"() => {{ const d = {DISCO}, off = (({PAINTING}.past + d.night.wools.dials.now.value) / d.period - d.beat) % 64; return Math.min(Math.abs(off), 64 - Math.abs(off)); }}")
+    check(now[2] is None and page.evaluate(PLAYS, "Stop") and beat < 0.5 and page.evaluate(f"{DISCO}.night.wools.dials.lap.value") == 32, "in the disco it comes in again after its eight beats, with all of the painting there and the beat running on", [now, beat])
+    check(abs(turned - began) > 10 and abs(later - turned) < 1.5, "a view that was turned by hand while it plays stays where it is", [began, turned, later])
+    page.click("#st-more"); page.click("#st-disco"); page.wait_for_function(PLAYS, arg="Play", timeout=9000); check(True, "the disco is turned off: it ends with the round")
+    page.click("#st-more") if not page.is_visible("#st-play") else None
+    page.click("#st-play"); page.wait_for_function(f"() => {PAINTING}.heard >= 20", timeout=15000); page.wait_for_function(PLAYS, arg="Play", timeout=6000)
+    check(page.evaluate(HEARS)[1] == 0, "without the disco it is played once", page.evaluate(HEARS))
+    page.click("#st-more"); page.click("#st-play"); page.wait_for_function(f"() => {PAINTING}.heard >= 3 && {PAINTING}.upTo !== null", timeout=15000); page.evaluate("document.getElementById('st-disco').click()"); page.wait_for_function(f"() => {PAINTING}.past === 32 && {PAINTING}.heard >= 2", timeout=15000)
+    check(page.evaluate(PLAYS, "Stop"), "the disco is turned on while it plays: it goes on after the end")
+    page.close(); context.close()
+
+    # ---- what is kept: every painting, in this browser, until it is deleted; and Clear can be undone
+    KEPT = "() => Object.keys(localStorage).filter((k) => k.startsWith('see-your-slop:painting:v1:')).sort().map((k) => { const e = JSON.parse(localStorage[k]); return [e.strokes, e.laid, e.picture.slice(0, 15), e.letters]; })"
+    STRIP = "() => [...document.querySelectorAll('#kept-list li')].map((li) => li.querySelector('small').textContent.split(' · ')[1])"
+    context, page = new(380, 620, touch=True, script=FIRST + MIC)
+    def step_in():
+        page.click("#stage-open"); page.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000)
+    def strokes(many):
+        page.click("#st-go"); page.wait_for_function("() => document.getElementById('stage-say').textContent.startsWith('Listening') && window.sing", timeout=15000); page.wait_for_timeout(500)
+        for _ in range(many):
+            page.evaluate("sing()"); page.wait_for_timeout(1700)
+    page.goto(URL + "#sound"); ready(page); step_in(); strokes(2); early = page.evaluate(KEPT)
+    check([e[0] for e in early] == [2] or [e[0] for e in early] == [1], "a stroke is kept as soon as it is finished, while painting goes on", early)
+    page.click("#st-go"); page.wait_for_timeout(900); one = page.evaluate(KEPT); two = page.evaluate(SHAPES)
+    check(len(one) == 1 and one[0][:3] == [2, False, "data:image/jpeg"], "a painting is kept by itself, with a small picture", [e[:3] for e in one])
+    page.click("#stage-close"); page.wait_for_timeout(300); check(page.evaluate(STRIP) == ["shown now"] and page.is_visible("#kept"), "it shows in the strip under the stage", page.evaluate(STRIP))
+    page.reload(); ready(page); page.wait_for_timeout(300)
+    check(page.evaluate(SHAPES) == two and page.evaluate(STRIP) == ["shown now"] and page.inner_text("#stage-open") == "Step inside", "the page is opened again: the painting is on the stage", page.evaluate(STRIP))
+    page.click("#sound-clear"); page.wait_for_timeout(300); gone = [page.evaluate(SHAPES), page.evaluate(STRIP), page.inner_text("#sound-status"), words(page), page.is_visible("#stage-example")]
+    page.click("#sound-back"); page.wait_for_timeout(300)
+    check(gone == ["", ["2 strokes"], "Cleared.", "Nothing is painted yet.", True] and page.evaluate(SHAPES) == two and page.evaluate(STRIP) == ["shown now"] and not page.is_visible("#sound-back"), "Clear empties the stage and not the strip, and Undo brings the painting back", gone)
+    step_in(); page.click("#st-more"); page.click("#st-clear"); page.wait_for_timeout(300); said = words(page); page.click("#st-back"); page.wait_for_timeout(300)
+    check(said == "Cleared. Undo brings it back." and page.evaluate(SHAPES) == two, "on the open stage too", said)
+    page.click("#st-more"); strokes(1); page.click("#st-go"); page.wait_for_timeout(900); more = page.evaluate(KEPT)
+    check([e[0] for e in more] == [3] and more[0][3] != one[0][3], "one more stroke goes to the same place", [e[:2] for e in more])
+    page.click("#st-back"); page.wait_for_timeout(200); same = page.evaluate(KEPT); page.click("#st-back"); page.wait_for_timeout(900); less = page.evaluate(KEPT)
+    check([e[0] for e in same] == [2] and [e[0] for e in less] == [2, 1] and page.evaluate(KEPT)[0][3] == one[0][3], "Undo never makes a painting smaller than it was when the page was opened: the rest gets a place of its own", [[e[0] for e in same], [e[0] for e in less]])
+    page.click("#stage-close"); page.wait_for_timeout(300); page.locator("#kept-list .kept-open").nth(1).click(); page.wait_for_timeout(400)
+    check(page.evaluate(SHAPES) == two and page.evaluate(STRIP) == ["1 stroke", "shown now"], "a tap in the strip puts that painting on the stage", page.evaluate(STRIP))
+    page.locator("#kept-list .kept-drop").nth(1).click(); page.wait_for_timeout(300); after = [page.evaluate(STRIP), page.evaluate(SHAPES), len(page.evaluate(KEPT)), page.is_visible("#kept-back")]
+    page.click("#kept-back"); page.wait_for_timeout(400)
+    check(after == [["1 stroke"], "", 1, True] and page.evaluate(STRIP) == ["1 stroke", "shown now"] and page.evaluate(SHAPES) == two and page.evaluate(KEPT)[0][3] == one[0][3] and not page.is_visible("#kept-gone"), "one that is deleted goes from the stage as well, and can be brought back", after)
+    page.click("label[for='sky-night']"); page.wait_for_timeout(1900); night = page.evaluate(KEPT); page.click("#kept-example"); page.wait_for_timeout(300); example = [page.evaluate(STRIP), page.is_checked("#sky-night"), stats(page)[1]]
+    page.reload(); ready(page); page.wait_for_timeout(300)
+    check(example == [["1 stroke", "2 strokes"], True, "3strokes"] and page.evaluate(SHAPES) == two and page.is_checked("#sky-night") and night[0][3] != one[0][3] and night[0][0] == 2, "the example is only visiting: opened again the page has the painting, in the look it was given last", example)
+    # another window with the same painting: what is painted in one does not take the place of what is painted in the other
+    twin = context.new_page(); twin.goto(URL + "#sound"); ready(twin); twin.click("label[for='solid-stitches']"); twin.wait_for_timeout(400); page.click("label[for='solid-ornaments']"); page.wait_for_timeout(1900); both = page.evaluate(KEPT); told = page.evaluate(STRIP); twin.close()
+    check([e[0] for e in both] == [2, 1] and "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".index(both[0][3][0]) >> 2 == 2 and told == ["1 stroke", "shown now"], "two windows: the one that comes later leaves what the other has kept", [[e[0] for e in both], told])
+    # what is sung to be drawn flat is kept too, and is shown above the drawing
+    page.click("label[for='draw-flat']"); page.click("#mic-start"); page.wait_for_function("() => document.getElementById('sound-status').textContent.startsWith('Listening') && window.sing", timeout=15000); page.wait_for_timeout(400); page.evaluate("sing()"); page.wait_for_timeout(1300); page.click("#mic-stop"); page.wait_for_timeout(500)
+    flat = page.evaluate(KEPT)[-1]; drawn = page.evaluate("document.querySelector('#pattern img').alt"); above = page.evaluate("document.getElementById('kept').getBoundingClientRect().bottom < document.getElementById('pattern').getBoundingClientRect().top"); page.reload(); page.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0", timeout=20000)
+    check(flat[:3] == [1, True, "data:image/png;"] and page.evaluate(STRIP)[0] == "shown now" and page.evaluate("document.querySelector('#pattern img').alt") == drawn and above, "a flat drawing of what was sung is kept as well", [flat[:3], page.evaluate(STRIP), above])
+    page.close(); context.close()
+    # a browser that gives a page no storage
+    context, page = new(380, 620, touch=True, script=FIRST + MIC + "Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('denied', 'SecurityError'); } });")
+    page.goto(URL + "#sound"); ready(page); step_in(); strokes(1); page.click("#st-go"); page.wait_for_timeout(900); page.click("#stage-close"); page.wait_for_timeout(300)
+    check(page.evaluate(STRIP) == ["shown now"] and page.inner_text("#kept-hint").endswith("so these last until it is closed."), "without storage the strip lasts as long as the page, and says so", page.inner_text("#kept-hint"))
     page.close(); context.close()
 
     # ---- one symbol by itself: a tap takes hold of it, and the view goes round it until two fingers let it go
@@ -432,6 +528,151 @@ with sync_playwright() as pw:
     page.click("#st-disco"); page.click("#st-disco"); page.wait_for_timeout(200)
     check(beats[0] == beats[2] and page.evaluate(f"{DISCO}.lights.dials.disco.value") == 1 and page.evaluate(f"{DISCO}.lights.dials.dance.value") == 0 and still[0] < 0.05 and still[1] > 2 and words(page) == "This device asks for less motion, so the disco stands still.", "the disco: it stands still where less motion is asked for, and says why", [beats, still, words(page)])
     page.close(); context.close()
+
+    # ---- code in 3D: the program as a garland on the same stage, with its own look, its own words and a way to every function
+    LONG = (ROOT / "site" / "sound.js").read_text()
+    context, page = new(380, 620, touch=True)
+    context.route("https://raw.githubusercontent.com/**", lambda route: route.fulfill(status=200, content_type="text/plain; charset=utf-8", headers={"access-control-allow-origin": "*"}, body=LONG))
+    page.goto(URL); page.wait_for_selector("#pattern img", timeout=30000)
+    before = stats(page); page.click("label[for='code-solid']"); ready(page); page.wait_for_function(f"() => {PAINTING}.parts.size > 5 && !{PAINTING}.waiting.length", timeout=20000)
+    shapes = page.evaluate(SHAPES)
+    check(page.is_visible("#stage") and not page.is_visible("#pattern") and not page.is_visible("#opt-all") and stats(page) == before and shapes.count("code ribbon") == shapes.count("|") + 1 and page.inner_text("#stage-open") == "Step inside" and page.inner_text("#stage-example") == "Play it" and words(page) == "", "code in 3D: the program is on the stage, and the counts stay what they were", [stats(page), before, words(page)])
+    check(page.is_checked("#sky-night") and page.is_checked("#solid-ribbon") and "program" in page.get_attribute("#stage-hand", "aria-label"), "code in 3D: the first time it is a ribbon that glows in the dark")
+    check(page.evaluate("JSON.parse(localStorage.getItem('see-your-slop:draft:v1')).space.code.draw") == "solid", "code in 3D: the choice is kept at once")
+    check(page.evaluate("[...document.querySelectorAll('#legend > div')].filter((d) => !d.hidden).map((d) => d.id)") == ["legend-strand", "legend-code"] and page.evaluate("document.getElementById('jump').parentElement.id") == "opt-space" and page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") == 0, "code in 3D: it has its part of the reading guide, and the list of functions stands beside the switch")
+    page.click("#stage-open"); page.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000); page.wait_for_timeout(300)
+    page.click("#st-more"); shown = page.evaluate("[...document.querySelectorAll('#st-main > button, #st-brush, #st-sky, #st-mix-tick, #st-thread-tick')].filter((e) => e.getClientRects().length).map((e) => e.id)"); page.click("#st-more")
+    check(shown == ["st-view", "st-play", "st-disco", "st-live", "st-save", "st-more", "st-sky"] and "Tap a symbol to go round it." in words(page) and "paint" not in words(page), "code in 3D: what belongs to painting is not offered", [shown, words(page)])
+    tablet = Tablet(context, page, 380, 620, 0)
+    signs = page.evaluate(SIGNS); star = next(o for o in signs if o["kind"] == "star" and o["ahead"])
+    tablet.fingers("touchStart", (1, star["x"], star["y"])); time.sleep(0.04); tablet.fingers("touchEnd"); page.wait_for_timeout(1600); held = page.evaluate(HELD)
+    check(held and held["slice"] == star["slice"] and held["off"] < 0.03 and (said := re.match(r"Star: a function starts\. Line (\d+), “(def \w+\(.*\):)”\. Drag to go round it, pinch to move on\.", words(page))) and page.input_value("#code").split("\n")[int(said[1]) - 1] == said[2], "code in 3D: a tapped motif is in the middle, and the words say what it is and give its line", [held, star, words(page)])
+    tablet.pinch(100, 160); page.wait_for_timeout(500); check(page.evaluate(HELD) is None, "code in 3D: a pinch lets it go")
+    page.click("#stage-close"); page.wait_for_timeout(300)
+    # every function can be reached: one then stands before it
+    names = page.evaluate("[...document.getElementById('jump').options].slice(1).map((o) => o.textContent)"); page.select_option("#jump", label=names[-1]); page.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000); page.wait_for_timeout(500)
+    stars = [o for o in page.evaluate(SIGNS) if o["kind"] == "star"]; there = stars[len(names) - 1]
+    check(names == ["load_items", "total_value", "low_stock", "report"] and there["ahead"] and 2.5 < there["far"] < 3.6 and abs(there["y"] - 310) < 60 and "report" in words(page), "code in 3D: Jump to stands before the function", [names, there, words(page)])
+    page.click("#stage-close"); page.wait_for_timeout(300)
+    # the patterns; and each side of the page has a look of its own, which is there again the next time
+    page.click("label[for='solid-stitches']"); page.click("#st-thread"); page.wait_for_function(f"() => !{PAINTING}.waiting.length", timeout=15000); stitched = page.evaluate(SHAPES)
+    check(stitched.count("code stitches unthreaded") == stitched.count("|") + 1 and page.is_visible("#st-thread-tick"), "code in 3D: the other patterns, with the black thread or without")
+    page.click("label[for='mode-sound']"); page.wait_for_timeout(300); sound = [page.is_checked("#sky-paper"), page.is_checked("#solid-ribbon"), page.is_checked("#st-thread"), page.evaluate(SHAPES), page.is_visible("#stage"), page.inner_text("#stage-open")]
+    page.click("label[for='mode-read']"); page.wait_for_function(f"() => {PAINTING}.parts.size > 5 && !{PAINTING}.waiting.length", timeout=15000); code = [page.is_checked("#sky-night"), page.is_checked("#solid-stitches"), page.evaluate(SHAPES) == stitched]
+    check(sound == [True, True, True, "", True, "Paint in 3D"] and code == [True, True, True], "code and sound: each has a look of its own on the one stage", [sound[:3] + sound[4:], code])
+    page.click("label[for='sky-paper']"); page.wait_for_timeout(200); page.reload(); ready(page); page.wait_for_function(f"() => {PAINTING}.parts.size > 5 && !{PAINTING}.waiting.length", timeout=20000)
+    check(page.is_checked("#code-solid") and page.is_checked("#sky-paper") and page.evaluate(SHAPES) == stitched, "code in 3D: the choice and the look are kept in this browser")
+    # a painting that is opened from a link meanwhile comes in its own look, and leaves the program's alone
+    link = page.evaluate("async () => { const { example } = await import('./example.js'), { packPainting } = await import('./painting.js'), e = example(); return packPainting({ ...e, looks: e.looks.map(() => 2) }, { thread: false, night: true, disco: true }); }")
+    page.evaluate("(letters) => { location.hash = '#painting=' + letters; }", link); page.wait_for_function(f"() => document.getElementById('mode-sound').checked && {PAINTING}.parts.size > 5 && !{PAINTING}.waiting.length", timeout=20000)
+    came = [page.is_checked("#solid-ornaments"), page.is_checked("#sky-night"), page.get_attribute("#st-disco", "aria-pressed"), page.is_checked("#st-thread")]; page.click("label[for='mode-read']"); page.wait_for_function(f"() => [...{PAINTING}.parts.values()].some((m) => m.userData.key.startsWith('code')) && !{PAINTING}.waiting.length", timeout=20000)
+    check(came == [True, True, "true", False] and [page.is_checked("#solid-stitches"), page.is_checked("#sky-paper"), page.get_attribute("#st-disco", "aria-pressed")] == [True, True, "false"], "code in 3D: a painting from a link comes in the look it was left in", came)
+    # little code, or none: a class without methods can be reached too, one without anything in it is not offered, and an empty stage has no way in
+    page.click("#code-box summary"); page.fill("#code", "import os\n\nclass Kept(Exception):\n    '''Why.'''\n\nclass Both:\n    size = 1\n    def grow(self, by):\n        self.size += by\n"); page.wait_for_function("() => document.getElementById('jump').options.length === 4", timeout=5000)
+    names = page.evaluate("[...document.getElementById('jump').options].slice(1).map((o) => o.textContent)"); page.select_option("#jump", label="Kept"); page.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000); page.wait_for_timeout(300); said = words(page); page.click("#stage-close"); page.wait_for_timeout(200)
+    page.fill("#code", ""); page.wait_for_function(f"() => !{PAINTING}.parts.size", timeout=5000)
+    check(names == ["Kept", "Both", "Both · grow"] and said == "Hatch: docstring. Line 4, “'''Why.'''”." and not page.is_visible("#stage-open") and page.is_disabled("#save") and not page.is_visible("#jump"), "code in 3D: classes without methods, and no code at all", [names, said])
+    page.click("button[data-sample]:nth-of-type(1)"); page.wait_for_function(f"() => {PAINTING}.parts.size > 5 && !{PAINTING}.waiting.length", timeout=20000)
+    # the files
+    page.click("#save"); page.wait_for_selector("#save-box[open]", timeout=5000)
+    with page.expect_download(timeout=60000) as got_file:
+        page.click("#save-parts button")
+    with page.expect_download(timeout=60000) as got_model:
+        page.click("#save-model")
+    with page.expect_download(timeout=60000) as got_print:
+        page.click("#save-print")
+    names = [g.value.suggested_filename for g in (got_file, got_model, got_print)]; model, stl = (pathlib.Path(g.value.path()).read_bytes() for g in (got_model, got_print)); gltf = json.loads(model[20:20 + struct.unpack("<I", model[12:16])[0]]); corners = sum(gltf["accessors"][q["indices"]]["count"] for m in gltf["meshes"] for q in m["primitives"])
+    shown = page.evaluate(f"[...{PAINTING}.parts.values()].reduce((n, m) => n + m.geometry.index.count, 0)")
+    check(names == ["code-3d.png", "code-3d.glb", "code-3d.stl"] and corners == shown > 10000 and struct.unpack("<I", stl[80:84])[0] > 3000 and "of the program" in page.inner_text("#save-what") and "Its functions do not touch" in page.inner_text("#save-print-what"), "code in 3D: it is saved as a picture, as a model and for a printer, and what is saved is the program", [names, corners, shown, struct.unpack("<I", stl[80:84])[0]]); page.click("#save-close")
+    # a link to a long file on GitHub: it opens in 3D, holds what there is room for, and the rest can be reached
+    page.goto(URL + "?link=https://github.com/demo/code/blob/main/long.js&in=3d"); ready(page); page.wait_for_function("() => document.getElementById('note').textContent.includes('hang here')", timeout=20000); told = page.inner_text("#note")
+    page.wait_for_function(f"() => {PAINTING}.parts.size > 20 && !{PAINTING}.waiting.length", timeout=30000)
+    check(re.search(r"The first \d+ statements hang here, which is all the room can hold\.", told) and page.is_checked("#code-solid"), "code in 3D: of a long file it shows what there is room for, and says so", told)
+    page.click("#stage-open"); page.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000); page.click("#st-more"); page.click("#st-share"); page.wait_for_timeout(400); link = page.evaluate("navigator.clipboard.readText()")
+    check(link.endswith("?link=https%3A%2F%2Fgithub.com%2Fdemo%2Fcode%2Fblob%2Fmain%2Flong.js&in=3d") and words(page).startswith("Link copied."), "code in 3D: Share link is the address of the file", [link, words(page)])
+    page.click("#stage-close"); page.wait_for_timeout(200); page.select_option("#jump", label="packSound"); page.wait_for_function("() => document.getElementById('note').textContent.startsWith('From packSound on, ')", timeout=20000); page.wait_for_function(f"() => {EYE}.inside && !{EYE}.move && !{PAINTING}.waiting.length", timeout=30000); page.wait_for_timeout(400)
+    first = page.evaluate(SIGNS)[0]
+    check(first["kind"] == "star" and first["ahead"] and 2.4 < first["far"] < 3.8 and "packSound" in words(page), "code in 3D: a function that found no room gets it when one jumps to it", [first, words(page)])
+    page.click("#stage-close"); page.wait_for_timeout(200); page.click("label[for='code-flat']"); page.wait_for_selector("#pattern img", timeout=30000)
+    check("in=3d" not in page.evaluate("location.search") and page.is_visible("#pattern") and not page.is_visible("#stage"), "Flat: the page is as it was", page.evaluate("location.search"))
+    # what is written with motifs hangs there too, and grows
+    page.goto(URL + "#write"); page.wait_for_selector("#editor", timeout=15000); page.click("label[for='code-solid']"); ready(page); page.wait_for_function(f"() => {PAINTING}.parts.size > 1 && !{PAINTING}.waiting.length", timeout=20000)
+    check(page.evaluate(SHAPES).count("code ") > 1 and page.inner_text("#note").startswith("Drawn from your program."), "code in 3D: so does a program that is written with motifs", page.inner_text("#note"))
+    page.close(); context.close()
+
+    # ---- hear your code: the program plays on the stage, each sign shines as it is heard, and the view goes along
+    context, page = new(420, 560, touch=True); page.goto(URL); page.wait_for_selector("#pattern img", timeout=30000); page.click("label[for='code-solid']"); ready(page); page.wait_for_function(f"() => {PAINTING}.parts.size > 5 && !{PAINTING}.waiting.length", timeout=20000)
+    page.click("#stage-example"); page.wait_for_function(f"() => {EYE}.inside && {PAINTING}.heard > 0", timeout=15000); went = []; named = set()
+    for _ in range(12):
+        page.wait_for_timeout(500); now = page.evaluate(SIGN); there = next((o for o in page.evaluate(SIGNS) if o["slice"] == now["k"]), None); named.add(words(page)); went.append([now["k"], now["heard"], round(now["last"]), bool(there and there["ahead"]), round(there["far"], 1) if there else None])
+    check([w[0] for w in went] != sorted({w[0] for w in went}, reverse=True) and went[-1][0] > went[0][0] + 6 and all(0 <= w[1] - w[2] < 14 for w in went), "hear your code: the signs are played one after another, when they are heard", went)
+    check(sum(w[3] for w in went) >= 10 and all(w[4] and 1.5 < w[4] < 7 for w in went), "hear your code: the view goes along with what is heard", went)
+    check({"load_items", "total_value"} <= named and page.inner_text("#st-play") == "Stop" and page.is_visible("#st-play"), "hear your code: it says which function is heard, and Stop is within reach", sorted(named))
+    page.click("#st-play"); last = page.evaluate(SIGN)["last"]; page.wait_for_timeout(1300); check(page.inner_text("#st-play") == "Play" and page.evaluate(SIGN)["last"] == last, "hear your code: Stop ends it")
+    # from one sign on; and what is played shines and swells
+    page.click("#stage-close"); page.wait_for_timeout(200); page.select_option("#jump", label="report"); page.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000); page.wait_for_timeout(500); star = [o for o in page.evaluate(SIGNS) if o["kind"] == "star" and o["ahead"]][-1]
+    tablet = Tablet(context, page, 420, 560, 0); tablet.fingers("touchStart", (1, star["x"], star["y"])); time.sleep(0.04); tablet.fingers("touchEnd"); page.wait_for_function(f"() => {EYE}.around && !{EYE}.move && {DARK}.wools.dials.apart.value > 0.97", timeout=20000); page.evaluate(SEE)
+    lit = f"""(k) => {{ const p = {PAINTING}, d = {DISCO}.lights.dials; see('at rest', 0); p.hear(0, 0, 999); p.strike(k, 0); d.now.value = 0.1; see('played', 0); d.now.value = 40; see('long ago', 0); p.hear(null); return [outline('at rest').many, outline('played').many, outline('long ago').many, apart('at rest', 'played'), apart('at rest', 'long ago')]; }}"""
+    dark = page.evaluate(lit, star["slice"]); page.evaluate("document.getElementById('sky-paper').click()"); page.wait_for_function(f"() => {DARK}.much === 0", timeout=20000); day = page.evaluate(lit, star["slice"]); page.evaluate("document.getElementById('sky-night').click()"); page.wait_for_function(f"() => {DARK}.much === 1", timeout=20000)
+    check(dark[1] > dark[0] * 1.3 and abs(dark[2] - dark[0]) < dark[0] * 0.05, "hear your code: a sign shines as it is heard, and goes back", dark)
+    check(day[3] > 4 and day[4] < 0.5, "hear your code: and it swells, by day as well, when nothing glows", day)
+    check(page.inner_text("#st-play") == "Play from here", "hear your code: from the sign that is held it can be played on"); page.click("#st-play"); page.wait_for_timeout(700); now = page.evaluate(SIGN)
+    check(now["k"] >= star["slice"] and now["heard"] >= now["first"] - 8 and page.evaluate(HELD) is None and words(page) == "report", "hear your code: it begins with that sign", [now, star, words(page)])
+    page.click("#stage-close"); last = page.evaluate(SIGN)["last"]; page.wait_for_timeout(1300); check(page.evaluate(SIGN)["last"] == last and page.is_visible("#stage-example"), "hear your code: Done ends it too")
+    # round after round in the disco, and once without it
+    if not page.evaluate("document.getElementById('code-box').open"):
+        page.click("#code-box summary")
+    page.fill("#code", "a = 1\nb = 2\nc = a\n"); page.wait_for_function(f"() => {PAINTING}.parts.size === 1 && !{PAINTING}.waiting.length", timeout=15000); page.click("#st-disco"); page.click("#play"); page.wait_for_function(f"() => {PAINTING}.past >= 16", timeout=15000)
+    check(page.inner_text("#play") == "Stop" and page.evaluate(SIGN)["last"] >= 16, "hear your code: in the disco it goes on, round after round", page.evaluate(SIGN))
+    page.click("#st-disco"); page.wait_for_function("() => document.getElementById('play').textContent === 'Play'", timeout=12000); page.click("#play"); page.wait_for_timeout(300); one = page.inner_text("#play"); page.wait_for_function("() => document.getElementById('play').textContent === 'Play'", timeout=9000)
+    check(one == "Stop" and page.evaluate(f"{PAINTING}.past") == 0, "hear your code: without the disco it is played once")
+    # loops in loops can take longer than the five minutes that are played: what comes after them can still be played from
+    page.fill("#code", "".join(f"def {name}():\n" + "".join("    " * (i + 1) + f"for {v} in {v}0:\n" for i, v in enumerate("abcde")) + ("    " * 6 + f"step({name})\n") * 20 for name in ("first", "second", "third")) + "def last(x):\n    y = x\n    return y\n")
+    page.wait_for_function("() => document.getElementById('jump').options.length === 5", timeout=9000); page.wait_for_function(f"() => {PAINTING}.parts.size > 5 && !{PAINTING}.waiting.length", timeout=20000); page.select_option("#jump", label="last"); page.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000); page.wait_for_timeout(500)
+    star = [o for o in page.evaluate(SIGNS) if o["kind"] == "star"][-1]; tablet.fingers("touchStart", (1, star["x"], star["y"])); time.sleep(0.04); tablet.fingers("touchEnd"); page.wait_for_function(f"() => {EYE}.around", timeout=9000); page.click("#st-play"); page.wait_for_timeout(1500); now = page.evaluate(SIGN)
+    check(now["k"] >= star["slice"] and now["heard"] < 20 and words(page) == "last", "hear your code: what comes after five minutes can be played from its own function on", [now, star, words(page)]); page.click("#stage-close")
+    page.close(); context.close()
+
+    # ---- live music: the disco falls into step with a band that the microphone hears, and each symbol shines with its own note
+    context, page = new(420, 620, script=MAKER + BAND); page.goto(URL + "#sound"); ready(page); page.locator("#stage-view").scroll_into_view_if_needed(); page.wait_for_timeout(300)
+    PRESSED = "(document.getElementById('st-live').getAttribute('aria-pressed') === 'true')"; LIVE = f"(async () => {{ await new Promise((go) => requestAnimationFrame(go)); const d = {DISCO}, m = d.music, {{ live, tones }} = d.lights.dials; return {{ on: d.on, live: live.value, tones: [...tones.value], bpm: m && m.bpm, beat: d.beat, off: window.drum ? drum(d.beat) : 0 }}; }})()"
+    # Under load the sound can reach the page with short gaps in it, which shift all that follows. So the light is compared with the drum as it was heard: a low thump, after everything higher is filtered out
+    DRUM = f"""() => {{ const m = {DISCO}.music, push = m.push.bind(m), late = []; let came = 0, low = 0, lower = 0, hush = 0, last = 0;
+      m.push = (samples, now) => {{ push(samples, now); for (let i = 0; i < samples.length; i++) {{ low += (samples[i] - low) * 0.01; lower += (low - lower) * 0.01; if (hush > 0) hush--; else if (Math.abs(lower) > 0.08) {{ last = came + i; hush = m.given * 0.3; }} }}
+        came += samples.length; late.push([now, now - came / m.given]); while (late[0][0] < now - 2) late.shift(); }};
+      window.drum = (beat) => {{ const since = performance.now() / 1000 - Math.min(...late.map((v) => v[1])) - last / m.given + 0.012, off = beat - since * 116 / 60; return Math.abs(off - Math.round(off)); }}; }}"""
+    page.click("#st-live"); page.wait_for_function(f"() => {DISCO}.music", timeout=9000); said = words(page); page.evaluate(DRUM)
+    check(page.evaluate(PRESSED) and page.evaluate(f"{PAINTING}.parts.size") > 5 and page.is_checked("#sky-night") and page.get_attribute("#st-disco", "aria-pressed") == "true", "live music: where nothing is painted, the example dances")
+    check(said.startswith("Listening to the room. Play music on another device, or make some:"), "live music: it says what to do", said)
+    page.wait_for_function("() => /^In step: \\d+ beats a minute\\.$/.test(document.getElementById('stage-say').textContent)", timeout=20000); told = int(re.search(r"\d+", words(page))[0]); page.wait_for_timeout(1500)
+    many = [page.evaluate(LIVE) for _ in range(12) if page.wait_for_timeout(230) is None]; off = [m["off"] for m in many]      # each was read right after a picture was made
+    check(abs(told - 116) <= 2 and sum(off) / len(off) < 0.12, "live music: it finds the beat, says how fast it is, and keeps to it", [told, [round(v, 2) for v in off]])
+    loud = [sum(m["tones"][n] for m in many) / len(many) for n in range(12)]
+    check(min(loud[n] for n in (9, 0, 4)) > 0.2 and max(v for n, v in enumerate(loud) if n not in (9, 0, 4)) < 0.1 and many[-1]["live"] > 0.95, "live music: the notes of the chord shine, and no others", [round(v, 2) for v in loud])
+    page.evaluate(SEE); lit = page.evaluate(f"""() => {{ const {{ live, tones }} = {DISCO}.lights.dials, had = [...tones.value], all = []; for (let n = -1; n < 12; n++) {{ tones.value.fill(0); if (n >= 0) tones.value[n] = 1; see('n' + n, 3); if (n >= 0) all.push(apart('n-1', 'n' + n)); }} tones.value.set(had); return all; }}""")
+    names = set(page.evaluate(f"[...{PAINTING}.parts.values()].flatMap((m) => m.userData.crowd).map((o) => o.name)")) - {12}
+    check(all((v > 0.15) == (n in names) for n, v in enumerate(lit)), "live music: a symbol shines when its own note sounds, and the others do not", [[round(v, 2) for v in lit], sorted(names)])
+    step = page.evaluate(f"""() => {{ const {{ live, tight, swing }} = {DISCO}.lights.dials, had = [live.value, tight.value, swing.value], out = []; live.value = 0; swing.value = 1; for (const all of [0, 1]) {{ tight.value = all; for (const b of [8, 8.5]) {{ see(all + ' ' + b, b, {{ beams: false }}); out.push(bright(all + ' ' + b)); }} }} [live.value, tight.value, swing.value] = had; return [...out, ...had]; }}""")
+    check(step[2] - step[3] > (step[0] - step[1]) * 1.5 and step[2] - step[3] > 1 and step[5] > 0.95, "live music: all of them pulse together on the beat, also what was sung between two", [round(v, 2) for v in step])
+    # it ends when it is pressed again, with the disco, out of sight, and when the page is put away; and the microphone is given back each time
+    CLOSED = f"() => {{ const ended = band.stream.getTracks().every((t) => t.readyState === 'ended'); return ended && !{DISCO}.music && !{PRESSED}; }}"
+    page.click("#st-live"); page.wait_for_function(CLOSED, timeout=5000); page.wait_for_function(f"() => {DISCO}.lights.dials.live.value === 0", timeout=15000); was = page.evaluate(f"{DISCO}.beat"); page.wait_for_timeout(500)
+    check(page.evaluate(f"{DISCO}.on") and page.evaluate(f"{DISCO}.beat") != was, "live music: pressed again it ends, the microphone is given back, and the disco goes on by itself")
+    for what, end in [("turning the disco off", lambda: page.click("#st-disco")), ("scrolling away", lambda: page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")), ("putting the page away", lambda: page.evaluate("() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden; }")), ("Play", lambda: page.click("#play"))]:
+        page.locator("#stage-view").scroll_into_view_if_needed(); page.wait_for_timeout(250); page.click("#st-live"); page.wait_for_function(f"() => {DISCO}.music", timeout=9000); end()
+        try:
+            page.wait_for_function(CLOSED, timeout=5000); ended = True
+        except Exception:
+            ended = False
+        check(ended, f"live music: {what} ends it")
+    page.click("#play")
+    # for a program, in the whole window; Done ends it
+    page.click("label[for='mode-read']"); page.click("label[for='code-solid']"); page.wait_for_function(f"() => [...{PAINTING}.parts.values()].some((m) => m.userData.key.startsWith('code')) && !{PAINTING}.waiting.length", timeout=20000); page.click("#stage-open"); page.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000)
+    page.click("#st-more"); page.click("#st-live"); page.wait_for_function(f"() => {DISCO}.music && {DISCO}.music.bpm > 0", timeout=15000)
+    check(abs(page.evaluate(f"{DISCO}.music.bpm") - 116) < 3 and page.evaluate(PRESSED) and page.is_visible("#st-live") and not page.is_visible("#st-save") and page.get_attribute("#st-disco", "aria-pressed") == "true", "live music: a program dances to it as well, and the button that ends it stays in reach"); page.click("#stage-close"); page.wait_for_function(CLOSED, timeout=5000)
+    page.close(); context.close()
+    context, page = new(400, 520, reduced_motion="reduce", script=MAKER + BAND); page.goto(URL + "#sound"); ready(page); page.locator("#stage-view").scroll_into_view_if_needed(); page.wait_for_timeout(300); page.click("#st-live"); page.wait_for_function(f"() => {DISCO}.music", timeout=9000); said = words(page); page.wait_for_timeout(1500); had = page.evaluate(LIVE)
+    check("asks for less motion, so nothing moves, but each symbol shines" in said and had["beat"] == 0 and max(had["tones"][:12]) > 0.3, "live music: where less motion is asked for nothing moves, and the symbols still shine", [said, had]); page.close(); context.close()
 
     # ---- a computer: the mouse, a sound file, the brush that is pressed
     context, desk = new(640, 480)
@@ -608,6 +849,13 @@ with sync_playwright() as pw:
         worn.click("#st-go"); worn.wait_for_timeout(400); _, got = painted(worn)
         steps = [b - a for a, b in zip(got["yaw"], got["yaw"][1:])] if got else [0]
         check(got and len(got["strokes"]) == 1 and abs(sum(steps) / len(steps) - 3) < 1.2 and got["yaw"][0] > 25, "headset: it paints where the head points", got and got["yaw"])
+        # a program is only looked at: no microphone, and the grip leaves alone what was painted before
+        worn.click("#stage-close"); worn.click("label[for='mode-read']"); worn.click("label[for='code-solid']"); worn.wait_for_function(f"() => {PAINTING}.parts.size > 5 && !{PAINTING}.waiting.length", timeout=20000)
+        worn.click("#stage-open"); worn.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000); worn.click("#st-headset"); worn.wait_for_function(f"() => {EYE}.worn", timeout=15000)
+        worn.evaluate("headset.controllers.right.updateButtonValue('squeeze', 1)"); worn.wait_for_timeout(400); worn.evaluate("headset.controllers.right.updateButtonValue('squeeze', 0)"); worn.wait_for_timeout(300)
+        around = worn.evaluate(f"[{PAINTING}.parts.size > 5, document.getElementById('stage').classList.contains('painting')]"); worn.evaluate("(async () => { await document.querySelector('a-scene').exitVR(); })()"); worn.wait_for_function(f"() => !{EYE}.worn", timeout=10000)
+        worn.click("#stage-close"); worn.click("label[for='mode-sound']"); worn.wait_for_timeout(600)
+        check(around == [True, False] and worn.evaluate(strokes) == 1 and not errors, "headset: a program hangs there too, and the painting is as it was", [around, worn.evaluate(strokes), errors[:2]])
         worn.close(); context.close()
     else:
         print("left out: the headset (run npm ci to get its stand-in)")
@@ -619,7 +867,7 @@ with sync_playwright() as pw:
     check(not hosted.is_visible("#paint-start") and not hosted.is_visible("#stage-open") and hosted.inner_text("#note") == "Choose a sound file above to paint with.", "inside Claude: the stage is offered once there is a sound to paint with", hosted.inner_text("#note"))
     hosted.set_input_files("#sound-file", str(SONG)); hosted.wait_for_function("() => document.getElementById('sound-status').textContent.startsWith('Read ')", timeout=20000)
     hosted.click("#stage-open"); hosted.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000)
-    check(not hosted.is_visible("#st-go") and hosted.is_visible("#st-with"), "inside Claude: no microphone, but a sound file can be painted with")
+    check(not hosted.is_visible("#st-go") and not hosted.evaluate("!document.getElementById('st-live').hidden") and hosted.is_visible("#st-with"), "inside Claude: no microphone, but a sound file can be painted with")
     hosted.click("#stage-close"); hosted.click("#save"); hosted.wait_for_selector("#save-box[open]", timeout=5000)
     hosted.click("#save-model"); hosted.wait_for_function("() => window.saved.length === 1", timeout=20000)
     check(hosted.evaluate("saved[0][0]") == "sound-painting-3d.zip" and "ZIP" in hosted.inner_text("#save-model-what"), "inside Claude: the 3D model is saved in a ZIP file", hosted.evaluate("saved"))
@@ -630,6 +878,8 @@ with sync_playwright() as pw:
     silent.goto(URL + "#sound"); ready(silent); silent.click("#stage-open"); silent.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=15000)
     silent.click("#st-go"); silent.wait_for_function("() => document.getElementById('stage-say').textContent.includes('was not allowed')", timeout=5000)
     check(silent.inner_text("#st-go") == "Start painting", "no microphone: it says so, and Start can be tried again")
+    silent.click("#st-more"); silent.click("#st-live"); silent.wait_for_function("() => document.getElementById('stage-say').textContent.endsWith(\"in the browser's settings.\")", timeout=5000)
+    check(silent.get_attribute("#st-live", "aria-pressed") == "false", "no microphone: so does Live music, and speaks of no sound file")
     silent.close(); context.close()
     context, away = new(520, 420, watched=False)
     away.route("**/aframe@*/**", lambda route: route.abort())
@@ -640,7 +890,7 @@ with sync_playwright() as pw:
     check(stats(away)[2] == "8notes", "no A-Frame: the flat drawing still works", stats(away))
     away.close(); context.close()
     context, plain = new(520, 420, watched=False, script=MAKER + "const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...more) { return /webgl/.test(kind) ? null : get.call(this, kind, ...more); };")
-    plain.goto(URL + "#sound"); plain.wait_for_function("() => document.getElementById('stage-say').textContent === 'This browser cannot draw in 3D. Draw the sound flat instead.'", timeout=15000)
+    plain.goto(URL + "#sound"); plain.wait_for_function("() => document.getElementById('stage-say').textContent === 'This browser cannot draw in 3D. Choose Flat instead.'", timeout=15000)
     check(plain.evaluate("typeof AFRAME") == "undefined", "no WebGL: A-Frame is not even loaded")
     plain.close(); context.close()
 

@@ -10,7 +10,7 @@
 //   how long              one bead for each further eighth of a second
 //   a little sharp, flat  beads that sit higher or lower
 //   the tune              the line under the medallions
-//   no note in it         a black middle: a sign for a rumble, a noise or a hiss
+//   no note in it         a black middle: a sign for a rumble, a noise, a hiss or a snap
 //   a pause               the frame ends; each frame is one phrase, opened by a star
 import { ALPHABET, letterRows, glyphGrid } from "./pattern.js";
 import { SIGNS } from "./inside.js";
@@ -26,6 +26,8 @@ export const NOISE_SIGNS = ["=", "*", "#"]; // sound with no note in it: a low r
 // What a sound with no note is called: one slice long it is a tap of some kind, and if it goes on it is a rumble, a breath or a hiss.
 export const SHORT_NOISE = ["A thump", "A clap or a tap", "A snap or a click"];
 export const HELD_NOISE = ["A low rumble", "A noise, such as a breath", "A hiss"];
+/** The sign of a snap or a click, a high sound that is over after one slice: four corners that have sprung open, with a star of paper between them. */
+export const SNAP = ["##.##", "#...#", ".....", "#...#", "##.##"];
 export const MAX_SLICES = 960;              // two minutes
 
 const NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
@@ -43,6 +45,10 @@ export function noteColours(midi) {
   const name = ((midi % 12) + 12) % 12, main = NOTE_INKS[name % 4], second = NOTE_INKS[(name % 4 + 1 + Math.floor(name / 4)) % 4];
   return [main, second, NOTE_INKS.find((ink) => ink !== main && ink !== second)];
 }
+
+const NAMED = new Map(Array.from({ length: 12 }, (_, name) => [String(noteColours(name).slice(0, 2)), name]));
+/** The note that has these colours, by its name: 0 for C to 11 for B. The third colour says nothing more. */
+export const noteOf = (colours) => NAMED.get(`${colours[0]},${colours[1]}`);
 
 // ------------------------------------------------------------- listening
 // The sound is looked at in windows of about 46 thousandths of a second, each a quarter of a window
@@ -77,8 +83,8 @@ const NEAR = 0.04;           // a peak belongs to a note if it lies within this 
 const SECOND = 0.22;         // a further note counts if it is at least this strong, against the first
 const CLEAN = 0.35;          // a peak is clean if, a little to either side of it, the spectrum is at most this much of it
 
-// The spectrum of real samples: magnitudes of the first half of a transform whose length is a power of two.
-function spectrum(samples, length) {
+/** The spectrum of real samples: magnitudes of the first half of a transform whose length is a power of two. */
+export function spectrum(samples, length) {
   const re = new Float64Array(length), im = new Float64Array(length), n = Math.min(samples.length, length);
   for (let i = 0; i < n; i++) re[i] = samples[i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1)));       // faded in and out, so that a peak stays narrow
   for (let i = 1, j = 0; i < length; i++) {                // put the samples in the order the transform needs
@@ -414,13 +420,14 @@ export function eventsOf(slices, { from, to }) {
 /**
  * The medallion of one sound, 9 by 9 cells of ink:
  *   the middle, 5 by 5: which note. It is the tile of the note's letter, in the note's three colours
- *     from the outside in. For a noise it is the black picture of its sign.
+ *     from the outside in. For a noise it is the black picture of its sign; `once` says that it is over after this
+ *     slice, which makes a hiss a snap.
  *   the ring around it: how loud. Nothing, four marks, a dotted ring, a whole ring.
  *   the points outside the ring: how bright. None, four, eight. A noise has none.
  */
-export function medallion(s, level) {
+export function medallion(s, level, once = false) {
   const isNote = s.kind === "note", inks = isNote ? noteColours(s.note) : [1, 1, 1];
-  const core = isNote ? letterRows(noteLetter(s.note)) : SIGNS[NOISE_SIGNS[s.sign]];
+  const core = isNote ? letterRows(noteLetter(s.note)) : once && s.sign === 2 ? SNAP : SIGNS[NOISE_SIGNS[s.sign]];
   const out = Array.from({ length: 9 }, () => new Uint8Array(9));
   for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) {
     const d = Math.max(Math.abs(x), Math.abs(y));
@@ -499,7 +506,7 @@ export const LAYOUT = { teeth: "top", align: "left", spacing: 1, between: 2, mar
 /** The values the page offers for each. */
 export const LAYOUTS = { teeth: ["top", "around"], align: ["left", "centre", "right", "justify"], spacing: [1, 1.5, 2], between: [2, 6, 12], margin: [0, 3, 6] };
 // The teeth of a rail: how deep the tooth is at each place along it, over and over. More different notes in a phrase, bigger teeth.
-const TEETH = [[1, 0], [1, 2, 1, 0], [1, 2, 3, 2, 1, 0]];
+export const TEETH = [[1, 0], [1, 2, 1, 0], [1, 2, 3, 2, 1, 0]];
 
 /**
  * The looks of a flat sound drawing. "line": the sounds in a row on paper, the tune as a line below. "woven": the same
@@ -572,7 +579,7 @@ export function ribbon(pieces, n, key, { from = 0, to = n, end = true, cut = [fa
     if (p.kind === "quiet") continue;
     if (p.kind === "star") { stamp(starTile(key), p.x, 4, 1.4, SLOT.star); continue; }
     const up = STAND[p.level];
-    if (p.kind === "medal") stamp(medallion(p.s, p.level), p.x, 4, (x, y) => RELIEF[Math.max(Math.abs(x - 4), Math.abs(y - 4))] * 0.8 * up, SLOT.medal);
+    if (p.kind === "medal") stamp(medallion(p.s, p.level, p.e.n === 1), p.x, 4, (x, y) => RELIEF[Math.max(Math.abs(x - 4), Math.abs(y - 4))] * 0.8 * up, SLOT.medal);
     else if (p.kind === "chord") p.notes.forEach((note, m) => stamp(noteTile(note), p.x, p.notes.length === 1 ? 2 : m ? -1 : 5, 1.4 * up, SLOT.chord + m));
     else stamp(beadTile(p.level, p.inks[0]), p.x, 1 + liftOf(p), 1.5 * up, SLOT.bead);
     const before = pieces[i - 1];                    // the string, from the piece before it of the same sound
@@ -735,7 +742,7 @@ export function drawSound(slices, { width = 80, look = "line", teeth = LAYOUT.te
         if (p.kind === "quiet") { before = null; return; }
         const at = p.e.at + p.k, s = slices[at], isNote = p.e.kind === "note", inks = isNote ? noteColours(p.e.note) : [1, 1, 1];
         if (p.kind === "medal") {
-          stamp(medallion(s, levels[at]), p.x, ly, BAND, BAND);
+          stamp(medallion(s, levels[at], p.e.n === 1), p.x, ly, BAND, BAND);
           boxes.push({ at, glyph: "sound", x: p.x, y: ly, w: BAND, h: BAND });
           if (isNote) { notes++; lowest = Math.min(lowest, p.e.note); highest = Math.max(highest, p.e.note); } else noises++;
         } else if (p.kind === "chord") {
@@ -1001,6 +1008,24 @@ export function synth(slices, { from = 0, to = slices.length, rate = PLAY_RATE }
     else if (s.kind === "noise") { while (b < to && slices[b].kind === "noise" && slices[b].sign === s.sign) b++; hiss(a, b); }
     a = b;
   }
+  return out;
+}
+
+/**
+ * How long one round is when a sound is played over and over, in slices: up to the bar line that follows its last sound,
+ * so that it comes in again in time. A bar is four beats of `period` slices. At least `breath` slices of silence lie
+ * between two rounds.
+ */
+export function roundOf(slices, period, breath = 0) {
+  let to = slices.length;
+  while (to > 0 && slices[to - 1].kind === "quiet") to--;
+  const bar = 4 * period;
+  return Math.max(1, Math.ceil((to + breath) / bar - 1e-6)) * bar;
+}
+/** The same samples so many times, each round `long` samples after the one before. */
+export function rounds(samples, long, many) {
+  const out = new Float32Array(long * many), one = samples.length > long ? samples.subarray(0, long) : samples;
+  for (let n = 0; n < many; n++) out.set(one, n * long);
   return out;
 }
 

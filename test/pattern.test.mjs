@@ -46,6 +46,8 @@ for (const [id, { lang, code }] of Object.entries(cases)) {
     check(p.boxes.every((b) => typeof b.glyph === 'string' && b.glyph), `${key}: a box does not say which motif it is`);
     check(p.boxes.every((b) => b.x >= 0 && b.y >= 0 && b.x + b.w <= p.w && b.y + b.h <= p.h), `${key}: a box lies outside the pattern`);
     check(motifs.every((b) => { const hit = boxAt(p.boxes, b.x + (b.w >> 1), b.y + (b.h >> 1)); return hit && hit.at === b.at; }), `${key}: the middle of a motif does not find it`);
+    // each import can be tapped, and has its own place in the text; the chart look draws it twice, face to face
+    check(p.boxes.filter((b) => b.glyph === 'import').length === p.stats.imports.length * (style === 'chart' ? 2 : 1) && p.boxes.every((b) => b.glyph !== 'import' || /^(import|from|const|let|var|export)\b/.test(lines[lineOf(code, b.at)].trim())), `${key}: an import has no box`);
     // every function and class in the outline has a panel to jump to
     const bands = new Set(p.boxes.filter((b) => b.band).map((b) => b.at));
     check(outline(ir).every((e) => bands.has(e.at)), `${key}: something in the outline has no panel`);

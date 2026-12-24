@@ -60,7 +60,7 @@ ${STEPS}
 vec3 inkOf(int ink, float shade) { return mix(inks[ink] * (0.9 + shade * 0.16), inks[ink + 6] * (0.72 + shade * 0.4), night); }
 ` + s.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
 vSlice = mark.z + mark.w * 256.0;
-int look = int(mark.x + 0.5), place = int(mark.y + 0.5), seam = place & 7, slot = place >> 3; float shade = float(look >> 3) / 15.0, age = now - vSlice;
+int look = int(mark.x + 0.5), place = int(mark.y + 0.5), seam = place & 7, slot = place >> 3; float shade = float(look >> 3) / 15.0, age = ageOf(vSlice);
 vInk = inkOf(look & 7, shade);
 vGlow = night * (vSlice > 65534.0 ? 0.42 : 0.86 + (age < 0.0 ? 0.0 : 1.5 * exp(-age * 0.11)));
 vSeam = seam == 0 ? vec2(0.5) : vec2(seam == 2 || seam == 3 ? 1.0 : 0.0, seam > 2 ? 1.0 : 0.0);
@@ -69,13 +69,16 @@ if (disco > 0.0 && vSlice > 65534.0) {      // the rug is the dance floor: four 
   vInk = mix(vInk, mix(inkOf(2 + ((ring + 1) & 3), shade), inkOf(2 + (ring & 3), shade), smoothstep(0.0, 0.35, fract(b))), disco);
 } else if (disco > 0.0) {
   float up = hit(vSlice);
-  if (slot == 0) vGlow *= mix(1.0, 0.4 + 0.3 * up, disco);      // the cloth and the string step back, and a wave of light runs along them
+  if (slot == 0) vGlow *= mix(1.0, 0.4 + mix(0.3, 0.15, live) * up, disco);      // the cloth and the string step back, and a wave of light runs along them
   else if (seam > 0) vInk = mix(vInk, inkOf(0, shade), disco);      // the place on the cloth that a symbol has risen from is paper
   else {
-    vec4 hub = crowded(vSlice, slot, 0), axis = crowded(vSlice, slot, 1);
-    transformed = hub.xyz + turned(transformed - hub.xyz, axis.xyz, turnAt(vSlice, axis.w)) * mix(1.0, 0.8 + 0.3 * up + 0.4 * heard(vSlice), dance) + axis.xyz * (hub.w < 0.0 ? disco * ${STITCH.toFixed(3)} : 0.0);
-    vGlow *= mix(1.0, 0.85 + 0.35 * up, disco);
+    vec4 hub = crowded(vSlice, slot, 0), axis = crowded(vSlice, slot, 1); float rings = ringing(vSlice, crowded(vSlice, slot, 2).x);
+    transformed = hub.xyz + turned(transformed - hub.xyz, axis.xyz, turnAt(vSlice, axis.w)) * mix(1.0, 0.8 + 0.3 * up + 0.4 * rings, dance) + axis.xyz * (hub.w < 0.0 ? disco * ${STITCH.toFixed(3)} : 0.0);
+    vGlow *= mix(1.0, mix(0.85 + 0.35 * up, 0.55 + 1.5 * rings, live), disco);
   }
+} else if (score > 0.5 && slot > 0 && seam == 0) {      // a program that is played without the disco: each sign swells as it is heard
+  vec3 hub = crowded(vSlice, slot, 0).xyz;
+  transformed = hub + (transformed - hub) * (1.0 + 0.5 * heard(vSlice));
 }
 vAt = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
     // The seams between the stitches of the cloth: a thin darker line around each, which fades where the stitches get too small to have one.
