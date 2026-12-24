@@ -175,10 +175,25 @@ function alike(p, q) {
   return { much: spread < 0.5 ? (off / n < 4 ? 1 : 0) : (ab / n - a / n * (b / n)) / spread, off: off / n };
 }
 
-/** Play the finished film, unseen, and compare it with what was drawn: "good", "wrong", or "unknown" where this browser does not show it. `marks`: [{ k, small }], the first three to look at */
+/**
+ * Play the finished film, unseen, and compare it with what was drawn. `marks`: [{ k, small }], the first three to look at.
+ *   "good"      what is seen is what was drawn
+ *   "wrong"     at two places or more it is something else, though the browser says that it is there
+ *   "unknown"   this browser does not show the film here, or takes too long. That says nothing about the film
+ */
 async function look(film, marks, fps) {
   const v = document.createElement("video"), url = URL.createObjectURL(film), broken = new Promise((ok) => v.addEventListener("error", () => ok("error"), { once: true }));
+  // Go to picture k. The event that a video has gone somewhere can come before its picture does, or belong to the time
+  // before; so the picture is only believed if the browser says which one it is.
+  const at = (k) => new Promise((ok) => {
+    let over = false;
+    const done = (yes) => { if (over) return; over = true; clearTimeout(timer); ok(yes); }, timer = setTimeout(() => done(false), 3000);
+    const ask = () => v.requestVideoFrameCallback((_, { mediaTime }) => { if (Math.abs(mediaTime * fps - k) < 0.6) done(true); else if (!over) ask(); });
+    if (v.requestVideoFrameCallback) ask(); else v.addEventListener("seeked", () => setTimeout(() => done(true), 400), { once: true });
+    v.currentTime = (k + 0.5) / fps;
+  });
   v.muted = v.playsInline = true; v.preload = "auto"; v.src = url;
+  v.style.cssText = "position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none"; v.setAttribute("aria-hidden", "true"); document.body.append(v);      // some browsers do not go on with a film that is nowhere on the page
   try {
     const there = event(v, "loadeddata", 6000);
     v.play().catch(() => {});                          // a phone does not load a film before it is to be played
@@ -186,18 +201,15 @@ async function look(film, marks, fps) {
     if (first === "error") return v.canPlayType(film.type) ? "wrong" : "unknown";
     if (!first) return "unknown";
     v.pause();
-    let bad = 0;
+    let good = 0, bad = 0;
     for (const { k, small: drawn } of marks.slice(0, 3)) {
-      const there = event(v, "seeked", 5000);
-      v.currentTime = (k + 0.5) / fps;
-      if (!await there) return "unknown";
-      if (v.requestVideoFrameCallback) await Promise.race([new Promise((ok) => v.requestVideoFrameCallback(ok)), new Promise((ok) => setTimeout(ok, 250))]); else await new Promise((ok) => setTimeout(ok, 120));
+      if (!await at(k)) break;                         // it would take too long with the others as well
       const seen = small(v), own = alike(drawn, seen);
       // it is the picture of another moment if that is a good deal more like it
-      if (own.much < 0.6 || marks.some((other) => other.k !== k && alike(other.small, seen).off < own.off * 0.5 - 1.5)) bad++;
+      if (own.much < 0.6 || marks.some((other) => other.k !== k && alike(other.small, seen).off < own.off * 0.5 - 1.5)) bad++; else good++;
     }
-    return bad > 1 ? "wrong" : "good";
-  } catch { return "unknown"; } finally { v.removeAttribute("src"); v.load(); URL.revokeObjectURL(url); }
+    return bad > 1 ? "wrong" : good ? "good" : "unknown";
+  } catch { return "unknown"; } finally { v.removeAttribute("src"); v.load(); v.remove(); URL.revokeObjectURL(url); }
 }
 
 // ------------------------------------------------------------- the film
@@ -207,26 +219,23 @@ async function look(film, marks, fps) {
  *   peek(canvas)           now and then, the picture that was just drawn
  *   signal                 an AbortSignal that stops it
  * Resolves to { film, name, seconds, width, height, kinds, seen }: a Blob, how its name ends, how long and how large it is,
- * what it is packed with, and whether it was looked at ("good" or "unknown"). Fails with a `code`: "stopped", "cannot" if this
- * browser has no encoder for it, "wrong" if the film did not show what was drawn, or "failed".
+ * what it is packed with, and what came of looking it over (look). If that is "wrong", it was made twice and is no better;
+ * whoever gets it should look at it. Fails with a `code`: "stopped", "cannot" if this browser has no encoder for it, or "failed".
  */
 export async function makeFilm({ open, width, height, progress = () => {}, peek = () => {}, signal = null }) {
   if (!canFilm()) throw wrong("cannot");
   const stopped = () => !!signal && signal.aborted, how = { wire: false, pixels: false };
-  let last = null;
-  for (let tries = 0; tries < 3; tries++) {
+  for (;;) {
     try {
-      last = await once({ open, width, height, progress, peek, stopped, how });
-      if (last.seen !== "wrong") return last;
-      if (how.pixels) break;
-      how.pixels = true;                               // the pictures do not go straight from the canvas any more
+      const made = await once({ open, width, height, progress, peek, stopped, how });
+      if (made.seen !== "wrong" || how.pixels) return made;
+      how.pixels = true;                               // again, and now the pictures do not go straight from the canvas any more
     } catch (e) {
       if (stopped()) throw wrong("stopped");
       if (e.code === "setup" && !how.wire) { how.wire = true; continue; }
       throw e.code ? e : wrong("failed", String(e));
     }
   }
-  throw wrong("wrong");
 }
 async function once({ open, width, height, progress, peek, stopped, how }) {
   const reel = await open(), { many, fps } = reel;

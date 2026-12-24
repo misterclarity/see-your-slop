@@ -126,7 +126,7 @@ try:
         go("/lab.html"); js(before); got = js(f"return await ({HANDED})({{}});")
         if got.pop("bytes", 0):
             got["path"] = OUT / f"webkit film - {what}.{got['name']}"; got["path"].write_bytes(handed.pop("/film"))
-        judge(check, f"WebKit, {what}", got, kinds)
+        judge(check, f"WebKit, {what}", got, kinds, seen=("good", "unknown"))      # here the browser does not always say which picture it shows
 
     # ---- the page: a flat film and one in 3D, made in the Save box
     FILM = "() => !document.getElementById('film-done').hidden || (!document.getElementById('film-ask').hidden && document.getElementById('film-note').textContent)"

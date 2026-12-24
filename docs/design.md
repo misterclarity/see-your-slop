@@ -444,7 +444,7 @@ The Save box makes a film with sound of what Play plays (`filmbox.js`): what is 
 **What encoders do wrong.** Faults that are known are gone round, and the film is looked over before it is offered:
 
 - The setup of the pictures (`avcC`) can come out broken. It is checked, and if it makes no sense the film is made again with the setup taken from the pictures themselves.
-- Some versions of Safari take the first picture of a canvas over and over. So the finished film is played, unseen, and compared at three places with what was drawn there. If it does not match, it is made again with the points of each picture handed over one by one.
+- Some versions of Safari take the first picture of a canvas over and over. So the finished film is played, unseen, and compared at three places with what was drawn there. If it does not match, it is made again with the points of each picture handed over one by one. A picture is only believed if the browser says which one it is, because some say too early that they have got there. And no film is thrown away: if the second one does not match either, the box says to look at it before saving it.
 - The setup of AAC comes out wrongly wrapped in Safari 26, so it is written here. AAC also begins with a run-up of silence whose length nobody tells: the page decodes the first loud place again and measures it, so the sound is in step to a sample or two. If what was put in is not found there, the next way of packing is taken.
 - How long a packet of sound lasts is read from the packet. WebKit on Linux says it lasts as long as what was put in, which is wrong by a factor of twenty.
 - Pictures may come out late, in another order, or not at all. The tables are written from the times that the pictures carry.

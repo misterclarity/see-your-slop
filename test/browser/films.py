@@ -89,13 +89,13 @@ def number(picture, w=320):
     return n
 
 
-def judge(check, what, got, kinds, missing=(), seconds=3, fps=30):
-    """Whether the film that was made with MADE is as it should be. `got` is what MADE gave, with the film's `path`."""
+def judge(check, what, got, kinds, missing=(), seen=("good",), seconds=3, fps=30):
+    """Whether the film that was made with MADE is as it should be. `got` is what MADE gave, with the film's `path`; `seen` is what the page may say of it after looking it over."""
     if "path" not in got:
         check(False, f"{what}: there is a film", got)
         return
     video, audio, wrong = about(got["path"]); shown = [number(p) for p in pictures(got["path"])]; at = times(got["path"]); there = [k for k in range(round(seconds * fps)) if k not in missing]
-    check(got["seen"] == "good" and got["seconds"] == seconds and got["kinds"] == kinds and got["ended"] == got["begun"] and got["rises"] and got["done"] == 1, f"{what}: it says what it has made", {k: v for k, v in got.items() if k != "path"})
+    check(got["seen"] in seen and got["seconds"] == seconds and got["kinds"] == kinds and got["ended"] == got["begun"] and got["rises"] and got["done"] == 1, f"{what}: it says what it has made", {k: v for k, v in got.items() if k != "path"})
     check(not wrong and (video.get("width"), video.get("height")) == (640, 360) and abs(float(video.get("duration", 0)) - seconds) < 0.001 and abs(float(audio.get("duration", 0)) - seconds) < 0.03 and audio.get("channels") == 2, f"{what}: another program can read it, and it is as long as it was", [wrong, video, audio])
     check(shown == there, f"{what}: every picture is the one that was drawn", [k for k in zip(shown, there) if k[0] != k[1]][:6] or len(shown))
     check(all(abs(t - k / fps) < 0.002 for t, k in zip(at, there)), f"{what}: and is seen at its moment", at[:4])

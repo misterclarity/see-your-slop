@@ -90,12 +90,12 @@ export function createFilmBox({ $, save, making = () => {}, picked = () => {}, h
       });
       film = { ...made, of: of.of, name: `${of.name}.${made.name}`, url: URL.createObjectURL(made.film), poster: poster || peek.toDataURL("image/jpeg", 0.8) };
     } catch (e) {
-      if (e.code !== "stopped") say({ cannot: "This browser cannot make a film of this size. Another shape may work.", wrong: "The film that this browser made does not show what was drawn, so it was thrown away. Another browser may do better." }[e.code] || "The film could not be made here. A shorter one may work.");
+      if (e.code !== "stopped") say({ cannot: "This browser cannot make a film of this size. Another shape may work." }[e.code] || "The film could not be made here. A shorter one may work.");
     }
     stop = null; making(false);
     if (lock) { lock.release().catch(() => {}); lock = null; }
     if (subject !== of) return;                        // the box was closed, or is about something else by now
-    if (film) { show(); say("The film is ready."); $("film-save").focus({ preventScroll: true }); box.scrollIntoView({ block: "nearest" }); } else { part("ask"); $("film-go").focus({ preventScroll: true }); }
+    if (film) { show(); say(film.seen === "wrong" ? "Look at the film before you save it: this browser may have put other pictures into it than the ones that were drawn." : "The film is ready."); $("film-save").focus({ preventScroll: true }); box.scrollIntoView({ block: "nearest" }); } else { part("ask"); $("film-go").focus({ preventScroll: true }); }
   }
 
   // It is ready: here it is.
