@@ -189,6 +189,26 @@ export function lineOf(part) {
 /** Whether cell `i` of such a line is drawn. */
 export const dashed = (dash, i) => (dash === DOTTED ? i % 2 === 0 : dash === DASHED ? i % 4 < 3 : true);
 
+const CUT = pic(".....", ".....", ".....", ".....", "#.#.#");      // there is more of it
+/**
+ * A few parts side by side as a small grid { w, h, cells }, each with its line below: a piece of a value in the editor.
+ * Of a long part only the first tiles are drawn. Without a square in it, it is as high as a tile and its line.
+ */
+export function partGrid(parts, most = 12) {
+  const all = parts.flatMap((part) => { const tiles = tilesOf(part), line = lineOf(part); return (tiles.length > most ? [...tiles.slice(0, most - 1), { rows: CUT, ink: 1 }] : tiles).map((t, i, list) => ({ ...t, line, end: i === list.length - 1 })); });
+  const w = all.reduce((sum, t) => sum + t.rows[0].length + 1, 1), tall = Math.max(...all.map((t) => t.rows.length)), h = Math.max(tall, 5) + 4, cells = new Uint8Array(w * h);
+  let x = 1, from = 1, was = null;
+  for (const t of all) {
+    if (t.line !== was) from = x;
+    was = t.line;
+    t.rows.forEach((row, y) => [...row].forEach((c, dx) => { if (c !== ".") cells[(1 + tall - t.rows.length + y) * w + x + dx] = c === "#" ? t.ink : +c; }));
+    const wide = t.rows[0].length + (t.end ? 0 : 1);
+    if (t.line) for (let dx = 0; dx < wide; dx++) if (dashed(t.line[1], x - from + dx)) cells[(h - 2) * w + x + dx] = t.line[0];
+    x += t.rows[0].length + 1;
+  }
+  return { w, h, cells };
+}
+
 /**
  * Draw the parts of a statement on a page `width` cells wide.
  * Returns { w, h, cells, tiles }: a grid of colour numbers like a pattern's, and for every tile

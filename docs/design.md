@@ -503,23 +503,41 @@ A program is a tree of steps (`emit.js`):
 | Call | what to call, values to pass | ring |
 | If | condition, then, optional otherwise | diamond |
 | Loop | for each, while or repeat; body | spiral |
+| Break | leave the loop, or go on with its next round | dot |
 | Return | optional value | tooth |
+| Try | body, what to do if that fails, optional in any case; a name for the error, and a class if only errors of that class are meant | T-mark |
+| Raise | what went wrong | X |
+| Class | name, the class it is made from, its methods | double frame |
+| Import | what to import, or only some things from it, or another name for it | sprig |
 | Note | text | checker |
 
-Structure is built by placing steps. Names and values are typed.
+Structure is built by placing steps. The palette offers what makes sense in a place: Return in a function, Break in a loop, methods in a class, and functions, classes and imports only at the top level. Names are typed; values are typed or put together from pieces.
 
 ### Typed values
 
-`expr.js` reads a small expression language and writes it back as either language. It accepts both spellings of the things that differ: `and` or `&&`, `or` or `||`, `not` or `!`, `==` or `===`, `True` or `true`, `None` or `null`. It covers numbers, text, names, lists, dictionaries with quoted keys, brackets, the arithmetic and comparison operators, calls, indexing and attributes. Brackets are added where the two languages bind differently, and a comparison inside a comparison is always bracketed.
+`expr.js` reads a small expression language and writes it back as either language. It accepts both spellings of the things that differ: `and` or `&&`, `or` or `||`, `not` or `!`, `==` or `===`, `True` or `true`, `None` or `null`, `self` or `this`, `Shelf(3)` or `new Shelf(3)`, `super().put(x)` or `super.put(x)`. It covers numbers, text, names, lists, dictionaries with quoted keys, brackets, the arithmetic and comparison operators, calls, indexing and attributes. Brackets are added where the two languages bind differently, and a comparison inside a comparison is always bracketed. A question mark is a piece that is still missing.
 
-Four built-ins are translated: `print` and `console.log`, `len(x)` and `x.length`, `str` and `String`, `.append` and `.push`. Any other library call is written as typed.
+### Values as pieces
+
+Below the field of a value the same value is drawn, piece by piece, with the tiles and lines of Look inside: a name in its colours, a number as its square, a text over a dotted line, a sign as itself. A tap on a piece opens what can be done there, and every choice is drawn the same way, so a value can be built without typing. The text in the field and the pieces are two views of one thing: a change to either changes the other.
+
+- **Taking apart** (`piecesOf` in `pieces.js`). The words and signs of the value, each with its role: a value, a sign between two values, a part after a dot, a bracket and which one closes it, a key, a comma. What stops too early is given a hole where a value is missing, so `price * (2 +` is five pieces, a hole and a closing bracket.
+- **Putting together.** Each change is a function from pieces to a new text and the piece to go on with, which is the next hole if there is one: put something in a place, go on with a sign, hang a part, a place or a call on a value, one more in a list, brackets, not and minus, take away. A sign goes after the whole value that a piece belongs to. A hole is taken away with the sign or comma beside it. Whatever is done, what comes out can be read; the tests try 40,000 changes in random order.
+- **What stays.** If something hangs on the piece that is replaced, it stays where that makes sense: `total(stock)` becomes `low(stock)`, `item["price"]` becomes `name["price"]`. A number goes in the place of all of it.
+- **What is offered** (`namesFor`). The names of the program, the nearest first: of the loop or the caught error one is in, of the function, then of the whole program. What can be called comes with holes for as many values as it takes. After `self.` come the parts that the class has, and the one it is made from; after `super.` what that one does; after a name that was set to `Shelf(3)` the parts of that class; after the name of a module what the module has. Texts that name a place, as in `item["price"]`, are offered where a place is asked for.
+- **Painting a number.** The square of a number can be painted: a tap on a cell gives it the next colour, and the cells that mirror it, and the number is the one whose square that is (`repaintNumber`). The digits can be tapped as well.
+- **Spelling.** Only what is new has to be spelled: a new name, and the letters of a text. On a touch screen a new step therefore opens with its first piece and no keyboard; with a mouse and a keyboard its first field has the focus.
 
 ### Writing the code
 
-- A field left empty is written as a stand-in (`todo`, `None`, `null`) so the code still runs. A field that cannot be read is written as typed. Both are reported and flagged in the outline.
+- A field left empty is written as a stand-in (`todo`, `None`, `null`) so the code still runs, and so is a piece that is missing. A field that cannot be read is written as typed. Both are reported and flagged in the outline.
 - An otherwise arm that holds only an If is written as `elif` or `else if`.
 - In JavaScript a name is declared with `let` where it is first set. If that is inside a block, it is declared at the top of its function instead, which matches Python, where a name set anywhere in a function belongs to the whole function.
 - Repeat is `for _ in range(n)` and `for (let _ = 0; _ < n; _++)`.
+- Four built-ins are translated: `print` and `console.log`, `len(x)` and `x.length`, `str` and `String`, `.append` and `.push`.
+- **Classes.** A method that sets a new object up is `__init__` and `constructor`. Python names `self` first among the inputs, JavaScript does not name `this`. JavaScript makes an object with `new`; the program does not have to say so. In a class made from another one the set-up has to call `super` first. If it does not, the call is added and the step is flagged. `__str__` and `toString` are the same method.
+- **Errors.** `Exception` and `Error` are the same class, and a text that is raised becomes one. What an error says is `str(error)` and `error.message`. JavaScript catches every error at once, so for a try that is meant for one class the others are thrown on.
+- **Imports.** Both languages have what is in Python's `math`, `json`, `random` and `time`; JavaScript has it without an import, under other names. The import is then a comment there, and `math.floor(x)`, `json.dumps(x)`, `random.choice(list)`, `random.randint(1, 6)` and `time.time()` are written in the words of each language. What else is imported is written in both languages as typed, so it works in the one that has it.
 
 ### Drawing the program
 
@@ -539,7 +557,6 @@ The page is one HTML file and a handful of scripts that import each other. They 
 
 ## Not yet
 
-- In the editor, expressions are typed, not drawn. Look inside draws them when reading; placing them as tiles is the next step.
 - Private repositories cannot be read: there is no sign-in.
 - A file's pattern cannot be read back into code. The picture of one statement can be, in the tests; the page does not offer it yet.
-- The editor has no classes, try, break, continue or imports.
+- The editor writes what the two languages have in common. It has no functions inside functions, no lambdas, comprehensions, slices or templates, no `with` and no `async`.

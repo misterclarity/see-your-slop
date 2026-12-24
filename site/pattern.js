@@ -637,6 +637,11 @@ export function numberRows(value, blank = ".") {
   if (value === null || value < 0n || value >= SEED_LIMIT) return null;
   return seedRows(9, ORBITS9, base5(value), blank === "." ? INK_CHARS : [blank, ...INK_CHARS.slice(1)], blank);
 }
+/** The number whose square has the next colour in row y and column x of its seed, and in the cells that mirror it; after the last colour comes none. */
+export function repaintNumber(value, y, x) {
+  const a = Math.min(y, 8 - y), b = Math.min(x, 8 - x), unit = 5n ** BigInt(ORBITS9.findIndex(([r, c]) => r === Math.min(a, b) && c === Math.max(a, b))), digit = (value / unit) % 5n;
+  return value + ((digit + 1n) % 5n - digit) * unit;
+}
 function hashRows(h1, h2) {                   // a seed that stands for a value without spelling it
   return seedRows(9, ORBITS9, base5(((BigInt(h1) << 32n) | BigInt(h2)) % SEED_LIMIT), INK_CHARS);
 }
@@ -1275,9 +1280,11 @@ export function squareGrid(text, kind = "number", cw = [2, 3, 4]) {
   return gridOf(kind === "text" ? textSquare(hashText(text), text.length) : numberSquare(text), cw);
 }
 
+// A class is a panel with panels in it, and has no motif in a pattern. In the outline of the editor it is a small one: the double frame, and a star for its methods.
+const CLASS_MARK = ["OOOOOOOOO", "OAAAAAAAO", "OA..B..AO", "OA.BCB.AO", "OABC.CBAO", "OA.BCB.AO", "OA..B..AO", "OAAAAAAAO", "OOOOOOOOO"];
 /** A single glyph as a small grid, for the legend. options: scale 2, dark (black ground). */
 export function glyphGrid(glyph, cw = DEFAULT_CW, payload, { scale = 1, dark = false } = {}) {
-  const rows = glyph === "import" ? IMPORT_MARK : glyph === "async" ? ASYNC_MARK : rowsOf({ glyph, payload });
+  const rows = glyph === "import" ? IMPORT_MARK : glyph === "async" ? ASYNC_MARK : glyph === "class" ? CLASS_MARK : rowsOf({ glyph, payload });
   const w = rows[0].length * scale + 2, h = rows.length * scale + 2, g = new Grid(w);
   g.ensure(h);
   if (dark) for (const row of g.rows) row.fill(1);
