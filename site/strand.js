@@ -18,7 +18,7 @@
 // need not know which of the two they are dealing with. Nothing here knows of A-Frame.
 
 import { EYE, LEAD, Path, STITCH } from "./brush.js";
-import { MAX_SLICES, RELIEF, RIBBON_NONE as NONE, SLOT, STAND, TEETH, ground, starTile } from "./sound.js";
+import { MAX_SLICES, RELIEF, RIBBON_NONE as NONE, SLOT, STAND, TEETH, ground, noteOf, starTile } from "./sound.js";
 import { HALFBLOCK, SMALL, SOLIDS, Shape, block, cast, forPrint, printing, raise, rod, sew, shade, sheet, standAt, string, turned, unit } from "./solid.js";
 
 const BLACK = 1;
@@ -44,7 +44,7 @@ const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 
 // ------------------------------------------------------------- what is on a strand
 // The items of a strand as a tree: signs and blocks, a block with the signs and blocks in it. Comments in a row are one sign. The signs are numbered in the order they are read.
-function treeOf(items, number) {
+export function treeOf(items, number) {
   const top = { parts: [] }, open = [top];
   for (const item of items) {
     const here = open[open.length - 1], last = here.parts[here.parts.length - 1];
@@ -164,7 +164,7 @@ function hangUp(strands, most) {
   const number = () => (count < most ? count++ : -1), garland = new Line({ garland: true }), lines = [];
   for (const [of, s] of strands.entries()) {
     if (count >= most) break;
-    const from = garland.n, first = garland.pieces.length, frames = garland.frames.length, rings = garland.rings.length, star = s.fn ? { kind: "star", at: s.at, k: number(), w: 9, rows: starTile(s.cw), level: 2 } : null;
+    const from = garland.n, first = garland.pieces.length, frames = garland.frames.length, rings = garland.rings.length, star = s.fn ? { kind: "star", at: s.at, cw: s.cw, k: number(), w: 9, rows: starTile(s.cw), level: 2 } : null;
     garland.n += LEAD;
     if (star) { garland.put(star, 9); if (s.params) garland.put({ kind: "params", k: star.k, many: s.params, ink: s.cw[1] }, 1); garland.n += 1; }
     fill(garland, treeOf(s.items, number).parts);
@@ -295,7 +295,7 @@ function stitch(shape, line, p) {
   if (p.kind === "params") { for (const v of DOTS[p.many - 1]) block(shape, g, 0, v, 0.9, HALFBLOCK, HALFBLOCK, 0.9, p.ink | shade(1, v)); return; }
   const f = turned(g, -0.36, 0.3), up = STAND[p.level], plate = p.w / 2;
   if (printing) block(shape, f, 0, 0, -0.4, plate, p.rows.length / 2, 0.5, p.twice ? BLACK : p.rows[p.rows.length >> 1].find((i) => i) || BLACK);      // a plate to hold the blocks
-  shape.symbol({ slot: p.kind === "star" ? SLOT.star : SLOT.medal, kind: p.kind === "star" ? "star" : "medal", at: f.at, axis: f.out, size: p.w / 2 * STITCH, flat: false, round: false, level: p.level, rows: p.rows }, () => {
+  shape.symbol({ slot: p.kind === "star" ? SLOT.star : SLOT.medal, kind: p.kind === "star" ? "star" : "medal", name: nameOf(p), at: f.at, axis: f.out, size: p.w / 2 * STITCH, flat: false, round: false, level: p.level, rows: p.rows }, () => {
     if (p.twice) block(shape, f, 0, 0, 0.15, p.w / 2 + 1, p.rows.length / 2 + 1, 0.15, BLACK);
     raise(shape, f, p.twice ? p.rows.map((row) => Array.from(row, (i) => (i === BLACK ? PAPER : i))) : p.rows, (x, y) => (p.kind === "star" ? 2.6 - 0.45 * Math.max(Math.abs(x - 4), Math.abs(y - 4)) : relief(p, x, y) * up), p.k);
   });
@@ -315,7 +315,7 @@ function ornament(shape, line, p) {
   const rows = p.kind === "star" || p.rows.reduce((sum, row) => sum + row.filter((i) => i > BLACK).length, 0) < 12 ? p.rows : p.rows.map((row) => row.map((i) => (i === BLACK ? 0 : i)));
   const f = turned(g), size = SMALL * (rows === p.rows ? 0.82 : 0.96) * (1 + 0.1 * p.level), way = p.kind === "sprig" ? "up" : CROSSED[p.glyph] || "all", x0 = (p.w - 1) / 2, y0 = (p.rows.length - 1) / 2, done = new Set();
   const one = (a, b, c, ink) => { const name = `${a} ${b} ${c}`; if (done.has(name)) return; done.add(name); block(shape, f, a, b, c, HALFBLOCK, HALFBLOCK, HALFBLOCK, ink | shade(a * 2, b * 2, c * 2 + p.k), size); if (printing) rod(shape, f, a, b, c, ink, size); };
-  shape.symbol({ slot: p.kind === "star" ? SLOT.star : SLOT.medal, kind: p.kind === "star" ? "star" : "medal", at: f.at, axis: f.up, size: p.w / 2 * size, flat: false, round: true, level: p.level, rows: p.rows }, () => {
+  shape.symbol({ slot: p.kind === "star" ? SLOT.star : SLOT.medal, kind: p.kind === "star" ? "star" : "medal", name: nameOf(p), at: f.at, axis: f.up, size: p.w / 2 * size, flat: false, round: true, level: p.level, rows: p.rows }, () => {
     rows.forEach((row, y) => { for (let x = 0; x < p.w; x++) if (row[x]) one(x - x0, y0 - y, 0, row[x]); });
     if (way !== "along") rows.forEach((row, y) => { for (let x = 0; x < p.w; x++) if (row[x]) one(0, y0 - y, x - x0, row[x]); });
     if (way !== "up") rows.forEach((row, y) => { for (let x = 0; x < p.w; x++) if (row[x]) one(x - x0, 0, y0 - y, row[x]); });
@@ -379,10 +379,12 @@ export function partsOf({ lines }, { look = 0, black = true } = {}) {
     return out;
   });
 }
+// Which of the twelve notes the colours of a sign are; 12 for a comment, which has none.
+const nameOf = (p) => (p.glyph === "comment" || p.glyph === "doc" ? 12 : noteOf(p.cw));
 // A symbol of the ribbon, for the disco: it lies on the cloth and turns like a record on it.
 function onCloth(p, points, x) {
   const { lines, half, from, spot, up } = points, c = (x + (p.w >> 1) - from) * lines + half, four = [c, c + 1, c + lines, c + lines + 1], mean = (list) => [0, 1, 2].map((q) => four.reduce((sum, one) => sum + list[one * 3 + q], 0) / 4);
-  return { slot: p.kind === "star" ? SLOT.star : SLOT.medal, kind: p.kind === "star" ? "star" : "medal", at: mean(spot), axis: unit(mean(up)), size: Math.max(p.w, p.rows.length) / 2 * STITCH, flat: true, round: false, level: p.level, rows: p.rows };
+  return { slot: p.kind === "star" ? SLOT.star : SLOT.medal, kind: p.kind === "star" ? "star" : "medal", name: nameOf(p), at: mean(spot), axis: unit(mean(up)), size: Math.max(p.w, p.rows.length) / 2 * STITCH, flat: true, round: false, level: p.level, rows: p.rows };
 }
 // A number that stands for all that the shape of a line depends on.
 function sumOf(line) {

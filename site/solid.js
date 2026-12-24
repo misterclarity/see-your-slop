@@ -16,7 +16,7 @@
 // Nothing here knows of A-Frame. A stroke becomes a list of parts, a second of sound each, and a part can build its
 // shape as plain arrays: stage.js shows them, model.js writes them to a file.
 
-import { RELIEF, RIBBON_HALF as HALF, RIBBON_NONE as NONE, RIBBON_ROWS as ROWS, SLOT, STAND, beadTile, eventsOf, liftOf, medallion, noteColours, noteTile, ribbon, starTile } from "./sound.js";
+import { RELIEF, RIBBON_HALF as HALF, RIBBON_NONE as NONE, RIBBON_ROWS as ROWS, SLOT, STAND, beadTile, eventsOf, liftOf, medallion, noteColours, noteOf, noteTile, ribbon, starTile } from "./sound.js";
 import { EYE, LEAD, ROOM, STITCH, pathOf } from "./brush.js";
 
 /** The looks, in the order they are offered; a painting keeps the number. */
@@ -35,8 +35,9 @@ const GAP = 0.04;                             // the seam round each block, as a
  *
  * A symbol can be told from what is around it, so that it can turn by itself (disco.js): `slot` says which of the
  * symbols of its slice a corner belongs to (SLOT in sound.js, 0 for none), and `crowd` is the list of them:
- * { slot, kind, at, axis, size, flat, round, level, rows }: its middle, what it turns round, how far it reaches in
- * metres, whether it lies on the cloth, whether it is a solid, how loud it is, and its stitches as in the flat drawing.
+ * { slot, kind, name, at, axis, size, flat, round, level, rows }: its middle, what it turns round, how far it reaches in
+ * metres, whether it lies on the cloth, whether it is a solid, how loud it is, and its stitches as in the flat drawing. `name` is
+ * which of the twelve notes it is, or 12 for none.
  */
 export class Shape {
   constructor(corners = 512, triangles = 768) { this.at = new Float32Array(corners * 3); this.ink = new Uint8Array(corners); this.seam = new Uint8Array(corners); this.slot = new Uint8Array(corners); this.faces = new Uint32Array(triangles * 3); this.corners = 0; this.triangles = 0; this.own = 0; this.crowd = []; }
@@ -159,11 +160,13 @@ export function sew(shape, points, cloth, from, to) {
   }
   shape.own = 0;
 }
+// Which of the twelve notes a symbol is, or 12 if it has none. With music in the room it shines when that note sounds.
+const nameOf = (p, key, slot) => (p.kind === "star" ? noteOf(key) ?? 12 : p.kind === "chord" ? p.notes[slot - SLOT.chord] % 12 : p.e.kind === "note" ? p.e.note % 12 : 12);
 // The symbols of a piece of the ribbon, for the disco. Each lies on the cloth, in the middle of one of its stitches, and turns like a record on it.
 function onCloth(p, points, key) {
   const { lines: LINES, half: HALF } = points, add = (slot, rows, v) => {
     const c = (p.x + (p.w >> 1) - points.from) * LINES + v + HALF, four = [c, c + 1, c + LINES, c + LINES + 1], mean = (list) => [0, 1, 2].map((q) => four.reduce((sum, one) => sum + list[one * 3 + q], 0) / 4);
-    return { slot, kind: p.kind, at: mean(points.spot), axis: unit(mean(points.up)), size: p.w / 2 * STITCH, flat: true, round: false, level: p.level ?? 2, rows };
+    return { slot, kind: p.kind, name: nameOf(p, key, slot), at: mean(points.spot), axis: unit(mean(points.up)), size: p.w / 2 * STITCH, flat: true, round: false, level: p.level ?? 2, rows };
   };
   if (p.kind === "star") return [add(SLOT.star, starTile(key), 0)];
   if (p.kind === "medal") return [add(SLOT.medal, medallion(p.s, p.level, p.e.n === 1), 0)];
@@ -242,7 +245,7 @@ function stitch(shape, path, p, key) {
   const f = turned(standAt(path, p.x + p.w / 2), -0.36, 0.3);
   if (p.beat) for (let dx = -1; dx <= 1; dx++) block(shape, f, dx, -6, 0.5, HALFBLOCK, HALFBLOCK, 0.5, BLACK | shade(dx, 7, p.k));
   if (p.kind === "quiet") return;
-  const symbol = (slot, g, rows, high, seed) => shape.symbol({ slot, kind: p.kind, at: g.at, axis: g.out, size: p.w / 2 * STITCH, flat: false, round: false, level: p.level ?? 2, rows }, () => raise(shape, g, rows, high, seed));
+  const symbol = (slot, g, rows, high, seed) => shape.symbol({ slot, kind: p.kind, name: nameOf(p, key, slot), at: g.at, axis: g.out, size: p.w / 2 * STITCH, flat: false, round: false, level: p.level ?? 2, rows }, () => raise(shape, g, rows, high, seed));
   if (p.kind === "star") { if (printing) block(shape, f, 0, 0, -0.4, 4.5, 4.5, 0.5, key[0]); symbol(SLOT.star, f, starTile(key), (x, y) => 2.6 - 0.45 * Math.max(Math.abs(x - 4), Math.abs(y - 4)), 1); return; }
   const up = STAND[p.level];
   if (printing && p.kind !== "bead") for (const y of p.kind === "chord" && p.notes.length > 1 ? [3, -3] : [0]) block(shape, moved(f, 0, y), 0, 0, -0.4, p.w / 2, p.w / 2, 0.5, p.inks[0]);      // a plate to hold the blocks
@@ -275,7 +278,7 @@ function cube(shape, f, tile, core, size, seed) {
 }
 function ornament(shape, path, p, key) {
   const g = standAt(path, p.x + p.w / 2), f = turned(g), one = (x, y, z, ink, size = SMALL) => { block(shape, f, x, y, z, HALFBLOCK, HALFBLOCK, HALFBLOCK, ink | shade(x, y, z + p.k), size); if (printing) rod(shape, f, x, y, z, ink, size); };
-  const symbol = (slot, h, rows, size, build) => shape.symbol({ slot, kind: p.kind, at: h.at, axis: h.up, size: p.w / 2 * size, flat: false, round: true, level: p.level ?? 2, rows }, build);
+  const symbol = (slot, h, rows, size, build) => shape.symbol({ slot, kind: p.kind, name: nameOf(p, key, slot), at: h.at, axis: h.up, size: p.w / 2 * size, flat: false, round: true, level: p.level ?? 2, rows }, build);
   if (p.beat) block(shape, g, 0, -7.4, 0, 1.5, 0.45, 0.45, BLACK | shade(0, 7, p.k));
   if (p.kind === "quiet") return;
   if (p.kind === "star") {                         // three stars that cross

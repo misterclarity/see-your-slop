@@ -8,6 +8,7 @@ import { MOST_SIGNS, hang, partsOf } from "../site/strand.js";
 import { EYE, STITCH } from "../site/brush.js";
 import { SOLIDS } from "../site/solid.js";
 import { SAMPLES } from "../site/samples.js";
+import { noteOf } from "../site/sound.js";
 
 let fails = 0;
 const check = (ok, what, got) => { if (!ok) { fails++; console.log("FAIL", what, got === undefined ? "" : `\n   got ${JSON.stringify(got)?.slice(0, 600)}`); } };
@@ -103,9 +104,9 @@ for (const [name, file] of Object.entries(FILES)) {
     for (const p of parts) {
       const s = p.build();
       if (s.marks.length !== p.to - p.from || s.marks.some((m, i) => i && m < s.marks[i - 1]) || s.marks[s.marks.length - 1] !== s.faces.length / 3 || s.at.some((v) => !Number.isFinite(v)) || s.ink.some((i) => (i & 7) > 5) || s.faces.some((f) => f >= s.at.length / 3)) bad++;
-      for (const c of s.crowd) { seen.push(c.slice); const o = signs[c.slice]; if (far(c.at, o.at) > 0.2 || ![1, 2].includes(c.slot)) bad++; }
+      for (const c of s.crowd) { seen.push(c.slice); const o = signs[c.slice]; if (far(c.at, o.at) > 0.2 || ![1, 2].includes(c.slot) || c.name !== (["comment", "doc"].includes(o.item.glyph) ? 12 : noteOf(o.item.cw))) bad++; }
     }
-    check(bad === 0 && ids.size === parts.length, `${name}, ${SOLIDS[look]}: the parts are sound, and each has a name of its own`, [bad, ids.size, parts.length]);
+    check(bad === 0 && ids.size === parts.length, `${name}, ${SOLIDS[look]}: the parts are sound, each has a name of its own, and each sign knows its note`, [bad, ids.size, parts.length]);
     check(String(seen.sort((a, b) => a - b)) === String(signs.map((o) => o.slice)), `${name}, ${SOLIDS[look]}: the disco knows every sign`, [seen.length, signs.length]);
   }
 }

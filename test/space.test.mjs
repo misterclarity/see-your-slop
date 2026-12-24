@@ -240,12 +240,13 @@ SOLIDS.forEach((name, look) => {
 // ---- the disco: each symbol knows its own blocks, its middle and its stitches, and gives light by them
 {
   const len = (v) => Math.hypot(...v), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], crowds = [[], [], []];
-  let strange = 0, lost = 0, off = 0, sunk = 0, miscounted = 0, tried = 0;
+  let strange = 0, lost = 0, off = 0, sunk = 0, miscounted = 0, misnamed = 0, tried = 0;
   for (let n = 0; n < 24; n++) for (const look of [0, 1, 2]) {
     const p = paint(tune(30, { chords: 0.3, noises: 0.2, rests: 0.2 }), GAZES[['turning steadily', 'turning fast', 'nodding', 'still'][n % 4]], look), lv = levelsOf(p.slices);
     for (const part of strokesOf(p).flatMap((s) => partsOf(s, lv))) {
       const { at, ink, seam, slot, faces, marks, crowd } = part.build(), mine = new Map(crowd.map((o) => [`${o.slice} ${o.slot}`, { o, corners: [] }]));
       crowds[look].push(...crowd);
+      for (const o of crowd) { const s = p.slices[o.slice], first = p.slices.slice(part.key ? strokesOf(p).find((one) => o.slice >= one.from && o.slice < one.to).from : 0).find((one) => one.kind === 'note'); if (o.name !== (o.kind === 'star' ? (first ? first.note % 12 : 12) : s.kind !== 'note' ? 12 : o.kind === 'chord' ? s.also.find((v) => String(noteTile(v)) === String(o.rows)) % 12 : s.note % 12)) misnamed++; }
       if (slot.length !== ink.length || mine.size !== crowd.length || slot.some((s) => s > SLOTS) || crowd.some((o) => o.slice < part.from || o.slice >= part.to || o.slot < 1)) strange++;
       let t = 0;
       const seen = new Set();
@@ -264,6 +265,7 @@ SOLIDS.forEach((name, look) => {
     }
   }
   check(tried > 2000 && strange === 0 && lost === 0 && off === 0 && sunk === 0 && miscounted === 0, 'disco: the blocks of each symbol are marked as its own, and it says where its middle is and how many stitches it has', { tried, strange, lost, off, sunk, miscounted });
+  check(misnamed === 0, 'live music: each symbol knows which of the twelve notes it is, and a star that of its stroke', misnamed);
   const kinds = crowds.map((all) => [...new Set(all.map((o) => `${o.kind} ${o.slot}`))].sort());
   check(kinds.every((k) => same(k, ['bead 2', 'chord 3', 'chord 4', 'medal 2', 'star 1'])), 'disco: stars, medallions, beads and both notes of a chord take part in every pattern', kinds);
 

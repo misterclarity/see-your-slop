@@ -326,6 +326,14 @@ Flashing light can bring on a seizure, so how often it flashes was counted. The 
 
 Without the disco nothing has changed: twelve views, by day and by night, differed from those of the version before by at most 1 of 255.
 
+**Live music** (`live.js`). The disco can go by the music in the room instead of the painting's own rhythm. The microphone listens, all symbols fall into step, and each one shines, grows and sends its beams further while its own note sounds.
+
+- **The beat** is found in three steps. Some ninety times a second the sound is put into ten bands, and what has grown in each since a moment ago is added up; a drum, a plucked string and a new chord all make a peak. Twice a second the last seven seconds of these peaks are laid over themselves, moved by every tempo from 56 to 200 beats a minute, and the one that fits best, also over two, three and four beats, is the tempo. A comb with teeth so far apart then finds where the beats fall. So the next beats are known before they are played, and the light is on time although listening takes a while. The first beat is found after two and a half seconds. After more than a second of quiet the beat is forgotten, and the next song has its own. A device can lose a few samples now and then; the time of the music is therefore judged by what came in the last seconds, or the light would run ahead of it and stay there.
+- **The notes** are the peaks of a longer spectrum, twelve times a second, by name, whatever the octave. Only narrow peaks count: a held tone makes one, a drum or a hiss makes a broad one. A symbol has the note it was painted with, a star the first note of its stroke, and a motif of a program the note of its colours. What has no note shines with what is struck high up, such as a cymbal.
+- **Not too fast.** Above 132 beats a minute only every second beat is taken, and a note that has begun to shine does not begin again for about half a second. The flashes were counted as described above, with a made-up song of 131 beats a minute that has a new chord on every beat, in 16 views of a painting and of a program. In squares of 8 by 8 points light flashed more often than three times a second in at most 0.3% of any field of ten degrees, and red light in at most 5.4%; point by point it was at most 22.8% and 18.1%. The first version pulsed up to 2.6 times a second and came to 14.9% in squares, so it was made slower, and the wave of light along the beams weaker.
+- **What was tried.** Seventeen made-up songs with drums, bass and chords and a small room around them, from 70 to 174 beats a minute, among them waltzes, a piano without drums, a noisy place, and one that gets faster: the tempo was right in all of them, or for the fastest half of it, and at least 96% of the pulses fell within 60 thousandths of a second of a beat. Of the three notes that shone most, 75 to 95% were in the chord that was sounding, where chance gives 25%. Real music in a real room was not tried.
+- **Nothing is kept.** Samples are looked at and dropped. Listening ends when the button is pressed again, with the disco, with Play, when the stage is closed or scrolled out of sight, and when the page is put away. An iPad or iPhone may pause its own music while a page listens, so the music has to come from somewhere else. For someone who asks their device for less motion the symbols shine and nothing moves.
+
 **Painting** (`studio.js`, `painting.js`). The brush goes by one of two things. By the sound: whatever is heard is laid, and a pause of three quarters of a second ends a stroke, as it ends a phrase in the flat drawing. Or by a press, of a finger, the mouse button, the space bar or a headset's trigger: what sounds while it is held for at least half of a slice is laid, and letting go ends the stroke. Silence before the first sound is not kept, and a rest between strokes is cut to a second and a half. The taps on Start and Stop and the consonants of a sung line are treated as in the flat drawing. A noise that has just been heard waits for the next slice, which says whether it was the start of a note.
 
 A stroke is painted from one place. Its path is worked out around the painter, and one who walked while it is laid would pull it apart. So the brush is up while the painter moves, by whatever they paint, and the next stroke is laid around the new place. To the stroke it makes no difference where that is: it is laid as if from the start and then set down there. Played from inside, the view goes to where each stroke was painted from.
@@ -385,6 +393,31 @@ The flat pattern taken off the page and hung in the air around whoever looks at 
 **On the page.** Flat or In 3D is chosen above the pattern. The jump list goes with it: it steps inside and stands before the function, with what follows to the right. A tap on a motif goes round it and shows its line. While somebody types, the garland is hung up again after every change and is seen from the same side as before.
 
 **What was tried.** 164 files, those of this site and of Python's library, were hung up: none failed, and each of their 5,938 functions and classes was reached by the list. The largest garland of ribbon is 1.7 million triangles, four tenths more than the longest painting. As for the disco, how fast that is drawn was not measured on a real device.
+
+### Hear your code
+
+Play makes music of a program (`tune.js`), flat and in 3D. A name's colours are the colours of a note in Sound to draw, so every program has a tune already; it only has to be read.
+
+| In the tune | What it says |
+| --- | --- |
+| which note | the colours of the motif, one of twelve. The same name is the same note wherever it stands; a statement without a name is an E |
+| an octave higher, two at the most | inside another block |
+| which instrument | the motif: a square is struck wood, a ring or a cross a bell, a diamond, a spiral or a T-mark a plucked string. A tooth and an X ring twice as long, with the octave below |
+| a gong at the start of a bar, and ticks after it | a function, and its parameters, up to three |
+| how loud | how much there is in the statement |
+| it comes round twice, each round on a beat | a loop. One with more than 24 signs in it is played once |
+| doubled an octave lower | a run of statements that occurs more than once |
+| a breath | a comment |
+| a short high bell | an import |
+| more drums | one block deeper |
+
+Time is counted as in Sound to draw, in eighths of a second, four to a beat and two beats to a bar. Two statements fill a beat.
+
+**What is not in the code.** Twelve colour pairs in the order of the statements make a tune, but not always a pleasant one. So chords lie under it (`harmonyOf`), one for each bar: of eleven kinds of chord on twelve roots the one is taken that has most of what is played in that bar in it, that leans to the note of the function's name, and that follows well on the one before. In the files that were tried 85 to 95% of the notes lie in their chord. The page's reading guide says that the chords, the bass and the drums are not code.
+
+**The band** (`band.js`) gives samples and touches no loudspeaker. Each voice is a handful of tones that ring and die away; under it are the held chords, a bass and drums, and around all of it a little echo. So the sound is made in one go, half a second for two and a half minutes, goes through the same player as Sound to draw, is heard on a silent iPad, and is the same every time. The page's own listener, given the tune without the band, hears the right note for nine out of ten.
+
+**On the page.** On the flat drawing a frame goes from motif to motif, the page goes along until somebody scrolls, and the bar at the bottom says which function is heard, with a Stop. In 3D a motif swells and shines as it is heard, and from inside the view goes along until somebody turns it. In the disco it goes on round after round, with the pulse of each motif at its own place in the tune. A tapped motif offers to play from there, from the start of its bar. At most five minutes are played; what comes later is reached by a tap further down.
 
 ### Saving a picture
 

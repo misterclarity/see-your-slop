@@ -1033,14 +1033,14 @@ export function buildPattern(ir, { width = 80, style = "plain" } = {}) {
   }
 
   // Imports are a fringe of sprigs standing on a line at the top of the page.
-  const imports = ir.filter((n) => n.t === "import").map((n) => n.name);
-  stats.imports = imports;
+  const imports = ir.filter((n) => n.t === "import"), boxes = [];
+  stats.imports = imports.map((n) => n.name);
   let y = margin;
   if (imports.length) {
     const perRow = Math.max(1, Math.floor((avail - 1) / 4));
     for (let i = 0; i < imports.length; i += perRow) {
       const row = imports.slice(i, i + perRow), start = chart ? margin + avail - row.length * 4 : margin + 1;
-      row.forEach((name, j) => stamp(grid, IMPORT_MARK, start + j * 4, y, colourway(name)));
+      row.forEach(({ name, at }, j) => { stamp(grid, IMPORT_MARK, start + j * 4, y, colourway(name)); boxes.push({ at, glyph: "import", x: start + j * 4, y, w: 3, h: 4 }); });
       y += 4;
       const len = Math.min(avail, row.length * 4 + 1);
       for (let k = 0; k < len; k++) grid.set(chart ? margin + avail - 1 - k : margin + k, y, 1);
@@ -1049,7 +1049,6 @@ export function buildPattern(ir, { width = 80, style = "plain" } = {}) {
     y += 1;
   }
   const labels = [];                      // names, spelled after mirroring so they read left to right
-  const boxes = [];
   drawSections(grid, secs, margin, y, avail, { style, ground: 0, labels, boxes });
   if (chart) for (const b of [...boxes]) boxes.push({ ...b, x: W - b.x - b.w });    // the mirrored half
 
@@ -1078,9 +1077,9 @@ export function buildPattern(ir, { width = 80, style = "plain" } = {}) {
  * read. The motifs are those of the "detail" style. Returns { stats, strands }, each strand being
  * { fn, name, at, cw, cls, params, items }: whether it is a function, the three colours of its name, and `cls`, the class
  * it belongs to, as { name, at, cw }. The items of a strand, in order:
- *   { kind: "sign", glyph, at, rows, level, twice }   a statement: its motif as rows of inks, how much there is in it, from
- *                                0 to 3, and whether it is in a run of statements that occurs more than once
- *   { kind: "sprig", at, rows }  an import
+ *   { kind: "sign", glyph, at, cw, rows, level, twice }   a statement: its three colours, its motif as rows of inks, how much
+ *                                there is in it, from 0 to 3, and whether it is in a run of statements that occurs more than once
+ *   { kind: "sprig", at, cw, rows }   an import
  *   { kind: "open", block }, { kind: "close", block }   a block begins and ends: { kind, ink }, ink as in FRAME_INK
  */
 export function strandsOf(ir) {
@@ -1090,11 +1089,11 @@ export function strandsOf(ir) {
   const drawn = (rows, cw, how) => { const g = new Grid(rows[0].length); g.ensure(rows.length); stamp(g, rows, 0, 0, cw, how); return g.rows; };
   const strands = found.map(({ band, cls }) => ({
     fn: band.fn, name: band.name, at: band.at, cw: band.cw, cls, params: band.atoms.find((a) => a.kind === "params")?.n || 0,
-    items: band.atoms.slice(band.fn ? 1 : 0).flatMap((a) => a.kind === "glyph" ? [{ kind: "sign", glyph: a.glyph, at: a.at, level: WEIGHTS.filter((w) => (a.weight || 0) >= w).length, twice: !!a.rep, rows: drawn(rowsOf(a), a.cw, { payloadInk: a.payloadInk || a.cw[2] }) }]
+    items: band.atoms.slice(band.fn ? 1 : 0).flatMap((a) => a.kind === "glyph" ? [{ kind: "sign", glyph: a.glyph, at: a.at, cw: a.cw, level: WEIGHTS.filter((w) => (a.weight || 0) >= w).length, twice: !!a.rep, rows: drawn(rowsOf(a), a.cw, { payloadInk: a.payloadInk || a.cw[2] }) }]
       : a.kind === "open" || a.kind === "close" ? [{ kind: a.kind, block: a.f }] : []),
   }));
   if (imports.length) {
-    const sprigs = imports.map(({ name, at }) => ({ kind: "sprig", at, rows: drawn(IMPORT_MARK, colourway(name), {}) }));
+    const sprigs = imports.map(({ name, at }) => ({ kind: "sprig", at, cw: colourway(name), rows: drawn(IMPORT_MARK, colourway(name), {}) }));
     if (strands.length && !strands[0].fn && !strands[0].cls) strands[0].items.unshift(...sprigs); else strands.unshift({ fn: false, name: "", at: undefined, cw: DEFAULT_CW, cls: null, params: 0, items: sprigs });
   }
   return { stats, strands };

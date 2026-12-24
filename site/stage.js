@@ -114,6 +114,7 @@ function components(AFRAME) {
       this.around = null;                              // what the view goes round from inside, if it holds on to something: { at, size, slice, far, since }
       this.loose = () => {};                           // called when it has let go
       this.trail = [];                                 // where the eye looked in the last seconds, and from where
+      this.going = null;                               // the point it looks at while it goes along with something that is played (ride)
       this.keys = new Set();
       this.handled = -1e9;                             // when the view was last turned or moved by hand
       this.lean = 0.3;                                 // how far from above the view from outside begins, in radians
@@ -272,6 +273,16 @@ function components(AFRAME) {
       }
       o.middle.copy(middle); o.far = clamp(far * 1.04, 1.6, 60);
     },
+    /** Go along with what is played of a program: stay so far before it, on the side of the start and as high as it is, and look at it. Call it for every frame; `dt` is how long that takes, in milliseconds. Null: no longer. */
+    ride(at, far = 3.6, dt = 16) {
+      if (!at || this.worn || this.byTurning || this.move || calm()) { this.going = null; return; }
+      const to = this.a.set(...at), goes = this.going ??= this.b.set(0, 0, -1).applyQuaternion(this.el.object3D.quaternion).multiplyScalar(far).add(this.eye).clone(), off = goes.distanceTo(to);
+      if (off > 1e-4) goes.lerp(to, Math.min(1 - Math.exp(-dt / 700), dt * 0.006 / off));      // softly after it, and never faster than six metres a second
+      const x = goes.x - EYE[0], z = goes.z - EYE[2], out = Math.max(0.01, Math.hypot(x, z)), near = Math.max(0, out - far) / out;
+      this.goal.set(EYE[0] + x * near, goes.y, EYE[2] + z * near);
+      const way = this.b.copy(goes).sub(this.eye).normalize();
+      this.follow(Math.atan2(way.x, -way.z), Math.asin(clamp(way.y, -1, 1)), 1 - Math.exp(-dt / 160));
+    },
     /** Look this way, slowly: the view follows the brush while a painting is played. */
     follow(yaw, pitch, near) { if (this.byTurning || this.worn) return; const round = Math.PI * 2, by = ((yaw - this.want.yaw) % round + round * 1.5) % round - Math.PI; this.want.yaw += by * near; this.want.pitch += (clamp(pitch, -HIGHEST, HIGHEST) - this.want.pitch) * near; },
   });
@@ -282,7 +293,13 @@ function components(AFRAME) {
       this.parts = new Map(); this.waiting = []; this.upTo = null; this.crowded = false;      // whether there is light from all the symbols there are (slop-disco)
       this.heard = null; this.since = 0;               // the slice that was heard last, and when. In the dark it shines, and fades (see woolOf in night.js)
       this.past = 0;                                   // slices in the rounds before this one, when it is played over and over
+      this.places = null;                              // of a program: when each of its signs is played (tuneOf in tune.js)
+      Object.defineProperty(this, "time", { get: () => this.heard + (performance.now() - this.since) / 125 });      // the slice that is being heard, as it goes on between two
     },
+    /** What is shown is a program, and these are the times of its signs, or null for a painting. */
+    score(places) { if (String(places) === String(this.places)) return; this.places = places; wool.crowd.score(places); },
+    /** A sign of the program is played, at this time of its tune. */
+    strike(k, t) { wool.crowd.strike(k, this.past + t); },
     /** Show these parts (see partsOf in solid.js) and no others. A part that has not changed is left as it is; the rest are built in the frames that follow. */
     show(parts) {
       const wanted = new Map(parts.map((p) => [`${p.nth} ${p.from}`, p]));
@@ -314,7 +331,7 @@ function components(AFRAME) {
       mesh.geometry.setDrawRange(0, up === null || up >= to - 1 ? Infinity : up < from ? 0 : marks[up - from] * 3);
     },
     tick() {
-      wool.dials.now.value = this.heard === null || calm() ? 1e6 : this.heard + (performance.now() - this.since) / 125;
+      wool.dials.now.value = this.heard === null || calm() ? 1e6 : this.time + (this.places ? this.past : 0);
       const until = performance.now() + (this.waiting.length > 40 ? 14 : 7);
       while (this.waiting.length) { const [id, part] = this.waiting.shift(); this.build(id, part); if (performance.now() > until) break; }
     },
@@ -427,7 +444,10 @@ function components(AFRAME) {
       this.on = false; this.much = 0;                  // whether it is to be on, and how far it is
       this.period = timeOf(null); this.beat = 0;       // slices from one beat to the next, and the time in beats
       this.lights = this.painting = this.night = null;
+      this.music = null;                               // what is heard of the music in the room (LiveMusic in live.js)
     },
+    /** Go by the music in the room, or, with null, by its own time again. */
+    listen(music) { this.music = music; if (music) music.beat = this.beat; },
     /** Turn it on or off. */
     turn(on, slowly) {
       if (on !== this.on) wool.dials.since.value = this.beat;
@@ -450,10 +470,14 @@ function components(AFRAME) {
       this.gather();
       this.lights.dials.upTo.value = painting.upTo ?? 1e6; this.lights.pictures.visible = this.night.walls.visible;
       this.lights.straight(this.el.sceneEl.renderer.xr.isPresenting);      // otherwise they are drawn with the light that spills over (Glow in night.js)
-      if (this.on && !calm()) {
+      const { live, tight, swing, tones } = wool.dials, hears = this.music && this.music.frame(performance.now() / 1000, Math.min(dt, 1000) / 1000), near = (takes) => 1 - Math.exp(-Math.min(dt, 100) / takes);
+      live.value += ((hears ? 1 : 0) - live.value) * near(300); tight.value += ((hears ? 1 : 0) - tight.value) * near(700); swing.value += ((hears ? hears.swing : 1) - swing.value) * near(120);
+      if (hears) tones.value.set(hears.tones); else if (live.value < 0.005) live.value = tight.value = 0;
+      if (this.on && !calm() && hears) this.beat = (hears.beat % BAR + BAR) % BAR;
+      else if (this.on && !calm()) {
         // The time goes on by itself, and keeps to the sound while there is one.
         this.beat += Math.min(dt, 1000) / 125 / this.period;
-        if (painting.heard !== null) { const off = (((painting.past + wool.dials.now.value) / this.period - this.beat) % BAR + BAR * 1.5) % BAR - BAR / 2; this.beat += Math.abs(off) > 0.5 ? off : off * clamp(dt / 250, 0, 1); }
+        if (painting.heard !== null) { const off = (((painting.past + painting.time) / this.period - this.beat) % BAR + BAR * 1.5) % BAR - BAR / 2; this.beat += Math.abs(off) > 0.5 ? off : off * clamp(dt / 250, 0, 1); }
         this.beat = (this.beat % BAR + BAR) % BAR;
       }
       wool.dials.beat.value = this.beat;
@@ -625,6 +649,8 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
     letGo() { eye.release(); },
     /** Stand before something and look at it. */
     face(at, far = 3) { eye.face(at, far); },
+    /** Go along with something (see ride in slop-eye). */
+    ride(at, far, dt) { eye.ride(at, far, dt); },
     /** How far from above the view from outside begins, in radians. */
     set lean(high) { eye.lean = high; },
     /** Night, or day. */
@@ -632,6 +658,8 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
     /** The disco, on or off; and the time it keeps, in slices from beat to beat (beatOf in sound.js), or null for its own. */
     disco(on, { slowly = true } = {}) { disco.turn(on, slowly); },
     keepTime(period) { disco.keep(period); },
+    /** Let the disco go by music that is listened to: a LiveMusic, which is given its samples by the clock of performance.now(), in seconds. Null: no longer. */
+    listen(music) { disco.listen(music); },
     /** Whether the brush is held down to paint: a finger then does not turn the view as well when the sensors do. */
     holding: false,
     /** Whether the mouse steers the view, or did a moment ago: an Escape was then meant for that. */

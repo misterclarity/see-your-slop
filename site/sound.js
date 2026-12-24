@@ -46,6 +46,10 @@ export function noteColours(midi) {
   return [main, second, NOTE_INKS.find((ink) => ink !== main && ink !== second)];
 }
 
+const NAMED = new Map(Array.from({ length: 12 }, (_, name) => [String(noteColours(name).slice(0, 2)), name]));
+/** The note that has these colours, by its name: 0 for C to 11 for B. The third colour says nothing more. */
+export const noteOf = (colours) => NAMED.get(`${colours[0]},${colours[1]}`);
+
 // ------------------------------------------------------------- listening
 // The sound is looked at in windows of about 46 thousandths of a second, each a quarter of a window
 // after the last. For each window:
@@ -79,8 +83,8 @@ const NEAR = 0.04;           // a peak belongs to a note if it lies within this 
 const SECOND = 0.22;         // a further note counts if it is at least this strong, against the first
 const CLEAN = 0.35;          // a peak is clean if, a little to either side of it, the spectrum is at most this much of it
 
-// The spectrum of real samples: magnitudes of the first half of a transform whose length is a power of two.
-function spectrum(samples, length) {
+/** The spectrum of real samples: magnitudes of the first half of a transform whose length is a power of two. */
+export function spectrum(samples, length) {
   const re = new Float64Array(length), im = new Float64Array(length), n = Math.min(samples.length, length);
   for (let i = 0; i < n; i++) re[i] = samples[i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1)));       // faded in and out, so that a peak stays narrow
   for (let i = 1, j = 0; i < length; i++) {                // put the samples in the order the transform needs
