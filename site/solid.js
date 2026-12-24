@@ -166,7 +166,7 @@ function onCloth(p, points, key) {
     return { slot, kind: p.kind, at: mean(points.spot), axis: unit(mean(points.up)), size: p.w / 2 * STITCH, flat: true, round: false, level: p.level ?? 2, rows };
   };
   if (p.kind === "star") return [add(SLOT.star, starTile(key), 0)];
-  if (p.kind === "medal") return [add(SLOT.medal, medallion(p.s, p.level), 0)];
+  if (p.kind === "medal") return [add(SLOT.medal, medallion(p.s, p.level, p.e.n === 1), 0)];
   if (p.kind === "chord") return p.notes.map((note, m) => add(SLOT.chord + m, noteTile(note), p.notes.length === 1 ? 0 : m ? -3 : 3));
   return p.kind === "bead" ? [add(SLOT.bead, beadTile(p.level, p.inks[0]), liftOf(p))] : [];
 }
@@ -246,7 +246,7 @@ function stitch(shape, path, p, key) {
   if (p.kind === "star") { if (printing) block(shape, f, 0, 0, -0.4, 4.5, 4.5, 0.5, key[0]); symbol(SLOT.star, f, starTile(key), (x, y) => 2.6 - 0.45 * Math.max(Math.abs(x - 4), Math.abs(y - 4)), 1); return; }
   const up = STAND[p.level];
   if (printing && p.kind !== "bead") for (const y of p.kind === "chord" && p.notes.length > 1 ? [3, -3] : [0]) block(shape, moved(f, 0, y), 0, 0, -0.4, p.w / 2, p.w / 2, 0.5, p.inks[0]);      // a plate to hold the blocks
-  if (p.kind === "medal") symbol(SLOT.medal, f, medallion(p.s, p.level), (x, y) => RELIEF[Math.max(Math.abs(x - 4), Math.abs(y - 4))] * up, p.k);
+  if (p.kind === "medal") symbol(SLOT.medal, f, medallion(p.s, p.level, p.e.n === 1), (x, y) => RELIEF[Math.max(Math.abs(x - 4), Math.abs(y - 4))] * up, p.k);
   else if (p.kind === "chord") p.notes.forEach((note, m) => symbol(SLOT.chord + m, moved(f, 0, p.notes.length === 1 ? 0 : m ? -3 : 3), noteTile(note), (x, y) => (2 - 0.3 * Math.max(Math.abs(x - 2), Math.abs(y - 2))) * up, note));
   else symbol(SLOT.bead, moved(f, 0, liftOf(p)), beadTile(p.level, p.inks[0]), (x, y) => (x === 1 && y === 1 ? 2 : 1.5) * up, p.k);
 }
@@ -295,7 +295,7 @@ function ornament(shape, path, p, key) {
     });
     return;
   }
-  const m = medallion(p.s, p.level), tile = Array.from({ length: 5 }, (_, y) => m[y + 2].slice(2, 7)), ring = p.e.kind === "note" ? p.inks[1] : BLACK;
+  const m = medallion(p.s, p.level, p.e.n === 1), tile = Array.from({ length: 5 }, (_, y) => m[y + 2].slice(2, 7)), ring = p.e.kind === "note" ? p.inks[1] : BLACK;
   symbol(SLOT.medal, f, m, SMALL, () => {
     cube(shape, f, tile, p.inks[1], SMALL, p.k);
     for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) for (let c = -3; c <= 3; c++) {       // the cage: the edges of a cube of 7. Nothing, a block in the middle of each, every other block, whole

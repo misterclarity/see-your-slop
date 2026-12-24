@@ -10,7 +10,7 @@
 //   how long              one bead for each further eighth of a second
 //   a little sharp, flat  beads that sit higher or lower
 //   the tune              the line under the medallions
-//   no note in it         a black middle: a sign for a rumble, a noise or a hiss
+//   no note in it         a black middle: a sign for a rumble, a noise, a hiss or a snap
 //   a pause               the frame ends; each frame is one phrase, opened by a star
 import { ALPHABET, letterRows, glyphGrid } from "./pattern.js";
 import { SIGNS } from "./inside.js";
@@ -26,6 +26,8 @@ export const NOISE_SIGNS = ["=", "*", "#"]; // sound with no note in it: a low r
 // What a sound with no note is called: one slice long it is a tap of some kind, and if it goes on it is a rumble, a breath or a hiss.
 export const SHORT_NOISE = ["A thump", "A clap or a tap", "A snap or a click"];
 export const HELD_NOISE = ["A low rumble", "A noise, such as a breath", "A hiss"];
+/** The sign of a snap or a click, a high sound that is over after one slice: four corners that have sprung open, with a star of paper between them. */
+export const SNAP = ["##.##", "#...#", ".....", "#...#", "##.##"];
 export const MAX_SLICES = 960;              // two minutes
 
 const NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
@@ -414,13 +416,14 @@ export function eventsOf(slices, { from, to }) {
 /**
  * The medallion of one sound, 9 by 9 cells of ink:
  *   the middle, 5 by 5: which note. It is the tile of the note's letter, in the note's three colours
- *     from the outside in. For a noise it is the black picture of its sign.
+ *     from the outside in. For a noise it is the black picture of its sign; `once` says that it is over after this
+ *     slice, which makes a hiss a snap.
  *   the ring around it: how loud. Nothing, four marks, a dotted ring, a whole ring.
  *   the points outside the ring: how bright. None, four, eight. A noise has none.
  */
-export function medallion(s, level) {
+export function medallion(s, level, once = false) {
   const isNote = s.kind === "note", inks = isNote ? noteColours(s.note) : [1, 1, 1];
-  const core = isNote ? letterRows(noteLetter(s.note)) : SIGNS[NOISE_SIGNS[s.sign]];
+  const core = isNote ? letterRows(noteLetter(s.note)) : once && s.sign === 2 ? SNAP : SIGNS[NOISE_SIGNS[s.sign]];
   const out = Array.from({ length: 9 }, () => new Uint8Array(9));
   for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) {
     const d = Math.max(Math.abs(x), Math.abs(y));
@@ -572,7 +575,7 @@ export function ribbon(pieces, n, key, { from = 0, to = n, end = true, cut = [fa
     if (p.kind === "quiet") continue;
     if (p.kind === "star") { stamp(starTile(key), p.x, 4, 1.4, SLOT.star); continue; }
     const up = STAND[p.level];
-    if (p.kind === "medal") stamp(medallion(p.s, p.level), p.x, 4, (x, y) => RELIEF[Math.max(Math.abs(x - 4), Math.abs(y - 4))] * 0.8 * up, SLOT.medal);
+    if (p.kind === "medal") stamp(medallion(p.s, p.level, p.e.n === 1), p.x, 4, (x, y) => RELIEF[Math.max(Math.abs(x - 4), Math.abs(y - 4))] * 0.8 * up, SLOT.medal);
     else if (p.kind === "chord") p.notes.forEach((note, m) => stamp(noteTile(note), p.x, p.notes.length === 1 ? 2 : m ? -1 : 5, 1.4 * up, SLOT.chord + m));
     else stamp(beadTile(p.level, p.inks[0]), p.x, 1 + liftOf(p), 1.5 * up, SLOT.bead);
     const before = pieces[i - 1];                    // the string, from the piece before it of the same sound
@@ -735,7 +738,7 @@ export function drawSound(slices, { width = 80, look = "line", teeth = LAYOUT.te
         if (p.kind === "quiet") { before = null; return; }
         const at = p.e.at + p.k, s = slices[at], isNote = p.e.kind === "note", inks = isNote ? noteColours(p.e.note) : [1, 1, 1];
         if (p.kind === "medal") {
-          stamp(medallion(s, levels[at]), p.x, ly, BAND, BAND);
+          stamp(medallion(s, levels[at], p.e.n === 1), p.x, ly, BAND, BAND);
           boxes.push({ at, glyph: "sound", x: p.x, y: ly, w: BAND, h: BAND });
           if (isNote) { notes++; lowest = Math.min(lowest, p.e.note); highest = Math.max(highest, p.e.note); } else noises++;
         } else if (p.kind === "chord") {

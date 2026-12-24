@@ -3,7 +3,7 @@
 // The stage itself (A-Frame) is checked in a browser: test/browser/stage_walkthrough.py.
 // Run from the repository root.
 import { ALPHABET } from '../site/pattern.js';
-import { SLOTS, beatOf, drawSound, levelsOf, noteColours, noteTile, PHRASE_GAP, MAX_SLICES, roundOf } from '../site/sound.js';
+import { SLOTS, SNAP, beatOf, drawSound, levelsOf, noteColours, noteTile, PHRASE_GAP, MAX_SLICES, roundOf } from '../site/sound.js';
 import { EYE, FARTHEST, NEAR, Path, ROAM, STEPS, STITCH, aim, distanceOf, eyeOf, pathOf, roomOf, standOf, strokesOf, wander } from '../site/brush.js';
 import { SOLIDS, TOGETHER, partsOf, symbolsOf } from '../site/solid.js';
 import { NIGHT, lightOf } from '../site/night.js';
@@ -177,6 +177,9 @@ SOLIDS.forEach((name, look) => {
   const far = (look, level) => { const p = { slices: made(times(6, () => note(57))), eyes: times(6, (k) => [k * 8, 0]), looks: times(6, () => look) }, { at } = partsOf(strokesOf(p)[0], times(6, () => level))[0].build(); let near = 99; for (let i = 0; i < at.length; i += 3) near = Math.min(near, Math.hypot(at[i], at[i + 1] - 1.6, at[i + 2])); return near; };
   check([0, 1].every((look) => far(look, 0) > far(look, 1) && far(look, 1) > far(look, 2) && far(look, 2) > far(look, 3)), 'ribbon and stitches: the louder, the further the blocks stand out');
   const wide = (level) => { const p = { slices: made(times(24, () => note(57))), eyes: times(24, (k) => [k * 8, 0]), looks: times(24, () => 0) }; return partsOf(strokesOf(p)[0], times(24, () => level))[1].build().seam.reduce((n, one) => n + (one === 1), 0); };
+  // a snap has its own sign in every pattern. What starts like one and goes on is built again as a hiss
+  const high = { kind: 'noise', sign: 2, db: -20 }, begun = (many, look) => partsOf(strokesOf({ slices: made(times(many, () => high)), eyes: times(many, (k) => [k * 6, 0]), looks: times(many, () => look) })[0], times(many, () => 2), { closed: false })[0], sign = (part) => part.build().crowd.find((one) => one.kind === 'medal').rows.slice(2, 7).map((r) => Array.from(r).slice(2, 7).map((ink) => (ink ? '#' : '.')).join(''));
+  for (const look of [0, 1, 2]) check(String(sign(begun(1, look))) === String(SNAP) && String(sign(begun(2, look))) !== String(SNAP) && begun(1, look).key !== begun(2, look).key, `${SOLIDS[look]}: a snap has its own sign, until it goes on`, sign(begun(1, look)));
   check(wide(0) < wide(1) && wide(1) < wide(2) && wide(2) < wide(3), 'ribbon: the louder, the wider it opens', times(4, wide));
 }
 
