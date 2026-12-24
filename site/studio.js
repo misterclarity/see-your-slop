@@ -7,7 +7,8 @@
 // count what is in it, share it, save it.
 //
 // The same stage shows programs (strand.js), in the same patterns, by day, by night and in the disco. A program can be
-// looked at and heard (tune.js, band.js): what is painted waits meanwhile, and comes back when the page turns to sound again.
+// looked at and heard (tune.js, band.js), and each of its motifs can be opened, so that its statement hangs there, character
+// by character (unfold.js). What is painted waits meanwhile, and comes back when the page turns to sound again.
 
 import { PHRASE_GAP, PLAY_RATE, SLICE, SoundReader, beatOf, levelsOf, noteColours, roundOf, rounds, sayAt, synth } from "./sound.js";
 import { openEar, playSound } from "./audio.js";
@@ -45,6 +46,7 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
   let chosen = null;                               // the symbol the view goes round, one of symbols()
   let filming = false;                             // whether the stage is being drawn for a film (reel)
   let program = null, other = null;                // a program that is shown in place of the painting (see weave), and the look of the side that is not shown
+  let within = null;                               // a motif of the program that was opened: its statement hangs there now, as if it were a program (see enter)
   const paths = [], area = $("stage"), view = $("stage-view"), hand = $("stage-hand");
   const picked = (name) => document.querySelector(`input[name="${name}"]:checked`).value;
   const look = () => Math.max(0, SOLIDS.indexOf(picked("solid"))), byPress = () => picked("brush") === "press", thread = () => $("st-thread").checked, night = () => picked("sky") === "night", disco = () => $("st-disco").getAttribute("aria-pressed") === "true";
@@ -66,7 +68,7 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
     const go = doing && doing.go, all = go ? trimmed(join(base, go.painted())) : base;
     if (!stage) return all;
     stage.painting.score(program ? program.tune.places : null);
-    if (program) { stage.keepTime(BEAT); stage.painting.show(garlandOf(program.hung, { look: look(), black: thread() })); return all; }
+    if (program) { stage.keepTime(within ? null : BEAT); stage.painting.show(garlandOf(program.hung, { look: look(), black: thread() })); return all; }
     const levels = levelsOf(all.slices), beat = go ? null : beatOf(all.slices), beats = new Set(beat ? beat.beats : []), strokes = strokesOf(all);
     if (!go) stage.keepTime(beat && beat.period);          // while it is being painted, the disco keeps the time it has
     const last = strokes[strokes.length - 1], growing = !!go && !go.up && !!last && last.from >= base.slices.length && all.slices.length - last.to < PHRASE_GAP;
@@ -163,13 +165,13 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
   }
   /**
    * Show a program in place of the painting: { hung, tune, later, tell, name }, from hang in strand.js and tuneOf in tune.js;
-   * later(sign), its tune from the function of this sign on; tell(sign), what is said of a sign that was tapped; and name(nth),
-   * what a strand is called. Null shows the painting again. `anew`: it is another program, and not the last one with a change in it.
+   * later(sign), its tune from the function of this sign on; tell(sign), what is said of a sign that was tapped; name(nth),
+   * what a strand is called; and open(sign), what is inside a sign, for enter(). Null shows the painting again. `anew`: it is another program, and not the last one with a change in it.
    * Programs and paintings each have a look of their own, and find it again.
    */
   function weave(next, { anew = true } = {}) {
     const turned = !!next !== !!program;
-    stop();
+    stop(); leave({ quietly: true });
     if (turned) {
       const now = whole(), so = other || { solid: SOLIDS[0], thread: true, night: true, disco: false, mix: false };      // the first time, a ribbon that glows in the dark
       document.querySelector(`input[name="solid"][value="${so.solid}"]`).checked = true; $("st-mix").checked = so.mix; light(so); other = now;
@@ -192,6 +194,46 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
     stage.letGo(); stage.face(next ? sign.at.map((v, q) => (v + next.at[q]) / 2) : sign.at); dress();
     say(program.tell(sign.item), { passing: true });
   }
+  // ------------------------------------------------------------- inside a motif
+  const STILL = { notes: [], places: null, parts: [], long: 0 };      // nothing is played there; and its tiles are lit like the slices of a painting, one after the other
+  /**
+   * Open a motif of the program, the one that the view goes round if none is named: in place of the program its statement
+   * hangs there, a tile for every character, where the view is turned to. It unrolls from left to right. leave() shows the
+   * program again. Everything else works as before, with a tile in place of a motif. Returns whether there is anything in it.
+   */
+  function enter(sign = chosen) {
+    const found = sign && program && !within && program.open ? program.open(sign.item) : null;
+    if (!found || !stage) return false;
+    if (!dancing()) stop();
+    const over = stage.wearing ? [0.1, 0.1] : [90, $("st-set").getClientRects().length ? 132 : 72].map((n) => n / view.clientHeight);      // the words, and one row of buttons or two
+    const set = { yaw: stage.heading, ...stage.reach, above: over[0], below: over[1] };      // where it hangs, and how much of it the view can hold
+    within = { outer: program, sign, held: !!chosen, was: stage.where(), set, found, since: still() ? null : clock.now() };
+    stage.painting.hear(null); stage.painting.aside(true); stage.rug = false;
+    unfolded(); stage.painting.reveal(still() ? null : -1); redraw();
+    stage.arrive({ ...set, ...program.hung });
+    hint(); dress();
+    return true;
+  }
+  // Its statement, hung up for the pattern that is chosen.
+  const unfolded = () => { const { found, set } = within; program = { hung: found.lay({ ...set, woven: look() === 0 }), tune: STILL, tell: found.tell, name: () => "", shared: false }; };
+  // It unrolls: all of it within a second and a half.
+  function unroll(now) {
+    const many = program.hung.signs.length, k = Math.floor((now - within.since) / Math.min(1500, 400 + many * 12) * many);
+    if (k < many) stage.painting.reveal(k); else { stage.painting.reveal(null); within.since = null; }
+  }
+  /** Go back out to the program, to the motif that was opened. `quietly`: something else will be shown at once. */
+  function leave({ quietly = false } = {}) {
+    if (!within) return;
+    const { outer, sign, held, was } = within;
+    if (!dancing()) stop();
+    within = null; program = outer; stage.painting.reveal(null); stage.painting.hear(null); stage.letGo(); stage.painting.aside(false); stage.rug = true;
+    if (quietly) return;
+    redraw();
+    if (held) chosen = sign;
+    stage.backTo(was, held ? sign : null);
+    hint(); dress();
+  }
+
   // What clear() or room() took away comes back.
   function again() {
     const was = away; away = null;
@@ -206,7 +248,7 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
   function ready() {
     return coming ??= (async () => {
       say("Loading the 3D stage.");
-      try { stage = await createStage(view, hand, { frame, press: dress, undo: back, steered: hint, worn: () => { hint(); dress(); }, tap: tapped, loose: () => { chosen = null; hint(); dress(); } }); }
+      try { stage = await createStage(view, hand, { frame, press: pressed, undo: back, steered: hint, worn: (on) => { if (!on && within) stage.arrive({ ...within.set, ...program.hung, slowly: false }); hint(); dress(); }, tap: tapped, deeper: () => enter(), loose: () => { chosen = null; hint(); dress(); } }); }
       catch (e) {
         coming = null;
         say(e.cannot ? "This browser cannot draw in 3D. Choose Flat instead." : "The 3D stage could not be loaded. Check the connection and reload the page, or choose Flat.");
@@ -253,6 +295,7 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
   function close() {
     if (!full) return;
     stop();
+    if (within) { leave({ quietly: true }); redraw(); }
     if (stage && stage.wearing) stage.takeOff();
     full = false; area.classList.remove("full"); more(false); hand.tabIndex = -1; aside(false);
     if (awake) awake.release().catch(() => {});
@@ -270,8 +313,9 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
     if (!stage || !full) return;
     const touch = matchMedia("(pointer: coarse)").matches, steers = document.pointerLockElement === hand, one = `${touch ? "Tap" : "Click"} a symbol to go round it.`;
     if (program) {
-      const looking = !stage.inside ? `Drag to go round the program, ${touch ? "pinch" : "scroll"} to go nearer or further.` : `${stage.byTurning ? "Turn to look around." : steers ? "The mouse steers. Escape lets it go." : touch ? "Drag to look around." : "Drag to look around, or click once and the mouse steers."} ${touch ? "Pinch" : "Scroll"} to go forward or back.`;
-      say(chosen ? `${program.tell(chosen.item)} ${stage.byTurning ? "Turn" : steers ? "Move the mouse" : "Drag"} to go round it, ${touch ? "pinch" : "scroll"} to move on.` : dancing() ? listens() : doing ? "" : empty() ? looking : `${looking} ${one}`);
+      const looking = !stage.inside ? `Drag to go round the program, ${touch ? "pinch" : "scroll"} to go nearer or further.` : `${stage.byTurning ? "Turn to look around." : steers ? "The mouse steers. Escape lets it go." : touch ? "Drag to look around." : "Drag to look around, or click once and the mouse steers."} ${touch ? "Pinch" : "Scroll"} to go forward or back.`, deeper = within ? "" : ` ${touch ? "Tap it again" : steers ? "Click" : "Click it again"} to look inside.`;
+      say(chosen ? `${program.tell(chosen.item)}${deeper} ${stage.byTurning ? "Turn" : steers ? "Move the mouse" : "Drag"} to go round it, ${touch ? "pinch" : "scroll"} to move on.` : dancing() ? listens() : doing ? "" : empty() ? looking
+        : within ? `${within.found.about(program.hung)} ${touch ? "Tap" : "Click"} one to see what it stands for.` : `${looking} ${one}`);
       return;
     }
     if (chosen) { say(`${chosen.kind === "star" ? "The star that opens a stroke" : sayAt(base.slices, chosen.slice, levelsOf(base.slices))[0]}. ${stage.byTurning ? "Turn" : steers ? "Move the mouse" : "Drag"} to go round it, ${touch ? "pinch" : "scroll"} to move on.`); return; }
@@ -286,14 +330,15 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
   function dress() {
     const kind = doing ? doing.kind : "", at = painting(), none = empty(), lent = guest === "example" && !program;
     for (const name of ["st-back", "st-clear", "st-brush", "st-mix-tick"]) $(name).hidden = !!program;      // these are for painting
-    hand.setAttribute("aria-label", `The 3D ${program ? "program" : "painting"}. The arrow keys look around, plus and minus go forward and back, Enter takes hold of the symbol ahead to go round it${program ? "" : ", and the space bar presses the brush"}.`);
+    hand.setAttribute("aria-label", `The 3D ${within ? "statement" : program ? "program" : "painting"}. The arrow keys look around, plus and minus go forward and back, Enter takes hold of the symbol ahead to go round it${within ? ", and Escape goes back to the program" : program ? " and, pressed again, looks inside it" : ", and the space bar presses the brush"}.`);
     area.classList.toggle("painting", at); area.classList.toggle("program", !!program); area.classList.toggle("playing", kind === "play"); area.classList.toggle("dancing", kind === "live");
     $("st-go").textContent = at ? "Stop" : "Start painting";
     $("st-go").hidden = !!program || (!at && !!window.claude);   // inside Claude a page is not given the microphone
     $("st-with").hidden = !!program || at || !source; $("st-with").textContent = source ? `Paint with ${source.name}` : "";
     $("st-view").textContent = stage && !stage.inside ? "From inside" : "From outside";
     $("st-play").textContent = kind === "play" ? "Stop" : program && chosen ? "Play from here" : "Play";
-    $("st-play").disabled = none || at;
+    $("st-play").disabled = none || at; $("st-play").hidden = !!within;
+    $("st-inside").hidden = !program || !!within || !chosen; $("st-out").hidden = !within; area.classList.toggle("holding", !$("st-inside").hidden);
     $("st-live").hidden = !!window.claude || !stage || (!!program && none); $("st-live").setAttribute("aria-pressed", String(kind === "live"));
     $("st-back").disabled = none ? !at && !away : lent;
     $("st-clear").disabled = none && !source;
@@ -305,7 +350,7 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
     $("st-thread-tick").hidden = !threads();
     if (stage) {
       stage.holding = at && byPress();
-      stage.needle.shown = full && !program && (!kind || at);
+      stage.needle.shown = full && (!program || (stage.wearing && !within)) && (!kind || at);      // in a headset it says which motif the trigger would open
       stage.needle.down = !at || !byPress() || stage.pressed;
     }
     busy(kind);
@@ -386,7 +431,8 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
   }
   /** Take the last stroke back. While painting, what has been painted so far is kept first, and painting goes on. When nothing is painted any more, what was cleared comes back. */
   function back() {
-    if (program || guest === "example") return;            // the grip of a headset comes here too
+    if (within) { leave(); return; }                       // the grip of a headset comes here too
+    if (program || guest === "example") return;
     if (doing && doing.kind === "play") stop();
     if (empty() && !doing) { if (away) again(); return; }
     if (doing && doing.go) { doing.go.stop(); base = trimmed(join(base, doing.go.painted())); doing.go = new Go({ byEar: doing.kind === "ear" }); }
@@ -414,6 +460,7 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
    * `film`: something that only tells the time, { clock, stop }, in place of a sound: it is then drawn for a film (reel).
    */
   function play(film = null) {
+    if (within) return;
     if (dancing()) stop();
     if (doing) { if (doing.kind === "play") stop(); return; }
     if (empty() || !stage) return;
@@ -572,13 +619,10 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
     const levels = levelsOf(base.slices), to = stage.painting.upTo;
     return strokesOf(base).flatMap((s, i) => symbolsOf(s, levels, (paths[i] ??= new Path(i)).lay(s.slices, s.eyes))).filter((one) => to === null || one.slice <= to);
   }
-  /**
-   * A tap or a click on the stage: on a symbol, the view takes hold of it; beside them, it lets go. A finger is wide,
-   * and some symbols are small or have gaps, so each counts as a ball round its middle, and a near miss is a hit. Of
-   * several on the line of sight it is the nearest to the eye; of several that were only just missed, the one missed least.
-   */
-  function tapped({ from, way, wide }) {
-    if (painting() || empty() || stage.wearing) return null;
+  // The symbol on a line of sight, or null. A finger is wide, and some symbols are small or have gaps, so each counts as a
+  // ball round its middle, and a near miss is a hit. Of several on the line it is the nearest to the eye; of several that
+  // were only just missed, the one missed least.
+  function aimedAt({ from, way, wide }) {
     let best = null;
     for (const one of symbols()) {
       const d = one.at.map((v, q) => v - from[q]), along = d[0] * way[0] + d[1] * way[1] + d[2] * way[2], off = Math.hypot(d[0] - way[0] * along, d[1] - way[1] * along, d[2] - way[2] * along) - one.size * 0.72;
@@ -586,15 +630,29 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
       const rank = off <= 0 ? along : 1000 + off / along;
       if (!best || rank < best.rank) best = { rank, one };
     }
-    if (best) { if (!chosen || String(best.one.at) !== String(chosen.at)) { stage.hold({ ...best.one, front: !!program }); chosen = best.one; hint(); dress(); } return true; }
+    return best && best.one;
+  }
+  // The view takes hold of a symbol. Of a tile inside a motif, what is written beside it stays in view.
+  const holdOn = (one) => { stage.hold({ ...one, front: !!program, room: within ? 2 : 1 }); chosen = one; };
+  /** A tap or a click on the stage: on a symbol, the view takes hold of it; on the one it holds, a motif is opened; beside them, it lets go. */
+  function tapped(ray) {
+    if (painting() || empty() || stage.wearing) return null;
+    const one = aimedAt(ray);
+    if (one) { if (!chosen || String(one.at) !== String(chosen.at)) { holdOn(one); hint(); dress(); } else enter(); return true; }
     if (!chosen) return null;
     stage.letGo();
     return false;
+  }
+  // The brush went down or up. In a headset, where the trigger is the brush, it opens the motif straight ahead in a program, and goes back out.
+  function pressed(on) {
+    if (on && program && stage.wearing) { if (within) leave(); else enter(aimedAt(stage.ahead)); }
+    dress();
   }
 
   // Every frame of the stage.
   function frame(now) {
     if (turning !== stage.byTurning) { turning = stage.byTurning; hint(); }
+    if (within && within.since !== null) unroll(now);
     const mine = doing;
     if (!mine) return;
     if (mine.tune) { along(mine, now); return; }
@@ -664,6 +722,8 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
   tap("st-go", () => { if (painting()) { stop(); return; } stop(); more(false); byEar(); hand.focus({ preventScroll: true }); });      // the space bar then belongs to the brush
   tap("st-with", () => { stop(); more(false); withSource(); hand.focus({ preventScroll: true }); });
   tap("st-play", () => { more(false); play(); });            // what More opened would cover the painting
+  tap("st-inside", () => { more(false); if (enter()) $("st-out").focus({ preventScroll: true }); });
+  tap("st-out", () => { more(false); leave(); (chosen ? $("st-inside") : hand).focus({ preventScroll: true }); });
   tap("st-back", back);
   tap("st-clear", clear);
   tap("st-view", () => { if (painting()) return; more(false); stage.view(!stage.inside); hint(); dress(); });
@@ -676,9 +736,11 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
     if ($("st-mix").checked && !program) return;          // each stroke keeps the pattern it was begun in: this one is for those to come
     if (!program) base = inLook(base, look());
     if (doing && doing.go) for (const run of doing.go.runs) run.looks.fill(look());
+    if (within) unfolded();                                // without cloth its rows are closer together
     redraw();
+    if (within && !chosen) { if (stage.inside) stage.arrive({ ...within.set, ...program.hung, slowly: false }); else stage.reframe(); }
     const same = chosen && symbols().find((one) => one.slice === chosen.slice && one.kind === chosen.kind);      // what the view goes round stays the same symbol in the other pattern
-    if (same) { stage.hold(same); chosen = same; }
+    if (same) holdOn(same);
     relook();
   });
   for (const r of document.querySelectorAll('input[name="solid"]')) r.addEventListener("change", dress);
@@ -700,7 +762,7 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
   for (const r of document.querySelectorAll('input[name="brush"]')) r.addEventListener("change", () => { dress(); hint(); });
   addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !full || document.querySelector("dialog[open]") || (stage && stage.steers)) return;      // Escape also takes the mouse back from the view, and closes a box
-    e.preventDefault(); if (chosen) stage.letGo(); else close();
+    e.preventDefault(); if (chosen) stage.letGo(); else if (within) leave(); else close();
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); else if (doing && !filming && !(stage && stage.wearing)) { stop(); say("Stopped when the page was put away."); } });
 
@@ -711,9 +773,11 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
       shown = on; area.hidden = !on; rest(); dress(); sky();
       if (on) ready().catch(() => {});                    // it has said so itself
     },
-    open, close, stop, play, back, clear, take, fromLink, bring, gone, lend, begin, weave, visit, say,
+    open, close, stop, play, back, clear, take, fromLink, bring, gone, lend, begin, weave, visit, enter, leave, say,
     /** The program that is shown in place of the painting, or null. */
     get program() { return program; },
+    /** Whether that is the inside of a motif at the moment. */
+    get within() { return !!within; },
     get slices() { return base.slices; },
     /** The looks that were chosen, for paintings and for programs: { solid, thread, night, disco } each, or null if there is none yet. The example's own is not among them. */
     get looks() { const here = whole(); return { painting: { ...(program ? other : here), ...own }, program: program ? here : other }; },

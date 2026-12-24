@@ -221,8 +221,8 @@ function components(AFRAME) {
       // Not out of the room. Holding on to something can have taken the painter a little further; from there they can only come back.
       EYE.forEach((start, q) => { const most = Math.max(ROAM * STITCH, Math.abs(this.eye.getComponent(q) - start)); this.goal.setComponent(q, start + clamp(this.goal.getComponent(q) - start, -most, most)); });
     },
-    /** Hold on to something: it stays in the middle of the view, which goes round it. `at` its middle, `size` how far it reaches from there, in metres, and the slice it belongs to. `front`: from outside, go in to the side of it that is seen from the start. */
-    hold({ at, size, slice, front = false }) {
+    /** Hold on to something: it stays in the middle of the view, which goes round it. `at` its middle, `size` how far it reaches from there, in metres, and the slice it belongs to. `front`: from outside, go in to the side of it that is seen from the start. `room`: how many times as much room there is around it as usual. */
+    hold({ at, size, slice, front = false, room = 1 }) {
       if (this.worn) return;
       const o = this.el.object3D, camera = this.el.sceneEl.camera, wide = Math.tan(camera.fov * Math.PI / 360) * Math.min(1, camera.aspect), from = o.position.distanceTo(this.a.set(...at));
       if (!this.inside) {                              // from outside: in to where it is, looking the same way
@@ -230,11 +230,35 @@ function components(AFRAME) {
         this.yaw = this.want.yaw = Math.atan2(way.x, -way.z); this.pitch = this.want.pitch = Math.asin(clamp(way.y, -1, 1));
         this.go(true);
       }
-      this.around = { at: new T.Vector3(...at), size, slice, far: Math.min(size / wide * 2, Math.max(from, size * 1.6)), since: clock.now() };      // half as high as the view, unless one was nearer already
+      this.around = { at: new T.Vector3(...at), size, slice, far: Math.min(size * room / wide * 2, Math.max(from, size * 1.6)), since: clock.now() };      // half as high as the view, unless one was nearer already
       this.move = calm() ? null : { p: o.position.clone(), q: o.quaternion.clone(), t: 0, takes: 900 };
     },
     /** Let go of it. The view stays where it is, and can be moved again. */
     release() { if (!this.around) return; this.around = this.move = null; this.eye.copy(this.el.object3D.position); this.goal.copy(this.eye); this.loose(); },
+    /** Where the painter is and which way they look, for backTo(). */
+    where() { return { eye: this.goal.clone(), yaw: this.yaw, pitch: this.pitch, inside: this.inside, far: this.around ? this.around.far : 0 }; },
+    // Look this way from now on. The sensors say how high a device looks, and what is ahead of it now is this way.
+    look(yaw, pitch) { if (this.byTurning && this.zero !== null) this.zero += yaw - this.yaw; this.yaw = this.want.yaw = yaw; if (!this.byTurning) this.pitch = this.want.pitch = pitch; },
+    /** Be somewhere else all at once, as through a door: before something that hangs `far` metres from the start, `yaw` to the right of straight ahead, and `back` metres behind the start. The view draws back from it, if it is to go `slowly`. */
+    arrive({ yaw, far, back = 0, slowly = true }) {
+      this.release();
+      if (this.worn) return;
+      const way = this.b.set(Math.sin(yaw), 0, -Math.cos(yaw));
+      this.inside = true; this.trail.length = 0; this.look(yaw, 0);
+      this.eye.set(...EYE).addScaledVector(way, -back); this.goal.copy(this.eye);
+      this.move = !slowly || calm() ? null : { p: this.eye.clone().addScaledVector(way, (far + back) * 0.6), q: new T.Quaternion().setFromEuler(this.e.set(0, -yaw, 0, "YXZ")), t: 0, takes: 1100 };
+    },
+    /** Be back where where() was. `thing`, what the view held there, is held again, and the view draws back from it. */
+    backTo(was, thing) {
+      this.release();
+      if (this.worn) return;
+      this.inside = was.inside; this.trail.length = 0; this.look(was.yaw, was.pitch);
+      this.eye.copy(was.eye); this.goal.copy(was.eye); this.move = null;
+      if (!thing || !was.far) return;
+      const at = new T.Vector3(...thing.at), q = new T.Quaternion().setFromEuler(this.e.set(this.pitch, -this.yaw, 0, "YXZ"));
+      this.around = { at, size: thing.size, slice: thing.slice, far: was.far, since: clock.now() };
+      if (!calm()) this.move = { p: new T.Vector3(0, 0, was.far * 0.35).applyQuaternion(q).add(at), q, t: 0, takes: 700 };
+    },
     /** Stand at a place, kept as brush.js keeps it: so many stitches to the right of the start, above it and behind it. */
     stand(place, slowly) {
       if (this.worn) return;
@@ -249,8 +273,7 @@ function components(AFRAME) {
       if (this.worn) return;
       const x = at[0] - EYE[0], z = at[2] - EYE[2], long = Math.hypot(x, z) || 1, yaw = Math.atan2(x, -z);
       this.stand([x - x / long * far, at[1] - EYE[1], z - z / long * far].map((v) => v / STITCH), true);
-      if (this.byTurning && this.zero !== null) this.zero += yaw - this.yaw;      // the device says how high it looks, and now this way is ahead
-      this.yaw = this.want.yaw = yaw; if (!this.byTurning) this.pitch = this.want.pitch = 0;
+      this.look(yaw, 0);
     },
     /** Go inside or outside. `at`: the painting, as whole() of slop-painting tells it, to have in view from outside. */
     go(inside, at, slowly) {
@@ -310,6 +333,17 @@ function components(AFRAME) {
       this.reveal(this.upTo);
     },
     drop(mesh) { this.group.remove(mesh); mesh.geometry.dispose(); this.crowded = false; },
+    /** Put what is shown out of sight as it is, to show something else for a while. `false`: take that away, and bring back what was there. */
+    aside(on) {
+      if (on === !!this.kept) return;
+      if (on) { this.kept = [this.parts, this.waiting, this.upTo]; for (const mesh of this.parts.values()) mesh.visible = false; this.parts = new Map(); this.waiting = []; this.upTo = null; }
+      else {
+        for (const mesh of this.parts.values()) this.drop(mesh);
+        [this.parts, this.waiting, this.upTo] = this.kept; this.kept = null;
+        for (const mesh of this.parts.values()) { wool.crowd.fill(mesh.userData.crowd); this.clip(mesh); }      // others have had their places in the table
+      }
+      this.crowded = false;
+    },
     build(id, part) {
       const shape = part.build(), mesh = new T.Mesh(knit(shape, { marks: shape.marks, from: part.from }), worn), old = this.parts.get(id);
       wool.crowd.fill(shape.crowd);
@@ -346,7 +380,7 @@ function components(AFRAME) {
       for (const b of balls) box.expandByPoint(b.center);
       return balls.length ? { middle: box.getCenter(new T.Vector3()), balls } : null;
     },
-    remove() { for (const mesh of this.parts.values()) this.drop(mesh); },
+    remove() { this.aside(false); for (const mesh of this.parts.values()) this.drop(mesh); },
   });
 
   AFRAME.registerComponent("slop-needle", {
@@ -499,10 +533,12 @@ function components(AFRAME) {
  *   tap(ray)        a tap or a click. ray: { from, way, wide }, the line of sight there, and how far beside it still
  *                   counts, as a share of the distance. Returns whether something was taken hold of, true or false, or
  *                   null if the tap meant nothing
+ *   deeper()        what the view holds was taken once more, by a mouse that steers or with Enter. Returns whether that
+ *                   opened it. If it did not, it is let go
  *   loose()         the view has let go of what it went round
  * Fails if A-Frame cannot be loaded, or, with `cannot` on the error, if the browser has no WebGL.
  */
-export async function createStage(box, hand, { frame = () => {}, press = () => {}, undo = () => {}, steered = () => {}, worn = () => {}, tap = () => null, loose = () => {} } = {}) {
+export async function createStage(box, hand, { frame = () => {}, press = () => {}, undo = () => {}, steered = () => {}, worn = () => {}, tap = () => null, deeper = () => false, loose = () => {} } = {}) {
   if (!canDraw()) throw Object.assign(new Error("This browser cannot draw in 3D."), { cannot: true });
   const AFRAME = await loadAFrame();
   components(AFRAME);
@@ -582,8 +618,8 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
     const V = AFRAME.THREE.Vector3, r = hand.getBoundingClientRect(), from = camera().getWorldPosition(new V()), to = e ? new V((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2, 0.5) : new V(0, 0, 0.5);
     return { from: from.toArray(), way: to.unproject(camera()).sub(from).normalize().toArray(), wide: Math.tan(pixels * perPixel()) };
   };
-  // In the middle of the view, where a mouse that steers points: what is held there is let go, and otherwise what is there is taken.
-  const tapAhead = () => { if (!eye.around) return tap(sight(null, 12)); eye.release(); return false; };
+  // In the middle of the view, where a mouse that steers points: what is there is taken. What is held there already is opened, if it can be, and otherwise let go.
+  const tapAhead = () => { if (!eye.around) return tap(sight(null, 12)); if (deeper()) return true; eye.release(); return false; };
   const twice = () => !!eye.around && clock.now() - eye.around.since < 700;      // the second half of a double tap, which means no more than the first
   const lock = () => { if (locked || !hand.requestPointerLock) return; try { const asked = hand.requestPointerLock(); if (asked && asked.catch) asked.catch(() => {}); } catch { /* not here */ } };
   const up = (e) => {
@@ -657,6 +693,17 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
     face(at, far = 3) { eye.face(at, far); },
     /** Go along with something (see ride in slop-eye). */
     ride(at, far, dt) { eye.ride(at, far, dt); },
+    /** Go through a door and come back (see arrive and backTo in slop-eye): where() says where that is. */
+    where() { return eye.where(); },
+    arrive(to) { eye.arrive(to); },
+    backTo(was, thing) { eye.backTo(was, thing); },
+    /** Which way the view looks, in radians to the right of straight ahead; and how far it reaches to the side and up, one metre from the eye, in metres. In a headset nobody can say how far, but this much is seen without turning the head. */
+    get heading() { if (!eye.worn) return eye.yaw; const way = camera().getWorldDirection(new AFRAME.THREE.Vector3()); return Math.atan2(way.x, -way.z); },
+    get reach() { const high = Math.tan(camera().fov * Math.PI / 360); return eye.worn ? { wide: 0.75, high: 0.6 } : { wide: high * camera().aspect, high }; },
+    /** The line of sight straight ahead, as tap is given it: what the trigger of a headset points at. */
+    get ahead() { const V = AFRAME.THREE.Vector3; return { from: camera().getWorldPosition(new V()).toArray(), way: camera().getWorldDirection(new V()).toArray(), wide: 0.05 }; },
+    /** Whether the rug is there, which lies where the painter begins. */
+    set rug(on) { room.rug.visible = on; },
     /** How far from above the view from outside begins, in radians. */
     set lean(high) { eye.lean = high; },
     /** Night, or day. */

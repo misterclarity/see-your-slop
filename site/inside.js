@@ -123,7 +123,9 @@ export const SIGNS = {
   "\t": pic(".....", "..#.#", "#####", "..#.#", "....."),
 };
 export const BLOCK_TILE = pic("#####", "#...#", "#.#.#", "#...#", "#####");
-const BLOCK_INK = 5, DEPTH_INKS = [1, 2, 4, 5];       // brackets inside brackets: black, red, green, orange, as the frames are
+const BLOCK_INK = 5;
+/** Brackets inside brackets: black, red, green, orange, as the frames are. */
+export const DEPTH_INKS = [1, 2, 4, 5];
 
 /** A whole number written plainly, small enough for a number square. */
 export const plainNumber = (t) => /^(0|[1-9]\d*)$/.test(t) && BigInt(t) < SEED_LIMIT;
@@ -152,22 +154,40 @@ export function tilesOf(part) {
   });
 }
 
-// The line under a part says what kind it is: [ink, which cells of the line are drawn].
+const clip = (t, n = 48) => { t = t.replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
+/** What a tile stands for, in words: `ch` is its character, or the number it is the square of, and `part` the part it belongs to. */
+export function sayTile(ch, part) {
+  if (part.kind === "block") return "The statements inside. Each has a motif of its own in the pattern.";
+  if (part.kind === "number" && plainNumber(part.text)) return `The number ${part.text}, drawn as its number square.`;
+  if (part.kind === "sign") {
+    const role = /[([{]$/.test(part.text) ? ", which opens a bracket" : /^[)\]}]/.test(part.text) ? ", which closes a bracket" : "";
+    return part.text.length > 1 ? `The character ${ch}, in the sign ${part.text}${role}.` : `The sign ${part.text}${role}.`;
+  }
+  const what = { " ": "A space", "\n": "A line break", "\t": "A tab" }[ch] || `The character ${ch}`;
+  const kind = { name: "the name", word: "the word", text: "the text", note: "the comment", number: "the number" }[part.kind];
+  return `${what}, in ${kind} ${clip(part.text)}`;
+}
+
+// The line under a part says what kind it is.
 //   name    a solid line in its second colour        word    a solid black line
 //   text    a dotted line in its second colour       note    a dotted black line
 //   number  a dashed line in its second colour, when it is spelled out; a number square has none
 //   sign    no line
-function lineOf(part) {
+const SOLID = 0, DOTTED = 1, DASHED = 2;
+/** The line under a part: [ink, dash], or null if it has none. */
+export function lineOf(part) {
   const second = colourway(part.text)[1];
   switch (part.kind) {
-    case "name": return [second, () => true];
-    case "word": return [1, () => true];
-    case "text": return [second, (i) => i % 2 === 0];
-    case "note": return [1, (i) => i % 2 === 0];
-    case "number": return plainNumber(part.text) ? null : [second, (i) => i % 4 < 3];
+    case "name": return [second, SOLID];
+    case "word": return [1, SOLID];
+    case "text": return [second, DOTTED];
+    case "note": return [1, DOTTED];
+    case "number": return plainNumber(part.text) ? null : [second, DASHED];
     default: return null;
   }
 }
+/** Whether cell `i` of such a line is drawn. */
+export const dashed = (dash, i) => (dash === DOTTED ? i % 2 === 0 : dash === DASHED ? i % 4 < 3 : true);
 
 /**
  * Draw the parts of a statement on a page `width` cells wide.
@@ -209,9 +229,9 @@ export function drawInside(parts, { width = 72 } = {}) {
       tiles.push({ x: t.x, y: top, w: t.w, h: t.h, ch: t.ch, part: t.part });
       const next = row[i + 1], line = lineOf(parts[t.part]);
       if (line) {                                       // the part's line, carried across the gap to its next tile
-        const [ink, on] = line, first = row.find((o) => o.part === t.part).x;
+        const [ink, dash] = line, first = row.find((o) => o.part === t.part).x;
         const end = next && next.part === t.part ? next.x : t.x + t.w;
-        for (let cx = t.x; cx < end; cx++) if (on(cx - first)) set(cx, lineY, ink);
+        for (let cx = t.x; cx < end; cx++) if (dashed(dash, cx - first)) set(cx, lineY, ink);
       }
       for (let level = 1; level <= t.depth; level++) {  // one line for each bracket it is inside
         const end = next && next.depth >= level ? next.x : t.x + t.w;

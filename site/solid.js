@@ -267,12 +267,13 @@ export function rod(shape, f, x, y, z, ink, size) {
   const add = (a, b, c) => [0, 1, 2].map((q) => f.right[q] * a + f.up[q] * b + f.out[q] * c), out = add(x / l, y / l, z / l), side = unit(cross(Math.abs(out[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], out));
   block(shape, { at: f.at, right: side, up: cross(out, side), out }, 0, 0, l / 2, 0.42, 0.42, l / 2, ink, size);
 }
-// A cube of 5 with a tile on every face. It is hollow: an empty place in the tile says which note it is, as a stitch does,
+// A cube with a tile on every face. It is hollow: an empty place in the tile says which note it is, as a stitch does,
 // so nothing may show behind it. For printing its middle is filled with `core`, which holds the tiles.
-function cube(shape, f, tile, core, size, seed) {
-  for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) for (let c = -2; c <= 2; c++) {
+export function cube(shape, f, tile, core, size, seed) {
+  const far = (tile.length - 1) / 2;
+  for (let a = -far; a <= far; a++) for (let b = -far; b <= far; b++) for (let c = -far; c <= far; c++) {
     const d = Math.max(Math.abs(a), Math.abs(b), Math.abs(c));
-    const ink = d === 2 ? (Math.abs(c) === 2 ? tile[2 - b][a + 2] : Math.abs(b) === 2 ? tile[2 - c][a + 2] : tile[2 - b][c + 2]) : printing ? core : 0;
+    const ink = d === far ? (Math.abs(c) === far ? tile[far - b][a + far] : Math.abs(b) === far ? tile[far - c][a + far] : tile[far - b][c + far]) : printing ? core : 0;
     if (ink) block(shape, f, a, b, c, HALFBLOCK, HALFBLOCK, HALFBLOCK, ink | shade(a, b, c + seed), size);
   }
 }
