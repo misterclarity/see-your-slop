@@ -22,6 +22,9 @@ import { allows, askSensors, createStage } from "./stage.js";
 import { timeOf } from "./disco.js";
 import { example } from "./example.js";
 import { glbOf, stlOf } from "./model.js";
+import { RATE, dieAway, twice } from "./film.js";
+import { caption, fade } from "./scroll.js";
+import * as clock from "./clock.js";
 
 /**
  *   $                finds an element of the page by its id
@@ -40,6 +43,7 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
   let doing = null;                                // what is going on: { kind: "ear" | "file" | "play" | "live", ... }
   let stage = null, coming = null, full = false, shown = false, awake = null, turning = false;
   let chosen = null;                               // the symbol the view goes round, one of symbols()
+  let filming = false;                             // whether the stage is being drawn for a film (reel)
   let program = null, other = null;                // a program that is shown in place of the painting (see weave), and the look of the side that is not shown
   const paths = [], area = $("stage"), view = $("stage-view"), hand = $("stage-hand");
   const picked = (name) => document.querySelector(`input[name="${name}"]:checked`).value;
@@ -106,7 +110,7 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
   function snap(wait = 400) {
     clearTimeout(soon); stale = true;
     soon = setTimeout(() => {
-      if (!stale || !id || !stage || program || empty() || doing || stage.wearing) return;      // stop() asks again, and so does weave()
+      if (!stale || !id || !stage || program || empty() || doing || filming || stage.wearing) return;      // stop() asks again, and so do weave() and a film when it is done
       stale = false; const picture = stage.snap(288, 216);
       if (picture) { shelf.keep(id, { picture }); kept(); }
     }, wait);
@@ -407,18 +411,19 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
   /**
    * Play the painting, and let it grow as it was painted. Call it in a tap. In the disco the music goes on: at the end it
    * comes in again on the beat, now with all of the painting there, until it is stopped or the disco is turned off.
+   * `film`: something that only tells the time, { clock, stop }, in place of a sound: it is then drawn for a film (reel).
    */
-  function play() {
+  function play(film = null) {
     if (dancing()) stop();
     if (doing) { if (doing.kind === "play") stop(); return; }
     if (empty() || !stage) return;
-    if (program) { perform(); return; }
-    const beat = beatOf(base.slices), round = roundOf(base.slices, beat ? beat.period : timeOf(null), beat ? 0 : 6), long = Math.round(round * SLICE * PLAY_RATE), one = synth(base.slices);
-    const mine = doing = { kind: "play", began: performance.now(), round, at: -1, times: -1, before: 0, free: false };
+    if (program) { perform(film); return; }
+    const round = turnOf(), long = Math.round(round * SLICE * PLAY_RATE), one = film ? null : synth(base.slices);
+    const mine = doing = { kind: "play", began: clock.now(), round, at: -1, times: -1, before: 0, free: false };
     stage.letGo(); stage.painting.finish(); stage.painting.reveal(0);
     // Over and over, there is a minute of rounds in the sound: a player can leave a small gap where it starts the same sound again.
     const start = (over) => {
-      mine.sound = playSound({
+      mine.sound = film || playSound({
         samples: rounds(one, long, over ? Math.max(1, Math.ceil(60 * PLAY_RATE / long)) : 1), loop: over,
         ended: () => { if (doing !== mine) return; if (disco()) { mine.before++; start(true); } else stop(); },
         failed: () => { if (doing === mine) { stop(); say("The sound could not be played here."); } },
@@ -426,22 +431,25 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
     };
     start(disco());
     if (doing !== mine) return;
-    mine.watch = setInterval(() => { if (doing === mine) where(mine); }, 50);      // the stage may stand still, out of sight, while the sound goes on
+    if (!film) mine.watch = setInterval(() => { if (doing === mine) where(mine); }, 50);      // the stage may stand still, out of sight, while the sound goes on
     hint(); dress();
   }
+  // How long one round of the painting is when it is played over and over, in slices.
+  function turnOf() { const beat = beatOf(base.slices); return roundOf(base.slices, beat ? beat.period : timeOf(null), beat ? 0 : 6); }
   /**
    * Play the program. It begins with the sign that the view goes round, or at the start. Each sign lights up when its note
    * is heard, and from inside the view goes along, until somebody turns it by hand. In the disco it goes on, round after round.
    */
-  function perform() {
+  function perform(film = null) {
     let { tune } = program;
     if (chosen && tune.places[chosen.slice] === undefined) tune = program.later(chosen);      // it comes after the five minutes that are played at the most
     stage.painting.score(tune.places);
-    const { long, notes } = tune, all = soundOf(tune), per = SLICE * BAND_RATE, first = chosen ? Math.floor((tune.places[chosen.slice] ?? 0) / BAR) * BAR : 0;
+    const { long, notes } = tune, all = film ? null : soundOf(tune), per = SLICE * BAND_RATE, first = chosen ? Math.floor((tune.places[chosen.slice] ?? 0) / BAR) * BAR : 0;
     // from: how many slices were heard before this sound began, counted from the start of the first round
-    const mine = doing = { kind: "play", tune, began: performance.now(), from: first, times: 0, next: Math.max(0, notes.findIndex((one) => one.t >= first)), k: chosen ? chosen.slice : 0, part: null, free: false };
+    const mine = doing = { kind: "play", tune, began: clock.now(), from: first, times: 0, next: Math.max(0, notes.findIndex((one) => one.t >= first)), k: chosen ? chosen.slice : 0, part: null, free: false };
     stage.letGo(); stage.painting.finish();
     const start = (over) => {
+      if (film) { mine.sound = film; return; }
       const at = mine.from % long, many = over ? Math.max(1, Math.ceil(60 / (long * SLICE))) : 1, sound = new Float32Array((over ? long * many : long - at) * per);
       for (let to = -at * per; to < sound.length; to += all.length) if (to < 0) sound.set(all.subarray(-to)); else sound.set(all.subarray(0, sound.length - to), to);
       mine.sound = playSound({
@@ -452,7 +460,7 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
     };
     start(disco());
     if (doing !== mine) return;
-    mine.watch = setInterval(() => { if (doing === mine) whereIn(mine); }, 50);
+    if (!film) mine.watch = setInterval(() => { if (doing === mine) whereIn(mine); }, 50);
     hint(); dress();
   }
   // How far the tune has come, in slices, and how many times it was played before. Without the disco it is over at the end of a round.
@@ -482,6 +490,50 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
     mine.last = times;
     if (!disco() && (next || at >= base.slices.length)) { stop(); return null; }
     return { at, times };
+  }
+
+  // ------------------------------------------------------------- as a film
+  /** How long it plays, in seconds: once through, or, in the disco, one round. 0 if there is nothing. */
+  const lasts = () => (empty() ? 0 : program ? program.tune.long * SLICE : (disco() ? turnOf() : base.slices.length) * SLICE);
+  /**
+   * What is on the stage as the reel of a film (film.js), in the look that it has: the first so many `seconds` of it, or
+   * one round, seen from `inside`, with the view that goes along, or from outside. Until its end() the stage is drawn by
+   * hand, by a time of its own (clock.js). A film of a painting opens with all of it, for a moment, and then lets it grow.
+   */
+  function reel({ width, height, fps, inside = true, seconds = Infinity }) {
+    stop(); clearTimeout(soon);
+    if (empty()) throw new Error("there is nothing to film");
+    filming = true;
+    const round = lasts(), long = seconds === Infinity ? round : disco() ? seconds : Math.min(seconds, round), whole = Math.abs(long / round - Math.round(long / round)) < 1e-3, LEAD = program ? 0.5 : 1.1, REST = whole ? 1.2 : 0, OPEN = 0.45;
+    // the sound: silence while the film opens, then round after round
+    const one = program ? twice(soundOf(program.tune)) : synth(base.slices, { rate: RATE }), per = Math.round(round * RATE), sound = new Float32Array(Math.round((LEAD + long + REST) * RATE)), from = Math.round(LEAD * RATE), until = Math.min(sound.length, from + Math.round(long * RATE));
+    for (let at = from; at < until; at += per) sound.set(one.subarray(0, Math.min(per, until - at)), at);
+    if (!whole) dieAway(sound, until);
+    const set = stage.filming({ width, height, inside }), dark = night() || disco(), font = getComputedStyle(document.documentElement).getPropertyValue("--mono") || "monospace", step = 1000 / fps, many = Math.round((LEAD + long + REST) * fps);
+    let t = 0, going = false, opening = null;
+    const by = { clock: () => Math.max(0, t), stop() {} }, end = () => { stop(); if (!program) stage.painting.reveal(null); set.end(); filming = false; dress(); hint(); idle(); if (stale) snap(); };
+    // When the film begins the view is already where the first sound is: it goes there unseen.
+    try { if (inside) { play(by); for (let i = 0; i < 80; i++) set.step(25, false); stop(); } } catch (e) { end(); throw e; }
+    set.lead(LEAD / SLICE);
+    return {
+      many, fps, sound,
+      draw(k, g) {
+        t = k / fps - LEAD;
+        if (!program && !opening && t >= -OPEN) {      // what was seen last stands still and gives way to the start
+          opening = document.createElement("canvas"); opening.width = width; opening.height = height;
+          opening.getContext("2d").drawImage(g.canvas, 0, 0); stage.painting.empty();
+        }
+        if (!going && t >= 0) { going = true; set.go(); play(by); }
+        if (going && doing && t >= long) stop();
+        set.step(step);
+        g.drawImage(set.canvas, 0, 0, width, height);
+        if (opening && t < 0) { g.save(); g.globalAlpha = Math.min(1, -t / OPEN); g.drawImage(opening, 0, 0); g.restore(); }
+        const part = program && doing && doing.part;
+        caption(g, part ? program.name(part.of) || "" : "", { dark, font });
+        if (!whole) fade(g, (t - long + 0.8) / 0.8, dark ? "#03050d" : "#f3efe6");
+      },
+      end,
+    };
   }
 
   // ------------------------------------------------------------- dancing to music
@@ -550,7 +602,8 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
     if (mine.kind === "play") {
       const now = where(mine);
       if (!now) return;
-      const { at, times } = now;
+      const { at, times } = now, dt = Math.min(100, clock.now() - (mine.was ?? clock.now() - 16));
+      mine.was = clock.now();
       if (at !== mine.at || times !== mine.times) {
         if (!times) stage.painting.reveal(at); else { if (times !== mine.times) stage.painting.reveal(null); stage.painting.hear(at, times, mine.round); }
         mine.at = at; mine.times = times;
@@ -563,7 +616,7 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
       if (!stage.inside || chosen || mine.free || !base.slices[next]) return;
       const stand = standOf(base.eyes[next]).join();
       if (stand !== mine.stand) { mine.stand = stand; stage.standAt(base.eyes[next]); }
-      if (next === at) stage.follow(base.eyes[at]);
+      if (next === at) stage.follow(base.eyes[at], dt);
       return;
     }
     if (mine.kind === "file" && mine.sound) {
@@ -649,7 +702,7 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
     if (e.key !== "Escape" || !full || document.querySelector("dialog[open]") || (stage && stage.steers)) return;      // Escape also takes the mouse back from the view, and closes a box
     e.preventDefault(); if (chosen) stage.letGo(); else close();
   });
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); else if (doing && !(stage && stage.wearing)) { stop(); say("Stopped when the page was put away."); } });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); else if (doing && !filming && !(stage && stage.wearing)) { stop(); say("Stopped when the page was put away."); } });
 
   return {
     /** Whether the painting is what the page shows. The stage is loaded the first time it is. */
@@ -690,6 +743,11 @@ export function createStudio({ $, shelf, changed = () => {}, kept = () => {}, bu
     get ornate() { return base.looks.some((n, k) => SOLIDS[n] === "ornaments" && base.slices[k].kind !== "quiet"); },
     // ---- the painting as files: the view of it as a picture, the painting in its colours, and solid for a printer
     picture: (long) => stage.picture(long),
+    /** How what is on the stage looks at the moment: { solid, thread, night, disco }. */
+    get seen() { return { solid: picked("solid"), ...how() }; },
+    /** How long a film of it would be, in seconds, and the film's reel. */
+    get lasts() { return lasts(); },
+    reel,
     model: () => glbOf(shapes("build")),
     print: () => stlOf(shapes("cast")),
   };

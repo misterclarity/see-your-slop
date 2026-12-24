@@ -292,7 +292,7 @@ with sync_playwright() as pw:
     # ---- outside Claude: the picture downloads, and the hint about sending Claude a link is not shown
     check(page.evaluate("() => getComputedStyle(document.getElementById('guide-toggle')).backgroundColor") == "rgb(233, 196, 56)", "guide: its button is coloured")
     check(page.is_visible("#save"), "save: the button shows outside Claude")
-    # Save image first asks for a donation; the picture it then saves is drawn larger than the one on screen.
+    # Save first asks for a donation; the picture it then saves is drawn larger than the one on screen.
     on_screen = page.evaluate("() => { const i = document.querySelector('#pattern img'); return { width: i.naturalWidth, cells: +getComputedStyle(i).getPropertyValue('--cells') }; }")
     page.click("#save")
     page.wait_for_selector("#save-box[open]", timeout=5000)
@@ -302,7 +302,7 @@ with sync_playwright() as pw:
         what: document.getElementById('save-what').textContent, words: d.innerText,
         inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight } }""")
     check(box["href"] == "https://ko-fi.com/misterclarity" and box["target"] == "_blank" and "noopener" in box["rel"], "save: the request links to the Ko-fi page", box)
-    check(box["order"] == ["Donate on Ko-fi", "Save the image", "Save a chart to stitch", "Close"] and "donation" in box["words"], "save: the donation request comes before the save buttons", box["order"])
+    check(box["order"] == ["Donate on Ko-fi", "Save the image", "Make the film", "Save a chart to stitch", "Close"] and "donation" in box["words"], "save: the donation request comes before the save buttons", box["order"])
     check(box["modal"] and box["inside"], "save: the box is a dialog that fits the screen", box)
     with page.expect_download(timeout=20000) as got:
         page.click("#save-parts button")

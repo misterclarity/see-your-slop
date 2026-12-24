@@ -12,7 +12,8 @@ Reads Python, JavaScript and TypeScript as cross-stitch style patterns, and writ
 - **Sound in 3D.** Paint with sound: it is laid in the air where you look, on a stage made with [A-Frame](https://aframe.io). A phone or tablet paints where you turn it, a headset where your head points, and on a computer the mouse turns the view. Two fingers, or the mouse wheel, move you forward and back through the space, and each stroke is laid around the place where you stand. Tap or click a symbol and the view goes round that one until you move on. The background is a room of chart paper or a starry night, in which the patterns glow. In the disco every symbol turns and pulses in the rhythm it was sung in, and throws light in its own colours. With Live music it goes by what plays in the room: everything falls into step with the beat, and each symbol shines when its own note sounds. That works for programs too. There are three patterns to choose from: a woven ribbon, raised stitches, and ornaments that can be read from every side. The thin black thread between the sounds of the last two can be taken away. The brush goes by the sound itself or paints only while you press. Turn quickly and the ribbon stretches, slowly and it falls in ruffles, hold still and it winds into a rosette. A painting can be looked at from inside and outside, played, shared as a link that opens it again, and saved as a picture, as a 3D model for programs such as Blender, or as a file for a 3D printer. In the disco Play goes on, round after round and in time. Whoever comes for the first time finds an example on the stage, which one tap plays in the disco.
 - **What you painted.** Every painting, and every sound that was sung to be drawn flat, is kept in the browser by itself and shows as a small picture under the stage. A tap brings one back. Clear can be undone, and so can deleting.
 - **Sound, flat.** Each sound is a medallion: its middle is the note, its colours the note's name, its ring how loud it is, its points how bright. Beads show how long it lasts, a line below follows the tune, and each phrase has a frame of its own, opened by a star. It comes in three looks: in a row on paper; woven, on a filled ground with the tune as the shape of the paper around the sounds; or as the ribbon of the 3D painting, laid flat, its paper as wide as the sound is loud. A consonant or a breath in a sung line is drawn as part of its note. Notes that sound together, a chord, are drawn as small tiles after the medallion, and where the sounds keep a steady beat a dash marks each beat. A drawing can be played back from its notes, and shared as a link that holds those notes and no sound. The drawing can be laid out as text is in a word processor: aligned left, centred, right or justified, with a choice of line spacing, space between phrases and margins, and with the frame's teeth under its top or all round it. The sound is worked out in the page and is not recorded, sent or kept; only the notes heard from the microphone are, in this browser. Inside Claude a page is not given the microphone, so there only a sound file works.
-- **Saving.** Save image first asks for a donation, with a link to https://ko-fi.com/misterclarity, and then offers the picture. The page cannot tell whether anyone donated, so saving works either way. The picture is drawn again for saving with larger cells than on screen, up to 40 pixels each, so it stays sharp when zoomed into. A long pattern is saved as several images. The same box saves a chart to stitch from: a PDF with a sign in every square, a key of thread colours with the number of stitches of each, and the finished size on three counts of cloth.
+- **Films.** Save also makes a film with sound of what Play plays: a program or a painting in 3D, seen from inside or from outside, by day, at night or in the disco; or the flat pattern as it goes past, with a frame around what is heard. It comes wide, upright or square, in full HD, as an MP4 that phones, computers and most sites take. It is made on the device: the page draws the film picture by picture and packs it with the browser's own encoders, so it is smooth however slow the device is, and nothing is uploaded.
+- **Saving.** Save first asks for a donation, with a link to https://ko-fi.com/misterclarity, and then offers the picture, the film and the rest. The page cannot tell whether anyone donated, so saving works either way. The picture is drawn again for saving with larger cells than on screen, up to 40 pixels each, so it stays sharp when zoomed into. A long pattern is saved as several images. The same box saves a chart to stitch from: a PDF with a sign in every square, a key of thread colours with the number of stitches of each, and the finished size on three counts of cloth.
 - **Write.** Build a program by adding motifs and typing names and values. The page writes the Python or JavaScript and draws the pattern as you go.
 
 Everything runs in the browser. Nothing is sent anywhere.
@@ -44,6 +45,7 @@ npm test
 - `test/strand.test.mjs` checks code in 3D: that every statement hangs in the garland once, in the order it is read and with its motif from the flat drawing, that a loop is a closed ring and what is inside a block lies nearer, that no two motifs touch, no wreath hides a motif or lies on another, and there is air between two rounds, that a very long program is cut where the room ends and nowhere else, and that every shape is closed for a printer.
 - `test/tune.test.mjs` checks a program as music: that each statement plays the note of its colours, in the order it is read and at the sign that hangs in 3D, that loops come round, blocks lie higher and a function begins with a bar, that the chords go with the tune, and that the page's own listener hears the notes that were meant.
 - `test/live.test.mjs` plays made-up songs to the listener of the disco and checks that the light falls on their beat and that the notes of the chord shine, also in a noisy place, that nothing moves in a quiet room, and that nothing pulses more than three times in any second.
+- `test/film.test.mjs` puts films together from made-up pictures and sound and reads them with a reader of its own: every picture and every bit of sound is found at its place and its time, also when pictures lie in another order or one is missing. It then lets long programs go past as they do in a flat film, and checks that what is heard is in view, that nothing rushes past and that pages are turned calmly.
 - `test/chart.test.mjs` checks the chart to stitch: how a pattern is cut into pages, that the PDF holds every page with its grid and key, and that the stitches of each colour are counted rightly.
 - `test/stamp.test.mjs` checks the copy that is served: every address of one of the page's own scripts carries the build's id, and the stamped scripts still load each other.
 
@@ -63,6 +65,18 @@ The 3D stage has a walk-through of its own. It turns a make-believe tablet and p
 
 ```
 python3 test/browser/stage_walkthrough.py
+```
+
+The films have one as well. It lets the page make films in the browser and takes them apart with ffmpeg, which has to be there: whether every picture is the one that was drawn for its moment, and whether the sound is in step to a sample or two. Stand-ins play the encoders of other browsers with their known faults. Then it makes films in the Save box, flat, in 3D and in the disco, stops some of them halfway, and checks that the stage is afterwards as it was:
+
+```
+python3 test/browser/film_walkthrough.py
+```
+
+Those walk-throughs use Chrome. One more starts WebKit, the engine that Safari is built on, as Linux has it, and checks that the page starts there, draws in 3D and makes films that are right. What it needs stands at its top:
+
+```
+python3 test/browser/webkit_walkthrough.py
 ```
 
 To draw code as PNG files in `out/`:
@@ -104,6 +118,11 @@ node tools/icons.mjs
 | `site/strand.js` | Code in 3D: a program as a garland of strands and wreaths, in the same three patterns |
 | `site/painting.js` | A painting: its strokes, undo, and packing it into a link |
 | `site/model.js` | Writes a painting or a program as a GLB or an STL file |
+| `site/film.js` | Makes a film with sound: draws it picture by picture, has the browser pack it, and looks it over |
+| `site/mp4.js` | Writes the packed pictures and sound as an MP4 or a MOV file |
+| `site/scroll.js` | The flat drawing as it goes past in a film |
+| `site/filmbox.js` | The part of the Save box that makes films |
+| `site/clock.js` | The time on the stage, which stands still between the pictures of a film |
 | `site/chart.js` | Writes a pattern as a chart to stitch, a PDF |
 | `site/listen.js` | Runs on the audio thread while listening and hands the microphone's samples to the page |
 | `site/icon.png`, `site/social.png` | The site icon and the share preview, made by `tools/icons.mjs` |
@@ -131,7 +150,7 @@ Writing code is planned in three steps:
 ## Where it runs
 
 - **GitHub Pages:** https://misterclarity.github.io/see-your-slop/. On every push to `main`, `.github/workflows/pages.yml` runs the tests and, if they pass, deploys a stamped copy of `site/` (see below). Pages has to be switched on once for the repository: Settings, Pages, Source, GitHub Actions.
-- **Claude:** the same files are also published as a Claude artifact. A page inside Claude may not start a download, fetch from other sites, use the microphone or feel a tablet turn. So there it saves through Claude, the GitHub link box is hidden, and sound comes from a file; in 3D the view is turned by hand.
+- **Claude:** the same files are also published as a Claude artifact. A page inside Claude may not start a download, fetch from other sites, use the microphone or feel a tablet turn. So there it saves through Claude, the GitHub link box is hidden, and sound comes from a file; in 3D the view is turned by hand. A film can be saved there if the browser can pack sound; otherwise the box says to make it on the page itself.
 
 The page needs no backend. Keep the two copies in step: change files here, run the tests, push, then publish `site/` to Claude as it is.
 
