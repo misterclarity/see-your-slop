@@ -705,7 +705,7 @@ with sync_playwright() as pw:
     # flat is one tap away, and back
     desk.click("label[for='draw-flat']")
     desk.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0 && document.getElementById('drawing').hidden", timeout=20000)
-    check(not desk.is_visible("#stage") and desk.is_visible("#opt-look") and desk.is_visible("#mic-start") and desk.inner_text("#save") == "Save image" and stats(desk)[1:3] == ["1phrase", "8notes"], "Flat: the same sound as a flat drawing", stats(desk))
+    check(not desk.is_visible("#stage") and desk.is_visible("#opt-look") and desk.is_visible("#mic-start") and desk.inner_text("#save") == "Save" and stats(desk)[1:3] == ["1phrase", "8notes"], "Flat: the same sound as a flat drawing", stats(desk))
     desk.click("label[for='draw-solid']")
     check(desk.is_visible("#stage") and not desk.is_visible("#pattern") and desk.evaluate(SHAPES) == laid, "In 3D: and back again")
     # play: it grows as it is heard

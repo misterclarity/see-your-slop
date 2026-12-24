@@ -20,6 +20,7 @@ import { EYE, FAR, ROAM, STITCH, aim, eyeOf, standOf } from "./brush.js";
 import { Shape } from "./solid.js";
 import { Glow, NIGHT, NO_SLICE, skyOf, woolOf } from "./night.js";
 import { BAR, lightsOf, timeOf } from "./disco.js";
+import * as clock from "./clock.js";
 
 export const AFRAME = "1.8.0";
 const ADDRESS = `https://cdn.jsdelivr.net/npm/aframe@${AFRAME}/dist/aframe-v${AFRAME}.min.js`;
@@ -73,7 +74,7 @@ function shownTurned(down) {
 }
 const saysOfScreen = () => `${window.orientation} ${screen.orientation && screen.orientation.type} ${screen.orientation && screen.orientation.angle}`;
 
-const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const calm = () => !clock.isHeld() && matchMedia("(prefers-reduced-motion: reduce)").matches;      // a film is for whoever plays it, and is not seen while it is made
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const ease = (t) => t * t * (3 - 2 * t);
 const HIGHEST = Math.PI / 2 - 0.02;
@@ -130,7 +131,7 @@ function components(AFRAME) {
     device(out) {
       const d = Math.PI / 180, { alpha, beta, gamma } = this.sensed;
       out.setFromEuler(this.e.set(beta * d, alpha * d, -gamma * d, "YXZ")).multiply(this.r.set(-Math.SQRT1_2, 0, 0, Math.SQRT1_2));
-      const says = saysOfScreen(), now = performance.now();
+      const says = saysOfScreen(), now = clock.now();
       if (says !== this.said) { this.said = says; this.settled = false; this.asked = now; }      // the page was turned, or this is the first reading
       if (!this.settled) {                             // once it is sure how the page is shown, it stays so until the page is turned again
         const side = this.a.set(1, 0, 0).applyQuaternion(out).y, top = this.a.set(0, 1, 0).applyQuaternion(out).y, up = Math.atan2(side, top) * 2 / Math.PI;      // how much the device's right side and its top point up
@@ -198,13 +199,13 @@ function components(AFRAME) {
         // where the eye meets the sphere that is painted on. In a headset the head may have moved away from its middle.
         camera.getWorldDirection(this.b); camera.getWorldPosition(this.a).sub(this.eye);
         if (this.worn) { const along = this.a.dot(this.b), c = this.a.lengthSq() - FAR * FAR; if (c < 0) this.b.multiplyScalar(-along + Math.sqrt(along * along - c)).add(this.a).normalize(); }
-        this.trail.push({ t: performance.now(), way: this.b.toArray(), at: this.eye.toArray() });
-        while (this.trail.length > 2 && this.trail[0].t < performance.now() - 6000) this.trail.shift();
+        this.trail.push({ t: clock.now(), way: this.b.toArray(), at: this.eye.toArray() });
+        while (this.trail.length > 2 && this.trail[0].t < clock.now() - 6000) this.trail.shift();
       }
     },
     /** Turn the view, or go round the painting. */
     turn(x, y) {
-      if (x || y) this.handled = performance.now();
+      if (x || y) this.handled = clock.now();
       if (this.inside) {
         if (this.byTurning) { this.zero += x; return; }
         this.want.yaw += x; this.want.pitch = clamp(this.want.pitch + y, -HIGHEST, HIGHEST);
@@ -212,7 +213,7 @@ function components(AFRAME) {
     },
     /** Come nearer (`by` below 1) or go further: from outside to the painting, from inside through the space, the way the view points. */
     zoom(by) {
-      this.handled = performance.now();
+      this.handled = clock.now();
       if (!this.inside) { this.orbit.far = clamp(this.orbit.far * by, 1.2, 60); this.orbit.spin = false; return; }
       this.release();
       if (this.worn || this.move) return;
@@ -229,7 +230,7 @@ function components(AFRAME) {
         this.yaw = this.want.yaw = Math.atan2(way.x, -way.z); this.pitch = this.want.pitch = Math.asin(clamp(way.y, -1, 1));
         this.go(true);
       }
-      this.around = { at: new T.Vector3(...at), size, slice, far: Math.min(size / wide * 2, Math.max(from, size * 1.6)), since: performance.now() };      // half as high as the view, unless one was nearer already
+      this.around = { at: new T.Vector3(...at), size, slice, far: Math.min(size / wide * 2, Math.max(from, size * 1.6)), since: clock.now() };      // half as high as the view, unless one was nearer already
       this.move = calm() ? null : { p: o.position.clone(), q: o.quaternion.clone(), t: 0, takes: 900 };
     },
     /** Let go of it. The view stays where it is, and can be moved again. */
@@ -294,7 +295,7 @@ function components(AFRAME) {
       this.heard = null; this.since = 0;               // the slice that was heard last, and when. In the dark it shines, and fades (see woolOf in night.js)
       this.past = 0;                                   // slices in the rounds before this one, when it is played over and over
       this.places = null;                              // of a program: when each of its signs is played (tuneOf in tune.js)
-      Object.defineProperty(this, "time", { get: () => this.heard + (performance.now() - this.since) / 125 });      // the slice that is being heard, as it goes on between two
+      Object.defineProperty(this, "time", { get: () => this.heard + (clock.now() - this.since) / 125 });      // the slice that is being heard, as it goes on between two
     },
     /** What is shown is a program, and these are the times of its signs, or null for a painting. */
     score(places) { if (String(places) === String(this.places)) return; this.places = places; wool.crowd.score(places); },
@@ -324,7 +325,9 @@ function components(AFRAME) {
       if (slice !== null) this.hear(slice); else if ([...this.parts.values()].some((m) => m.userData.to > this.heard + 4)) this.hear(null);      // broken off: what comes next will not be heard
     },
     /** This slice is being heard now; null: nothing is, and nothing was lately. When it is played over and over: how many times it was before, and how many slices a round has. */
-    hear(slice, times = 0, round = 0) { if (slice !== this.heard || times * round !== this.past) { this.heard = slice; this.since = performance.now(); this.past = times * round; wool.dials.lap.value = times ? round : 0; } },
+    hear(slice, times = 0, round = 0) { if (slice !== this.heard || times * round !== this.past) { this.heard = slice; this.since = clock.now(); this.past = times * round; wool.dials.lap.value = times ? round : 0; } },
+    /** Show nothing of it. */
+    empty() { this.upTo = -1; for (const mesh of this.parts.values()) this.clip(mesh); },
     clip(mesh) {
       const { from, to, marks } = mesh.userData, up = this.upTo;
       mesh.visible = up === null || up >= from;
@@ -470,7 +473,7 @@ function components(AFRAME) {
       this.gather();
       this.lights.dials.upTo.value = painting.upTo ?? 1e6; this.lights.pictures.visible = this.night.walls.visible;
       this.lights.straight(this.el.sceneEl.renderer.xr.isPresenting);      // otherwise they are drawn with the light that spills over (Glow in night.js)
-      const { live, tight, swing, tones } = wool.dials, hears = this.music && this.music.frame(performance.now() / 1000, Math.min(dt, 1000) / 1000), near = (takes) => 1 - Math.exp(-Math.min(dt, 100) / takes);
+      const { live, tight, swing, tones } = wool.dials, hears = this.music && this.music.frame(clock.now() / 1000, Math.min(dt, 1000) / 1000), near = (takes) => 1 - Math.exp(-Math.min(dt, 100) / takes);
       live.value += ((hears ? 1 : 0) - live.value) * near(300); tight.value += ((hears ? 1 : 0) - tight.value) * near(700); swing.value += ((hears ? hears.swing : 1) - swing.value) * near(120);
       if (hears) tones.value.set(hears.tones); else if (live.value < 0.005) live.value = tight.value = 0;
       if (this.on && !calm() && hears) this.beat = (hears.beat % BAR + BAR) % BAR;
@@ -526,27 +529,29 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
 
   // the size of the view. A phone held upright sees more up and down, so that it still sees enough to either side.
   const dense = () => { const many = Math.min(window.devicePixelRatio || 1, 2); scene.renderer.setPixelRatio(many); night.dials.dense.value = many; };
-  const fit = () => { if (scene.is("vr-mode")) return; const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return; camera().fov = w >= h ? 60 : clamp(60 + (h / w - 1) * 22, 60, 80); scene.resize(); };
+  const high = (w, h) => (w >= h ? 60 : clamp(60 + (h / w - 1) * 22, 60, 80));
+  let film = null;                                     // while one is made: whether the stage is to rest when it is done
+  const fit = () => { if (film || scene.is("vr-mode")) return; const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return; camera().fov = high(w, h); scene.resize(); };
   dense(); fit();
   // Both kinds of wool are made ready now, so that neither the first stroke nor the first tap on a symbol has to wait for it.
   for (const kind of [night.wools.cut, night.wools.plain]) { room.rug.material = kind; scene.renderer.compile(scene.object3D, camera()); }
   const watch = new ResizeObserver(fit); watch.observe(box);
 
   // every frame
-  AFRAME.components["slop-tick"] || AFRAME.registerComponent("slop-tick", { init() { this.call = () => {}; }, tick() { this.call(performance.now()); } });
+  AFRAME.components["slop-tick"] || AFRAME.registerComponent("slop-tick", { init() { this.call = () => {}; }, tick() { this.call(clock.now()); } });
   scene.setAttribute("slop-tick", ""); scene.components["slop-tick"].call = (now) => frame(now);
 
   // ---- the hand: pointers and keys
   let full = false, presses = [], isDown = false, locked = false, letGo = -1e9;
   const pointers = new Map();
-  const down = (on) => { if (on === isDown) return; isDown = on; const now = performance.now(); if (on) presses.push([now, Infinity]); else if (presses.length) presses[presses.length - 1][1] = now; if (presses.length > 60) presses = presses.slice(-30); press(on); };
+  const down = (on) => { if (on === isDown) return; isDown = on; const now = clock.now(); if (on) presses.push([now, Infinity]); else if (presses.length) presses[presses.length - 1][1] = now; if (presses.length > 60) presses = presses.slice(-30); press(on); };
   const perPixel = () => camera().fov * Math.PI / 180 / Math.max(1, box.clientHeight);
   // Two fingers come nearer and go further. A hand is never quite still, so they have to move a little before they are
   // taken to mean it. Of more than two it is the last two: a thumb that holds the tablet may lie on the glass.
   let pinch = null;                                    // how far apart they were a moment ago, in pixels, and whether they mean it
   const apart = () => { const [a, b] = [...pointers.values()].slice(-2); return Math.max(40, Math.hypot(a.x - b.x, a.y - b.y)); };
   // The first finger of a pinch comes down like one that presses the brush. When the second follows at once, it was none.
-  const unpress = () => { if (!isDown || performance.now() - presses[presses.length - 1][0] > 400) return; presses.pop(); isDown = false; press(false); };
+  const unpress = () => { if (!isDown || clock.now() - presses[presses.length - 1][0] > 400) return; presses.pop(); isDown = false; press(false); };
   hand.addEventListener("pointerdown", (e) => {
     if (e.button) return;
     if (!locked) try { hand.setPointerCapture(e.pointerId); } catch { /* it has gone already */ }
@@ -579,7 +584,7 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
   };
   // In the middle of the view, where a mouse that steers points: what is held there is let go, and otherwise what is there is taken.
   const tapAhead = () => { if (!eye.around) return tap(sight(null, 12)); eye.release(); return false; };
-  const twice = () => !!eye.around && performance.now() - eye.around.since < 700;      // the second half of a double tap, which means no more than the first
+  const twice = () => !!eye.around && clock.now() - eye.around.since < 700;      // the second half of a double tap, which means no more than the first
   const lock = () => { if (locked || !hand.requestPointerLock) return; try { const asked = hand.requestPointerLock(); if (asked && asked.catch) asked.catch(() => {}); } catch { /* not here */ } };
   const up = (e) => {
     const p = pointers.get(e.pointerId), mouse = e.pointerType === "mouse", lone = pointers.size === 1;
@@ -605,8 +610,8 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
   hand.addEventListener("contextmenu", (e) => { if (full) e.preventDefault(); });
   // When a finger came down on the glass, on the view or on a button. The microphone hears it.
   const landings = [];
-  addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") return; landings.push(performance.now()); if (landings.length > 40) landings.shift(); }, true);
-  const onLock = () => { const was = locked; locked = document.pointerLockElement === hand; if (was !== locked) { if (!locked) { letGo = performance.now(); pointers.clear(); pinch = null; down(false); } steered(locked); } };
+  addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") return; landings.push(clock.now()); if (landings.length > 40) landings.shift(); }, true);
+  const onLock = () => { const was = locked; locked = document.pointerLockElement === hand; if (was !== locked) { if (!locked) { letGo = clock.now(); pointers.clear(); pinch = null; down(false); } steered(locked); } };
   document.addEventListener("pointerlockchange", onLock);
   const KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "+", "=", "-"]);
   const typing = (e) => e.target.closest && e.target.closest("button, input, select, textarea, a, summary, dialog");
@@ -642,6 +647,7 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
   scene.addEventListener("exit-vr", () => { dense(); fit(); down(false); worn(false); });
 
   eye.loose = loose;
+  let resting = false;                                 // whether it stands still, because nobody sees it
   const api = {
     scene, eye, painting, needle, version: AFRAME.version,
     /** Go round one thing (see hold in slop-eye), and let go of it. */
@@ -663,7 +669,7 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
     /** Whether the brush is held down to paint: a finger then does not turn the view as well when the sensors do. */
     holding: false,
     /** Whether the mouse steers the view, or did a moment ago: an Escape was then meant for that. */
-    get steers() { return locked || performance.now() - letGo < 400; },
+    get steers() { return locked || clock.now() - letGo < 400; },
     /** Whether the brush is held down at this moment. */
     get pressed() { return isDown; },
     /** Take the whole window, where the view can be painted in, or sit in the page. */
@@ -707,8 +713,8 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
     steady() { eye.release(); const at = eye.goal.toArray().map((v, q) => (v - EYE[q]) / STITCH); if (at.some((v) => Math.abs(v) > ROAM)) eye.stand(at.map((v) => clamp(v, -ROAM, ROAM)), true); },
     /** For what share of the time between two moments the brush was held down, 0 to 1. */
     downAt(from, to) { let sum = 0; for (const [a, b] of presses) sum += Math.max(0, Math.min(b, to) - Math.max(a, from)); return sum / (to - from); },
-    /** Turn the view towards a direction kept in half degrees, a little at a time. */
-    follow(kept, near = 0.06) { const d = aim(kept); eye.follow(Math.atan2(d[0], -d[2]), Math.asin(clamp(d[1], -1, 1)), near); },
+    /** Turn the view towards a direction kept in half degrees, a little at a time. `dt`: how many milliseconds have gone by since the last time. */
+    follow(kept, dt = 16) { const d = aim(kept); eye.follow(Math.atan2(d[0], -d[2]), Math.asin(clamp(d[1], -1, 1)), 1 - Math.exp(-dt / 270)); },
     /** The view as it is, drawn again as a picture `long` pixels along its longer side. */
     picture(long = 3200) {
       const r = scene.renderer, most = Math.min(long, r.capabilities.maxTextureSize || 4096), w = box.clientWidth, h = box.clientHeight, k = most / Math.max(w, h);
@@ -744,10 +750,57 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
       dense(); fit(); r.render(scene.object3D, cam); night.shine();
       return canvas.toDataURL("image/jpeg", 0.8);
     },
+    /**
+     * Get ready for a film (film.js): from now on the stage is drawn by hand, a picture at a time, in this size, and time
+     * stands still in between (clock.js). From inside it is seen from the start, from outside the way it is seen now. Returns:
+     *   step(ms, seen)   let so many milliseconds go by, and draw the picture, unless it is not to be seen
+     *   canvas           where it is drawn. It has to be taken from there at once
+     *   lead(slices)     how long it is until the first sound, for the beat of the disco
+     *   go()             that sound begins: until then nothing turns that is seen from outside
+     *   end()            everything is as it was before
+     */
+    filming({ width, height, inside }) {
+      const r = scene.renderer, cam = camera(), o = eye.el.object3D, at = clock.now(), beat = disco.beat, whole = painting.whole(), home = eye.inside;
+      eye.release();
+      const kept = ["yaw", "pitch", "inside", "turning", "zero", "move", "going", "handled", "orbit", "trail"], was = kept.map((k) => eye[k]), stood = [eye.want, eye.eye.clone(), eye.goal.clone(), o.position.clone(), o.quaternion.clone()], marks = needle.shown;
+      let gone = 0;
+      film = { rests: resting }; scene.renderer.setAnimationLoop(null); clock.hold(at); box.classList.add("filming");
+      needle.shown = false; night.fall(night.on, false); disco.turn(disco.on, false);
+      eye.turning = false; eye.move = eye.going = null; eye.trail = []; eye.handled = -1e9;
+      eye.stand([0, 0, 0]); eye.yaw = eye.pitch = 0; eye.want = { yaw: 0, pitch: 0 }; eye.orbit = { ...eye.orbit, middle: eye.orbit.middle.clone() }; eye.inside = inside;
+      let near = 1;                                    // against how far off it is when all of it is in view: somebody may have come nearer
+      if (whole && !inside && !home) { near = eye.orbit.far; eye.frame(whole, false); near = clamp(near / eye.orbit.far, 0.2, 3); }
+      cam.aspect = width / height; cam.fov = high(width, height);
+      if (whole && !inside) { eye.frame(whole, home); eye.orbit.far *= near; }
+      const spins = eye.orbit.spin;
+      eye.orbit.spin = false;
+      return {
+        canvas: r.domElement,
+        go() { eye.orbit.spin = spins; },
+        lead(slices) { disco.beat = (BAR - slices / disco.period % BAR) % BAR; },
+        step(ms, seen = true) {
+          gone += ms; clock.hold(at + gone);
+          if (r.domElement.width !== width || r.domElement.height !== height || cam.aspect !== width / height) {      // at the first picture, and if the window has changed meanwhile
+            r.setPixelRatio(1); r.setSize(width, height, false); night.dials.dense.value = Math.min(width, height) / 720; cam.aspect = width / height; cam.fov = high(width, height); cam.updateProjectionMatrix();
+          }
+          scene.tick(scene.time + gone, ms);
+          if (!seen) return;
+          if (r.getContext().isContextLost()) throw new Error("the browser has taken the 3D away");      // it does so with pages that were put aside for a while, and what is drawn then is empty
+          r.render(scene.object3D, cam); scene.tock(scene.time + gone, ms, cam);
+        },
+        end() {
+          const { rests } = film;
+          film = null; clock.hold(null); box.classList.remove("filming");
+          kept.forEach((k, i) => { eye[k] = was[i]; }); eye.want = stood[0]; eye.eye.copy(stood[1]); eye.goal.copy(stood[2]); o.position.copy(stood[3]); o.quaternion.copy(stood[4]);
+          needle.shown = marks; disco.beat = beat; painting.hear(null);
+          dense(); fit(); r.render(scene.object3D, cam); night.shine(); api.rest(rests);
+        },
+      };
+    },
     /** When the view was last turned or moved by hand. */
     get handled() { return eye.handled; },
     /** Stop drawing while nobody sees it, and start again. */
-    rest(on) { if (scene.is("vr-mode")) return; scene.renderer.setAnimationLoop(on ? null : scene.render); },
+    rest(on) { resting = on; if (film) { film.rests = on; return; } if (scene.is("vr-mode")) return; scene.renderer.setAnimationLoop(on ? null : scene.render); },
   };
   return api;
 }

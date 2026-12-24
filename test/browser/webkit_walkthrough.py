@@ -1,0 +1,157 @@
+"""The same page in WebKit, the engine that Safari is built on: does it start, does it draw in 3D, and are its films right?
+
+The other walk-throughs use Chrome. This one starts WebKitGTK's own little browser through its WebDriver, which is as near
+as one comes to an iPad on Linux. What Apple builds around the engine is not in it: the encoders for films are others, and
+there is no finger and no sensor. On Ubuntu or Debian it needs these packages, besides ffmpeg:
+
+    apt install webkit2gtk-driver xvfb gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav
+
+Run from the repository root:
+
+    python3 test/browser/webkit_walkthrough.py
+
+Screenshots and films go to out/.
+"""
+import base64
+import functools
+import glob
+import http.server
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from films import MADE, RATE, about, apart, judge, pictures, sound
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+OUT = ROOT / "out"
+OUT.mkdir(exist_ok=True)
+BROWSER = os.environ.get("MINIBROWSER") or next(iter(glob.glob("/usr/lib/*/webkit2gtk-4.1/MiniBrowser")), None)
+if not BROWSER or not shutil.which("WebKitWebDriver") or not shutil.which("Xvfb"):
+    sys.exit("This needs WebKitGTK with its WebDriver, and Xvfb. See the top of this file.")
+fails = []
+
+
+def check(ok, what, got=None):
+    if not ok:
+        fails.append(what)
+        print("FAIL", what, "" if got is None else f"\n   got {got!r}"[:900])
+
+
+# ---- the site, with small films, and a way for the page to hand back a file
+W, H, FPS = 320, 180, 10
+source = (ROOT / "site" / "filmbox.js").read_text(); old = "{ wide: [1920, 1080], upright: [1080, 1920], square: [1080, 1080] }, FPS = 30"
+assert source.count(old) == 1
+OTHER = {"/filmbox.js": ("text/javascript", source.replace(old, f"{{ wide: [{W}, {H}], upright: [{H}, {W}], square: [{H}, {H}] }}, FPS = {FPS}")), "/lab.html": ("text/html", "<!doctype html><meta charset=utf-8><title>film</title><body>")}
+handed = {}
+
+
+class Site(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if self.path not in OTHER:
+            return super().do_GET()
+        kind, body = OTHER[self.path]
+        self.send_response(200); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body.encode()))); self.end_headers(); self.wfile.write(body.encode())
+
+    def do_POST(self):
+        handed[self.path] = self.rfile.read(int(self.headers["Content-Length"]))
+        self.send_response(204); self.end_headers()
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Site, directory=str(ROOT / "site")))
+threading.Thread(target=server.serve_forever, daemon=True).start()
+HOME = f"http://127.0.0.1:{server.server_address[1]}"
+
+# ---- the browser, on a screen that nobody sees
+SCREEN, PORT = f":{90 + os.getpid() % 100}", 4400 + os.getpid() % 100
+work = tempfile.mkdtemp(prefix="webkit-"); quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+screen = subprocess.Popen(["Xvfb", SCREEN, "-screen", "0", "1400x1100x24"], **quiet); time.sleep(1.5)
+driver = subprocess.Popen(["WebKitWebDriver", f"--port={PORT}"], env={**os.environ, "DISPLAY": SCREEN, "GDK_BACKEND": "x11", "LIBGL_ALWAYS_SOFTWARE": "1", "XDG_RUNTIME_DIR": work}, **quiet); time.sleep(1.5)
+straight = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def ask(how, path, body=None):
+    request = urllib.request.Request(f"http://127.0.0.1:{PORT}{path}", method=how, data=None if body is None else json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    try:
+        return json.loads(straight.open(request, timeout=1300).read())["value"]
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(e.read().decode()[:900]) from None
+
+
+session = "/session/" + ask("POST", "/session", {"capabilities": {"alwaysMatch": {"browserName": "MiniBrowser", "webkitgtk:browserOptions": {"binary": BROWSER, "args": ["--automation"]}}}})["sessionId"]
+ask("POST", session + "/timeouts", {"script": 1200000, "pageLoad": 120000}); ask("POST", session + "/window/rect", {"width": 900, "height": 760})
+
+
+def go(address):
+    ask("POST", session + "/url", {"url": HOME + address})
+
+
+def js(body):
+    """The body of an async function, run in the page."""
+    got = ask("POST", session + "/execute/async", {"script": f"const done = arguments[arguments.length - 1]; (async () => {{ {body} }})().then((v) => done({{ v }}), (e) => done({{ e: `${{e}} ${{e && e.stack}}` }}));", "args": []})
+    if "e" in got:
+        raise RuntimeError(got["e"])
+    return got.get("v")
+
+
+def wait(what, seconds=60):
+    end = time.time() + seconds
+    while time.time() < end:
+        if js(f"return !!({what});"):
+            return True
+        time.sleep(0.3)
+    return False
+
+
+def look(name):
+    (OUT / name).write_bytes(base64.b64decode(ask("GET", session + "/screenshot")))
+
+
+try:
+    # ---- the film maker by itself, with each way of packing that there is
+    HANDED = MADE.replace("data: btoa(s)", "bytes: await fetch('/film', { method: 'POST', body: made.film }).then(() => b.length)")
+    ONLY = "const was = {0}.isConfigSupported.bind({0}); {0}.isConfigSupported = async (c) => (c.codec.startsWith('{1}') ? was(c) : {{ supported: false }});"
+    for what, before, kinds in [("as it is", "", ["H.264", "AAC"]), ("with Opus", ONLY.format("AudioEncoder", "opus"), ["H.264", "Opus"]), ("with VP9", ONLY.format("VideoEncoder", "vp09"), ["VP9", "AAC"]), ("without an encoder for the sound", "window.AudioEncoder = undefined;", ["H.264", "uncompressed sound"])]:
+        go("/lab.html"); js(before); got = js(f"return await ({HANDED})({{}});")
+        if got.pop("bytes", 0):
+            got["path"] = OUT / f"webkit film - {what}.{got['name']}"; got["path"].write_bytes(handed.pop("/film"))
+        judge(check, f"WebKit, {what}", got, kinds, seen=("good", "unknown"))      # here the browser does not always say which picture it shows
+
+    # ---- the page: a flat film and one in 3D, made in the Save box
+    FILM = "() => !document.getElementById('film-done').hidden || (!document.getElementById('film-ask').hidden && document.getElementById('film-note').textContent)"
+    def film(name):
+        js("document.getElementById('film-wide').click(); document.getElementById('film-go').click();")
+        check(wait(f"({FILM})()", 600) and js("return !document.getElementById('film-done').hidden"), f"WebKit, {name}: a film is made", js("return document.getElementById('save-film').textContent"))
+        js("await fetch('/page', { method: 'POST', body: await (await fetch(document.getElementById('film-seen').src)).blob() });"); path = OUT / f"webkit {name}.mp4"; path.write_bytes(handed.pop("/page")); wait("document.getElementById('film-seen').readyState >= 1", 10); look(f"webkit {name}.png")
+        seen = js("const v = document.getElementById('film-seen'); return [v.videoWidth, v.videoHeight, v.hidden, !!v.error];"); check(seen == [W, H, False, False], f"WebKit, {name}: the box shows it", seen)
+        return path, about(path)
+    go("/index.html"); check(wait("window.slopLoaded && !document.getElementById('play').disabled", 40), "WebKit: the page starts, and draws the sample"); js("window.wrong = []; addEventListener('error', (e) => wrong.push(e.message)); addEventListener('unhandledrejection', (e) => wrong.push(String(e.reason)));")
+    js("document.getElementById('save').click();"); path, (video, audio, wrong) = film("flat"); seen = pictures(path)
+    check(not wrong and int(video["nb_frames"]) == 175 and abs(float(audio["duration"]) - 17.5) < 0.03 and apart(seen[10], seen[60]) > 4, "WebKit, flat: the pattern goes past while the tune plays", [wrong, video, audio])
+    js("document.getElementById('save-close').click(); document.getElementById('code-solid').click();")
+    check(wait("window.AFRAME && document.querySelector('#stage-view a-scene canvas') && document.getElementById('stage-say').textContent !== 'Loading the 3D stage.'", 60), "WebKit: the stage opens", js("return document.getElementById('stage-say').textContent")); js("document.getElementById('stage-view').scrollIntoView();"); time.sleep(2)
+    js("document.getElementById('save').click(); document.getElementById('film-inside').click();"); path, (video, audio, wrong) = film("in 3D"); seen = pictures(path); heard = sound(path)
+    check(not wrong and int(video["nb_frames"]) == 177 and max(seen[0]) > 90 and all(apart(seen[a], seen[a + 10]) > 0.4 for a in range(10, 150, 10)), "WebKit, in 3D: there is something in every picture, and it moves", [wrong, video, max(seen[0]), [round(apart(seen[a], seen[a + 10]), 2) for a in range(10, 150, 10)]])
+    check(max(map(abs, heard[:RATE // 2 - 600])) < 0.003 and max(map(abs, heard[RATE // 2:RATE // 2 + 4800])) > 0.03, "WebKit, in 3D: the first note comes with the first sign")
+    js("document.getElementById('save-close').click();"); before = js("return document.querySelector('[slop-eye]').components['slop-eye'].orbit.round;"); time.sleep(1.5)
+    check(js("return document.querySelector('[slop-eye]').components['slop-eye'].orbit.round;") > before and js("return getComputedStyle(document.querySelector('a-scene canvas')).visibility;") == "visible", "WebKit, in 3D: afterwards the stage goes on")
+    check(js("return wrong;") == [], "WebKit: the page logged no errors", js("return wrong;"))
+finally:
+    try:
+        ask("DELETE", session)
+    except Exception:
+        pass
+    driver.terminate(); screen.terminate(); server.shutdown()
+print(f"webkit: {len(fails)} FAILED" if fails else "webkit: all passed")
+sys.exit(1 if fails else 0)

@@ -317,7 +317,7 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 #kept-list .kept-drop{position:absolute;right:2px;top:2px;width:40px;height:40px;padding:0;border:0;border-left:2px solid var(--ink);border-bottom:2px solid var(--ink);font:500 1.15rem/1 var(--mono);background:var(--sheet);color:var(--ink)}
 @media (hover:hover){#kept-list .kept-open:hover{background:var(--paper);color:var(--ink)}#kept-list .kept-drop:hover{background:#c6322b;color:#fff}}
 #guide-toggle{background:#e9c438;color:#262426}      /* the yellow of the patterns, in both themes */
-/* Save image opens this box: a request for a donation first, then the picture. */
+/* Save opens this box: a request for a donation first, then the picture and the rest. */
 dialog.box{border:2px solid var(--ink);border-radius:0;background:var(--sheet);color:var(--ink);padding:0;width:min(520px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto}
 dialog.box:not([open]){display:none}
 dialog.box.plain{position:fixed;left:12px;right:12px;bottom:12px;margin:0 auto;z-index:60}   /* where a browser has no modal dialogs */
@@ -328,6 +328,12 @@ dialog.box h2{outline:none}
 dialog.box hr{border:0;border-top:1px solid var(--rule);margin:2px 0;width:100%}
 dialog.box .row{gap:8px}
 dialog.box .end{justify-self:end}
+#save-film,#film-ask,#film-doing,#film-done{display:grid;gap:14px;min-width:0}
+#film-choices{gap:12px 24px}
+#film-peek,#film-seen{display:block;box-sizing:border-box;width:min(100%,calc(46vh*var(--wide)));height:auto;aspect-ratio:var(--wide);margin:0 auto;border:2px solid var(--ink);background:#262426}
+#film-bar{width:100%;height:14px;accent-color:#c6322b}
+.making .other{display:none!important}               /* while a film is made, nothing else can be */
+.filming a-scene canvas{visibility:hidden}            /* nor is the stage seen then: it runs at another speed */
 /* Sound to draw: the microphone or a sound file, and a strip of the newest tiles while listening. */
 #sound,#sound .row{min-width:0}      /* the file picker is wider than a small phone, and may shrink */
 #sound .row{gap:8px;align-items:center}
@@ -395,7 +401,7 @@ dialog.box .end{justify-self:end}
         <button type="button" id="guide-toggle" aria-expanded="true" aria-controls="legend">Hide the reading guide</button>
         <button type="button" id="play" disabled>Play</button>
         <button type="button" id="sound-share" hidden>Share link</button>
-        <button type="button" id="save" hidden>Save image</button>
+        <button type="button" id="save" hidden>Save</button>
       </div>
     </div>
     <p class="hint" id="sound-shared" role="status" hidden></p>
@@ -748,13 +754,59 @@ dialog.box .end{justify-self:end}
     <p>See Your Slop is free to use. If you like what it draws, please consider a donation to its maker.</p>
     <a class="kofi" id="kofi" href="https://ko-fi.com/misterclarity" target="_blank" rel="noopener">Donate on Ko-fi</a>
     <hr>
-    <p id="save-what"></p>
-    <div class="row" id="save-parts"></div>
-    <div id="save-flat">
+    <p id="save-what" class="other"></p>
+    <div class="row other" id="save-parts"></div>
+    <div id="save-film" hidden>
+      <div id="film-ask">
+        <p id="film-what"></p>
+        <a id="film-home" target="_blank" rel="noopener" hidden>Open See Your Slop</a>
+        <div class="options" id="film-choices">
+          <div class="row" role="radiogroup" aria-labelledby="l-film-shape">
+            <span class="label" id="l-film-shape">Shape of the film</span>
+            <div class="seg">
+              <input type="radio" name="film-shape" id="film-wide" value="wide" checked><label for="film-wide">Wide</label>
+              <input type="radio" name="film-shape" id="film-upright" value="upright"><label for="film-upright">Upright</label>
+              <input type="radio" name="film-shape" id="film-square" value="square"><label for="film-square">Square</label>
+            </div>
+          </div>
+          <div class="row" id="film-side" role="radiogroup" aria-labelledby="l-film-side">
+            <span class="label" id="l-film-side">Seen from</span>
+            <div class="seg">
+              <input type="radio" name="film-side" id="film-inside" value="inside" checked><label for="film-inside">Inside</label>
+              <input type="radio" name="film-side" id="film-outside" value="outside"><label for="film-outside">Outside</label>
+            </div>
+          </div>
+          <div class="row" id="film-length" role="radiogroup" aria-labelledby="l-film-length">
+            <span class="label" id="l-film-length">Length</span>
+            <div class="seg" id="film-lengths"></div>
+          </div>
+        </div>
+        <div class="row"><button type="button" id="film-go">Make the film</button></div>
+      </div>
+      <div id="film-doing" hidden>
+        <canvas id="film-peek" role="img" aria-label="A picture of the film, now and then"></canvas>
+        <progress id="film-bar" max="1" value="0" aria-label="How much of the film is drawn"></progress>
+        <p id="film-say"></p>
+        <p class="hint">Each picture is drawn by itself, so the film is smooth on any device. Keep this page in front until it is done.</p>
+        <div class="row"><button type="button" id="film-stop">Stop</button></div>
+      </div>
+      <div id="film-done" hidden>
+        <video id="film-seen" controls playsinline preload="metadata" aria-label="The film"></video>
+        <p id="film-facts"></p>
+        <div class="row">
+          <button type="button" id="film-save">Save the film</button>
+          <button type="button" id="film-share" hidden>Share the film</button>
+          <button type="button" id="film-again">Make another</button>
+        </div>
+        <p class="hint" id="film-photos" hidden>To put it in Photos, choose Share the film and then Save Video. Save the film puts it in Files.</p>
+      </div>
+      <p id="film-note" role="status"></p>
+    </div>
+    <div id="save-flat" class="other">
       <p id="save-chart-what"></p>
       <div class="row"><button type="button" id="save-chart">Save a chart to stitch</button></div>
     </div>
-    <div id="save-solid" hidden>
+    <div id="save-solid" class="other" hidden>
       <p id="save-model-what"></p>
       <div class="row"><button type="button" id="save-model">Save the 3D model</button></div>
       <p id="save-print-what"></p>
@@ -826,6 +878,9 @@ import { openShelf } from "./shelf.js";
 import { hang } from "./strand.js";
 import { BAR, tuneOf } from "./tune.js";
 import { BAND_RATE, soundOf } from "./band.js";
+import { twice, upTo } from "./film.js";
+import { createFilmBox } from "./filmbox.js";
+import { scrollReel } from "./scroll.js";
 import { zipOf } from "./model.js";
 import { STITCH } from "./brush.js";
 import { makeParsers, readCode, LANGUAGE_NAMES } from "./read.js";
@@ -846,8 +901,8 @@ const layoutPicked = () => Object.fromEntries(LAYOUT_NAMES.map((name) => [name, 
 const pickLayout = (kept) => { if (kept && typeof kept === "object") for (const name of LAYOUT_NAMES) if (typeof kept[name] === "string") pick(name, kept[name]); };
 // How a sound is drawn: in 3D or flat, and for 3D the pattern and what the brush goes by.
 const SPACE_NAMES = ["draw", "solid", "brush", "sky"];
-const spacePicked = () => { const { painting: p, program } = studio.looks; return { draw: picked("draw"), solid: p.solid, brush: picked("brush"), sky: p.night ? "night" : "paper", thread: p.thread, disco: p.disco, code: { ...program, draw: picked("code-draw") } }; };
-const pickSpace = (kept) => { if (!kept || typeof kept !== "object") return; for (const name of SPACE_NAMES) if (typeof kept[name] === "string") pick(name, kept[name]); if (typeof kept.thread === "boolean") $("st-thread").checked = kept.thread; if (typeof kept.disco === "boolean") $("st-disco").setAttribute("aria-pressed", String(kept.disco)); if (kept.code) { pick("code-draw", kept.code.draw); studio.remember(kept.code); } };
+const spacePicked = () => { const { painting: p, program } = studio.looks; return { draw: picked("draw"), solid: p.solid, brush: picked("brush"), sky: p.night ? "night" : "paper", thread: p.thread, disco: p.disco, code: { ...program, draw: picked("code-draw") }, film: filmBox.shape }; };
+const pickSpace = (kept) => { if (!kept || typeof kept !== "object") return; for (const name of SPACE_NAMES) if (typeof kept[name] === "string") pick(name, kept[name]); if (typeof kept.thread === "boolean") $("st-thread").checked = kept.thread; if (typeof kept.disco === "boolean") $("st-disco").setAttribute("aria-pressed", String(kept.disco)); if (kept.code) { pick("code-draw", kept.code.draw); studio.remember(kept.code); } if (kept.film) filmBox.shape = kept.film; };
 const pick = (name, value) => { const r = document.querySelector(`input[name="${name}"][value="${value}"]`); if (r) r.checked = true; };
 
 // ---- small drawing helpers ------------------------------------------------
@@ -1259,7 +1314,7 @@ $("sound-file").addEventListener("change", async (e) => {
 // A frame follows what is heard. In 3D it is the studio that plays. Share link packs the slices and the look into the part
 // of a link after the #, which a browser keeps to itself and does not send to the server; opening such a link draws them again.
 const HOME = "https://misterclarity.github.io/see-your-slop/";
-let playing = null;       // { whole, text, hears(seconds), was, free, frame, sound }: hears gives { at, boxes, words }, what is heard at that moment, where it is drawn, and what the bar says of it
+let playing = null;       // { whole, text, hears(seconds), was, free, frame, sound }: hears gives { at, boxes, name, words }, what is heard at that moment, where it is drawn, the function's name, and what the bar says of it
 const sounding = () => slices.some((s) => s.kind !== "quiet");
 function playButtons() {
   const sound = mode === "sound", space = onStage(), none = space ? (sound ? !studio.slices.length || ["ear", "file"].includes(studio.doing) : !garland || !garland.hung.signs.length) : sound ? !sounding() : !current || !current.ir;
@@ -1291,28 +1346,42 @@ function playAloud({ samples, rate, whole, text = "", hears }) {
   follow();
   playButtons();
 }
+// Where something is drawn: a slice of the sound, or the statement at this place in the text.
+function boxesAt(at) {
+  if (!current) return [];
+  if (!current.places) { current.places = new Map(); for (const b of current.pattern.boxes) if (current.ir ? !b.band : b.glyph === "sound") current.places.set(b.at, [...(current.places.get(b.at) || []), b]); }
+  return current.places.get(at) || [];
+}
+const heardIn = (from) => (seconds) => { const at = from + Math.floor(seconds / SLICE); return { at, boxes: boxesAt(at) }; };
 function playSlices(from, to, whole) {
   if (ear || mode !== "sound" || to <= from) return;
-  playAloud({ samples: synth(slices, { from, to }), whole, hears: (seconds) => { const at = from + Math.floor(seconds / SLICE); return { at, boxes: current ? current.pattern.boxes.filter((b) => b.glyph === "sound" && b.at === at) : [] }; } });
+  playAloud({ samples: synth(slices, { from, to }), whole, hears: heardIn(from) });
 }
-// The tune of the code that is drawn: all of it, or from the motif on that was drawn from this place in the text.
-function playCode(at = null) {
-  if (!current || !current.ir) return;
+const soundLong = () => slices.findLastIndex((s) => s.kind !== "quiet") + 1;      // without the silence at the end
+// The tune of the code that is drawn, and what is heard when: all of it, or from the motif on that was drawn from this place in the text.
+function tuneFrom(at = null) {
+  if (!current || !current.ir) return null;
   const { text, starts } = current, { strands } = (current.woven ??= strandsOf(current.ir)), here = (one) => one.at === at;
   let tune = (current.tune ??= tuneOf(strands));
   if (at !== null && !tune.notes.some(here)) {           // it comes after the five minutes that are played at the most: begin with the function it is in
     const from = strands.findIndex((s) => s.at === at || s.items.some(here));
-    if (from < 0) return;
+    if (from < 0) return null;
     tune = tuneOf(strands, { from });
   }
   const { notes, parts } = tune, found = at === null ? null : notes.find(here), first = found ? Math.floor(found.t / BAR) * BAR : 0;
-  playAloud({
-    samples: soundOf(tune, { from: first }), rate: BAND_RATE, whole: true, text,
+  return {
+    tune, first, text,
     hears: (seconds) => {
       const t = first + seconds / SLICE, one = notes.findLast((n) => n.t <= t) || notes[0], part = parts.findLast((p) => p.from <= t) || parts[0], s = strands[part.of], line = lineOf(starts, s.at ?? one.at);
-      return { at: one.t, boxes: current ? current.pattern.boxes.filter((b) => b.at === one.at && !b.band) : [], words: [s.name || "Outside any function", s.fn ? `Line ${line + 1}: ${text.slice(starts[line], starts[line + 1] ?? text.length).trim()}` : "", part] };
+      return { at: one.t, boxes: boxesAt(one.at), name: s.name || "", words: [s.name || "Outside any function", s.fn ? `Line ${line + 1}: ${text.slice(starts[line], starts[line + 1] ?? text.length).trim()}` : "", part] };
     },
-  });
+  };
+}
+function playCode(at = null) {
+  const found = tuneFrom(at);
+  if (!found) return;
+  const { tune, first, text, hears } = found;
+  playAloud({ samples: soundOf(tune, { from: first }), rate: BAND_RATE, whole: true, text, hears });
   if (tune.cut && at === null) note.textContent = "The first five minutes of its tune are played. To hear what comes later, tap a motif further down and choose Play from here.";
 }
 // While it plays: a frame around what is sounding. It is brought into view when it leaves the screen. For code the bar at the bottom says which function that is, and has a Stop within reach.
@@ -1336,10 +1405,7 @@ for (const kind of ["wheel", "touchmove", "keydown"]) addEventListener(kind, (e)
 $("play").addEventListener("click", () => {
   if (onStage()) { studio.play(); return; }
   if (playing && playing.whole) { stopPlaying(); return; }
-  if (mode !== "sound") { playCode(); return; }
-  let to = slices.length;
-  while (to > 0 && slices[to - 1].kind === "quiet") to--;
-  playSlices(0, to, true);
+  if (mode !== "sound") playCode(); else playSlices(0, soundLong(), true);
 });
 $("tapped-play").addEventListener("click", () => {
   if (playing && !(mode === "sound" && playing.whole)) { stopPlaying(); return; }
@@ -1400,6 +1466,8 @@ function forgetShared() {
 // follows it: after painting, Flat draws the sound that was painted with.
 // What is painted goes on the shelf, which shows below the stage.
 const shelf = openShelf(), studio = createStudio({ $, shelf, changed: paintingChanged, kept: showShelf, busy: playButtons });
+// The part of the Save box that makes films, further down.
+const filmBox = createFilmBox({ $, save: (blob, name) => saveFile(blob, name), making: (on) => saveBox.classList.toggle("making", on), picked: () => saveDraft(), home: HOME });
 function paintingChanged(why) {
   const other = ["kept", "example", "cleared", "back"].includes(why);      // something else is on the stage than a moment ago
   if (other || why === "painted" || why === "link") slices = studio.slices;
@@ -1491,7 +1559,6 @@ function soundView() {
   const strip = $("kept"), before = space ? $("stage") : $("drawing");      // a flat drawing can be very long: there the strip is above it
   if (strip.previousElementSibling !== before) before.after(strip);
   showShelf();
-  saveBtn.textContent = stage ? "Save" : "Save image";
   $("read-hint").textContent = codeInSpace() ? "Step inside and tap a motif to go round it, to see its line and to play from there. To look inside a statement, or to print the pattern on paper, choose Flat."
     : space ? "Every tile, bead and star means what it means in the flat drawing, which is one tap away: choose Flat at the top."
     : sound ? "Read each frame left to right, then down. Tap a medallion or a bead to see its note: a held note is marked whole, from its medallion to its last bead. A long pattern is drawn in sections; on a phone, press and hold a section to keep it."
@@ -2022,21 +2089,36 @@ if (window.claude?.hot?.ready) { window.claude.hot.ready(start); setTimeout(() =
 else start(window.claude?.hot?.data ?? {});
 
 // ---- saving ---------------------------------------------------------------
-// "Save image" opens a box that asks for a donation first and then offers the picture, and the same pattern as a
-// chart to stitch (chart.js). The picture is drawn
+// Save opens a box that asks for a donation first and then offers the picture, a film with sound (filmbox.js), and the
+// same pattern as a chart to stitch (chart.js) or, in 3D, as a model. The picture is drawn
 // again for saving, with larger cells than on screen, so it stays sharp when zoomed into; a long pattern is
 // saved as several images (saveParts in pattern.js). Inside Claude a page may not start a download, so the
 // host's own saving is used where it is offered. Anywhere else the browser downloads the file.
 const saveBox = $("save-box"), saveList = $("save-parts"), saveStatus = $("save-status");
 const count = (n) => n.toLocaleString("en-US");
 let saveFile = null;                                  // (blob, name) -> Promise; set below, once it is known how this place saves
-function shutSave() { if (saveBox.close) saveBox.close(); else saveBox.removeAttribute("open"); }
+function shutSave() { filmBox.close(); if (saveBox.close) saveBox.close(); else saveBox.removeAttribute("open"); }
+// What there is to film (see open in filmbox.js): what Play plays. Null if that is nothing.
+function toFilm() {
+  if (onStage()) {
+    const code = !!studio.program, { lasts, seen } = studio;
+    if (!lasts) return null;
+    return { of: [code ? studio.program : studio.slices, JSON.stringify(seen)], what: `the ${code ? "program plays, and each sign lights up when it is heard" : "painting plays, and grows as it is heard"}${seen.disco ? ", in the disco" : ""}`, name: code ? "code-3d-film" : "sound-painting-film", lasts, round: seen.disco, cut: code && !!studio.program.tune.cut, inside: studio.stage.inside, reel: studio.reel };
+  }
+  const { pattern } = current, code = mode === "sound" ? null : tuneFrom(), lasts = (code ? code.tune.long : mode === "sound" ? soundLong() : 0) * SLICE, hears = code ? code.hears : heardIn(0);
+  if (!lasts) return null;
+  return {
+    of: [pattern], what: `the pattern goes past while its ${code ? "tune plays" : "sound plays"}, with a frame around what is heard`, name: code ? "code-film" : "sound-film", lasts, round: false, cut: !!code && !!code.tune.cut, inside: null,
+    reel: ({ seconds, ...size }) => { stopPlaying(); return scrollReel({ pattern, sound: upTo(code ? twice(soundOf(code.tune)) : synth(slices, { to: soundLong() }), Math.min(seconds, lasts)), hears, whole: seconds >= lasts, font: getComputedStyle(document.documentElement).getPropertyValue("--mono"), ...size }); },
+  };
+}
 function openSave() {
   const space = onStage();
-  if (!saveFile || (space ? (studio.program ? !studio.program.hung.signs.length : !studio.slices.length) : !current)) return;
+  if (!saveFile || (space ? !studio.stage || (studio.program ? !studio.program.hung.signs.length : !studio.slices.length) : !current)) return;
   $("save-flat").hidden = space; $("save-solid").hidden = !space;
   saveStatus.textContent = "";
   if (space) savePainting(); else saveDrawing();
+  filmBox.open(toFilm());
   if (saveBox.showModal) saveBox.showModal(); else { saveBox.classList.add("plain"); saveBox.setAttribute("open", ""); }
   $("h-save").focus();                                // the heading, so that Enter does not follow the first link by accident
 }
@@ -2108,7 +2190,8 @@ function saveDrawing() {
 $("st-save").addEventListener("click", openSave);
 saveBtn.addEventListener("click", openSave);
 $("save-close").addEventListener("click", shutSave);
-saveBox.addEventListener("click", (e) => { if (e.target === saveBox) shutSave(); });      // a tap beside the box closes it
+saveBox.addEventListener("click", (e) => { if (e.target === saveBox && !filmBox.busy) shutSave(); });      // a tap beside the box closes it, but does not end a film in the making
+saveBox.addEventListener("close", () => filmBox.close());      // Escape closes it as well
 if (window.claude?.use) {
   $("kofi").removeAttribute("target");                // inside Claude the viewer opens a plain link outside the page
   window.claude.use("downloads").then((downloads) => {
@@ -2121,7 +2204,7 @@ if (window.claude?.use) {
     const url = URL.createObjectURL(blob), link = document.createElement("a");
     link.href = url; link.download = name; link.hidden = true;
     saveBox.append(link); link.click(); link.remove();          // inside the box: the rest of the page is inert while it is open
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    setTimeout(() => URL.revokeObjectURL(url), 120000);          // some browsers first ask whether it is to be saved at all
   };
   saveBtn.hidden = false;
 }

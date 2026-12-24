@@ -421,13 +421,35 @@ Time is counted as in Sound to draw, in eighths of a second, four to a beat and 
 
 ### Saving a picture
 
-The picture on screen is about 1,200 pixels wide whatever the page width, which is 10 to 30 pixels a cell and as few as 6 for a long file. That is too coarse to zoom into, so Save image draws the pattern again (`saveParts` in `pattern.js`).
+The picture on screen is about 1,200 pixels wide whatever the page width, which is 10 to 30 pixels a cell and as few as 6 for a long file. That is too coarse to zoom into, so saving draws the pattern again (`saveParts` in `pattern.js`).
 
 - **Cell size.** 40 pixels where the whole pattern then fits in one image, less for a longer pattern, and never under 16. At 16 a motif of nine cells is 144 pixels across.
 - **One image's limits.** 36 million pixels and 30,000 on its longest side. The PNG file itself stays small, a few hundred kilobytes, because the picture is flat colour; the limits are for the device that has to open it.
 - **Long patterns.** A pattern that would need cells under 16 pixels is saved as several images at 16, in even shares. Each cut is made in an empty row between two panels where there is one near, and otherwise between two rows of motifs, so no motif is cut through. Each image ends with its own closing grid line.
-- **The donation request.** Save image opens a box that asks for a donation and links to the maker's Ko-fi page, and below that offers the picture. The site has no server, so it cannot know whether a donation was made; the save buttons are there from the start and work either way. The box says how large the picture is. In a browser without `CompressionStream` the picture goes through a canvas, and the limits are lower.
+- **The donation request.** Save opens a box that asks for a donation and links to the maker's Ko-fi page, and below that offers the picture. The site has no server, so it cannot know whether a donation was made; the save buttons are there from the start and work either way. The box says how large the picture is. In a browser without `CompressionStream` the picture goes through a canvas, and the limits are lower.
 - **Inside Claude** the picture is handed to the host to save, and the Ko-fi link is a plain link that the viewer opens outside the page.
+
+### Films
+
+The Save box makes a film with sound of what Play plays (`filmbox.js`): what is on the stage, in its present look, or the flat drawing.
+
+**Drawn, not recorded.** Recording what is on the screen would drop pictures on every device that is busy enough with showing them. So a film is made one picture at a time (`film.js`). It has a reel: how many pictures there are, the whole sound as samples, and a function that draws any picture. Each picture goes to the browser's own encoder (WebCodecs) as soon as it is drawn, and the next one waits for it. A slow device takes longer, and the film is the same. The box says how much is done and how long the rest will take, shows a picture of it now and then, and keeps the screen on.
+
+**The stage as a reel** (`reel` in `studio.js`, `filming` in `stage.js`). Everything that moves on the stage asks one clock what time it is (`clock.js`). For a film that clock is held, and goes on by a thirtieth of a second for each picture. The rest is the Play of the page, only with a silent player that tells the film's time: so what a film shows is what Play shows. The canvas is not seen meanwhile, because at the speed of the making the disco would flicker. Afterwards the size, the view and the beat are what they were. From inside, the view is where the first sound is when the film begins, and goes along. From outside, it is seen from the side and as near as it is seen when the film is made. A film of a painting opens with all of it, which then gives way to the empty room it grows in. In the disco the film goes round a whole number of times, so that it ends where a round ends.
+
+**The flat drawing as a reel** (`scroll.js`). The pattern goes past, a yellow frame goes from motif to motif, and the motif that is heard swells for a moment. The view has to have what is heard in it without rushing after it. While the tune goes down the sheet at a walking pace, the view glides: its way is worked out beforehand, like a thread that is pulled tight between the places it has to pass. Where the tune goes far back, as at the end of a long loop, one view gives way to another, like a page that is turned. If most of the tune is too fast to glide after, the whole film goes page by page, and each page stands still. A page stays for at least nine tenths of a second, so something that is heard only for a moment and far off is not gone after. Of five programs in three styles and four sizes, what is heard was in view for 95% of the time at the worst, and in most of them for more than 99%.
+
+**The file** (`mp4.js`) is written by the page itself: H.264 pictures, or VP9 where a browser has no H.264, 30 a second, full HD in three shapes, with AAC or Opus for the sound, whichever the browser has. The front of the file comes first, so it plays before all of it is loaded. Where a browser can pack pictures and no sound, as Safari before version 26, the sound goes in as it is and the file is a MOV, which Apple's programs and most others take as well.
+
+**What encoders do wrong.** Faults that are known are gone round, and the film is looked over before it is offered:
+
+- The setup of the pictures (`avcC`) can come out broken. It is checked, and if it makes no sense the film is made again with the setup taken from the pictures themselves.
+- Some versions of Safari take the first picture of a canvas over and over. So the finished film is played, unseen, and compared at three places with what was drawn there. If it does not match, it is made again with the points of each picture handed over one by one. A picture is only believed if the browser says which one it is, because some say too early that they have got there. And no film is thrown away: if the second one does not match either, the box says to look at it before saving it.
+- The setup of AAC comes out wrongly wrapped in Safari 26, so it is written here. AAC also begins with a run-up of silence whose length nobody tells: the page decodes the first loud place again and measures it, so the sound is in step to a sample or two. If what was put in is not found there, the next way of packing is taken.
+- How long a packet of sound lasts is read from the packet. WebKit on Linux says it lasts as long as what was put in, which is wrong by a factor of twenty.
+- Pictures may come out late, in another order, or not at all. The tables are written from the times that the pictures carry.
+
+**Inside Claude** a file is handed over to be saved, and a MOV made here is refused. Without an encoder for the sound the box therefore leads to the page itself.
 
 ### A chart to stitch
 
