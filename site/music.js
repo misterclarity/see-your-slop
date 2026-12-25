@@ -15,7 +15,7 @@
 //      only drums.
 //   4. The parts. Where notes, colour and loudness of the music change from one bar to the next, a new phrase begins, also
 //      without a pause.
-import { HIGH_NOTE, LOW_NOTE, SLICE, SoundReader } from "./sound.js";
+import { HIGH_NOTE, LOW_NOTE, SLICE, SoundReader, withConsonants } from "./sound.js";
 
 /** Samples a second that music is read at: half of what a file is decoded to. A slice is a whole number of them. */
 export const READ_RATE = 24000;
@@ -248,16 +248,39 @@ export async function readMusic(samples, { progress = () => {}, rest = () => {} 
 /**
  * Whether a recording is one voice, sung, spoken or whistled, and nothing else. SoundReader (sound.js) reads that better: it
  * knows a breath from a consonant. It is tried on three short pieces of it. In a voice there is mostly one clear note at a
- * time, and either it stops now and then or it goes from note to note without leaps; an instrument played by itself does
+ * time, and next to nothing beside that note and its overtones; that is what gives away a band that plays softly behind a
+ * singer. And a voice stops now and then, or goes from note to note without leaps; an instrument played by itself does
  * neither. `piece(at, many)` gives so many samples from one place on, `rate` a second, and there are `length` of them.
  */
 export async function isVoice(piece, { rate, length, rest = () => {} }) {
-  const long = Math.min(length, 6 * rate), got = [];
-  for (const at of length > 20 * rate ? [0.2, 0.5, 0.8] : length > 7 * rate ? [0, 1] : [0]) { const reader = new SoundReader(rate); got.push(...reader.push(piece(Math.floor(at * (length - long)), long)), ...reader.finish(), null); await rest(); }
-  const all = got.filter(Boolean), sounds = all.filter((s) => s.kind !== "quiet"), alone = sounds.filter((s) => s.kind === "note" && !s.also);
-  let steps = 0, leaps = 0;
-  got.forEach((s, k) => { const was = got[k - 1]; if (s && was && s.kind === "note" && was.kind === "note") { steps++; if (Math.abs(s.note - was.note) > 4) leaps++; } });
-  return sounds.length > 0 && alone.length / sounds.length > 0.6 && ((all.length - sounds.length) / all.length > 0.04 || leaps / Math.max(1, steps) < 0.08);
+  const long = Math.min(length, 6 * rate), beside = besides(rate), share = (n, of) => n / Math.max(1, of), count = { all: 0, sounds: 0, alone: 0, noise: 0, notes: 0, beside: 0, steps: 0, leaps: 0 };
+  for (const at of length > 20 * rate ? [0.2, 0.5, 0.8] : length > 7 * rate ? [0, 1] : [0]) {
+    const samples = piece(Math.floor(at * (length - long)), long), reader = new SoundReader(rate), got = [...reader.push(samples), ...reader.finish()];
+    got.forEach((s, k) => {
+      const was = got[k - 1]; count.all++;
+      if (s.kind !== "quiet") count.sounds++;
+      if (s.kind !== "note") return;
+      if (!s.also) count.alone++;
+      if (was && was.kind === "note") { count.steps++; if (Math.abs(s.note - was.note) > 4) count.leaps++; }
+      const more = beside(samples, k, s.hz); if (more !== null) { count.notes++; count.beside += more; }
+    });
+    count.noise += withConsonants(got).filter((s) => s.kind === "noise").length;
+    await rest();
+  }
+  const quiet = share(count.all - count.sounds, count.all), others = share(count.beside, count.notes), leaps = share(count.leaps, count.steps);
+  if (share(count.alone, count.sounds) <= 0.5 || share(count.noise, count.sounds) >= 0.3 || others >= 0.28 + 0.5 * quiet) return false;      // whoever stops now and then may be in a room that hums
+  return others < 0.16 ? leaps < 0.17 : quiet > 0.04 || leaps < 0.08;
+}
+// Whether something sounds beside a note, 0 to 1: how much of the tones in that slice are no overtones of it. A twentieth is nothing, a fifth is another instrument.
+function besides(rate) {
+  const size = 2 ** Math.round(Math.log2(rate * 0.17)), bin = rate / size, spectrum = transform(size);
+  return (samples, k, hz) => {
+    const mags = spectrum(samples, Math.round((k + 0.5) * SLICE * rate) - size / 2), peaks = []; let most = 0, all = 0, own = 0;
+    for (let i = Math.ceil(47 / bin), end = Math.floor(7030 / bin); i < end; i++) most = Math.max(most, mags[i]);
+    peaksIn(mags, bin, 55, 7000, most * 0.03, peaks);
+    for (const p of peaks) { const h = p.hz / hz, n = Math.round(h); if (n > 12) continue; all += p.strong ** 2; if (n && Math.abs(h / n - 1) < 0.035) own += p.strong ** 2; }
+    return all ? clamp((1 - own / all - 0.03) / 0.17, 0, 1) : null;
+  };
 }
 
 // The note as it is played: the peak nearest to it, set against how the band is tuned.
