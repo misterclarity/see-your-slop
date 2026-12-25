@@ -3,7 +3,8 @@
 // is as smooth on a slow device as on a fast one, only later done. What is in it comes from a reel:
 //
 //   { many, fps, sound, draw(k, g), end() }     how many pictures, how many a second, the sound as samples (RATE a second,
-//                                               one channel), a function that draws picture k, and one that is called at the end
+//                                               one channel, or a list of the left one and the right one), a function that
+//                                               draws picture k, and one that is called at the end
 //
 // There are two: the stage (reel in studio.js) and the flat drawing (scroll.js). The file is written in mp4.js.
 //
@@ -43,8 +44,11 @@ export function twice(samples) {
 
 /** Let a sound die away before this sample, in the last second or so. */
 export function dieAway(samples, end = samples.length) { const long = Math.min(end, RATE * 1.2); for (let i = 0; i < long; i++) samples[end - 1 - i] *= (i / long) ** 2; }
+/** The channels of a sound: the left one and the right one, which are the same if there is only one. */
+export const sides = (sound) => (Array.isArray(sound) ? [sound[0], sound[1] || sound[0]] : [sound, sound]);
 /** So many seconds of a sound, from its start. If that is not all of it, it dies away. */
 export function upTo(samples, seconds) {
+  if (Array.isArray(samples)) return samples.map((one) => upTo(one, seconds));
   const n = Math.round(seconds * RATE);
   if (!(n < samples.length)) return samples;
   const out = samples.slice(0, n);
@@ -63,13 +67,13 @@ async function soundWays() {
   return [...all, { kind: "sowt" }];
 }
 /** The sound, packed: { kind, setup, rate, channels, packets, each, skip, long }, as frontOf in mp4.js wants it, and the packets themselves. */
-async function packSound(sound, stopped) {
-  const about = { rate: RATE, channels: CHANNELS, packets: [], each: 1, skip: 0, long: sound.length, setup: null };
+async function packSound(heard, stopped) {
+  const sound = sides(heard), [{ length }] = sound, about = { rate: RATE, channels: CHANNELS, packets: [], each: 1, skip: 0, long: length, setup: null };
   for (const { kind, config } of await soundWays()) {
     if (kind !== "sowt") { try { return { ...about, kind, ...await encoded(kind, config, sound, stopped) }; } catch (e) { if (e.code === "stopped") throw e; continue; } }
-    for (let at = 0; at < sound.length; at += RATE) {      // as it is, a second at a time
-      const n = Math.min(RATE, sound.length - at), one = new DataView(new ArrayBuffer(n * CHANNELS * 2));
-      for (let i = 0; i < n; i++) { const v = Math.round(Math.max(-1, Math.min(1, sound[at + i])) * 32767); one.setInt16(i * 4, v, true); one.setInt16(i * 4 + 2, v, true); }
+    for (let at = 0; at < length; at += RATE) {      // as it is, a second at a time
+      const n = Math.min(RATE, length - at), one = new DataView(new ArrayBuffer(n * CHANNELS * 2));
+      for (let c = 0; c < CHANNELS; c++) for (let i = 0; i < n; i++) one.setInt16((i * CHANNELS + c) * 2, Math.round(Math.max(-1, Math.min(1, sound[c][at + i])) * 32767), true);
       about.packets.push(new Uint8Array(one.buffer));
     }
     return { ...about, kind };
@@ -82,7 +86,7 @@ function samplesOf(kind, packet) {
   return times * 48 * (form < 12 ? [10, 20, 40, 60][form & 3] : form < 16 ? [10, 20][form & 1] : [2.5, 5, 10, 20][form & 3]);
 }
 async function encoded(kind, config, sound, stopped) {
-  const packets = [];
+  const packets = [], [{ length }] = sound;
   let failed = null, head = null;
   const encoder = new AudioEncoder({
     output(chunk, more) {
@@ -95,11 +99,11 @@ async function encoded(kind, config, sound, stopped) {
   });
   try {
     encoder.configure(config);
-    const most = sound.length + 4096, piece = RATE / 2;      // a little silence behind it pushes the last of the sound out of the encoder
+    const most = length + 4096, piece = RATE / 2;      // a little silence behind it pushes the last of the sound out of the encoder
     for (let at = 0; at < most && !failed; at += piece) {
       if (stopped()) throw wrong("stopped");
-      const n = Math.min(piece, most - at), data = new Float32Array(n * CHANNELS), some = sound.subarray(at, at + n);
-      for (let c = 0; c < CHANNELS; c++) data.set(some, c * n);
+      const n = Math.min(piece, most - at), data = new Float32Array(n * CHANNELS);
+      for (let c = 0; c < CHANNELS; c++) data.set(sound[c].subarray(at, at + n), c * n);
       const one = new AudioData({ format: "f32-planar", sampleRate: RATE, numberOfFrames: n, numberOfChannels: CHANNELS, timestamp: Math.round(at / RATE * 1e6), data });
       encoder.encode(one); one.close();
       await room(encoder, 8, () => failed);
@@ -107,10 +111,10 @@ async function encoded(kind, config, sound, stopped) {
     if (!failed) await encoder.flush();
   } finally { if (encoder.state !== "closed") encoder.close(); }
   const each = packets.length ? samplesOf(kind, packets[0]) : 0, holds = packets.length * each;
-  if (failed || holds < sound.length || holds > sound.length + 4096 * 4) throw wrong("sound", String(failed || `${holds} samples for ${sound.length}`));      // some of it is missing, or there is more than there can be
+  if (failed || holds < length || holds > length + 4096 * 4) throw wrong("sound", String(failed || `${holds} samples for ${length}`));      // some of it is missing, or there is more than there can be
   if (kind === "Opus") { const skip = head && head.length >= 12 ? head[10] | head[11] << 8 : 312; return { packets, each, skip, setup: skip }; }
   // What a browser hands out as the setup of AAC can be wrong (Safari 26, WebKit bug 302253), so it is made here.
-  const setup = aacSetup(RATE, CHANNELS), late = await runUp({ setup, packets, each }, sound);
+  const setup = aacSetup(RATE, CHANNELS), late = await runUp({ setup, packets, each }, sound[0]);
   if (late === false) throw wrong("sound", "it does not sound like what was put in");
   return { packets, each, setup, skip: late ?? (/apple/i.test(navigator.vendor || "") ? 2112 : 1024) };
 }

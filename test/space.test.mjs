@@ -8,7 +8,7 @@ import { EYE, FARTHEST, NEAR, Path, ROAM, STEPS, STITCH, aim, distanceOf, eyeOf,
 import { SOLIDS, TOGETHER, partsOf, symbolsOf } from '../site/solid.js';
 import { NIGHT, lightOf } from '../site/night.js';
 import { beamsOf, evenly, shareFor, shareOut, timeOf } from '../site/disco.js';
-import { Go, MOST, REST, blank, inLook, join, packPainting, takeBack, trimmed, unpackPainting } from '../site/painting.js';
+import { Go, LONGEST, MOST, REST, blank, inLook, join, packPainting, takeBack, trimmed, unpackPainting } from '../site/painting.js';
 import { glbOf, sizeOf, stlOf, zipOf } from '../site/model.js';
 import { example } from '../site/example.js';
 
@@ -351,8 +351,47 @@ SOLIDS.forEach((name, look) => {
   check(told(takeBack(three)) === told(both) && told(takeBack(takeBack(three))) === told(join(b, takeBack(e))) && takeBack(takeBack(takeBack(takeBack(three)))).slices.length === 0 && takeBack(blank()).slices.length === 0, 'painting: undo takes back one stroke at a time, down to nothing');
   check(join(blank(), b).slices.length === b.slices.length && told(join(b, blank())) === told(b), 'painting: joining nothing changes nothing');
   check(new Set(inLook(three, 2).looks).size === 1 && three.looks.includes(0), 'painting: all strokes in one pattern, and the painting before it is left as it was');
-  const full = trimmed(paint(made([...times(MOST - 3, () => note()), ...times(9, quiet), ...times(9, () => note())])));
-  check(MOST === MAX_SLICES && full.slices.length === MOST - 3 && full.eyes.length === MOST - 3, 'painting: at most two minutes, cut at the end of a stroke', full.slices.length);
+  const much = (most) => paint(made([...times(most - 3, () => note()), ...times(9, quiet), ...times(9, () => note())])), full = trimmed(much(LONGEST)), some = trimmed(much(MOST), MOST);
+  check(LONGEST === 5 * MOST && full.slices.length === LONGEST - 3 && full.eyes.length === LONGEST - 3, 'painting: at most ten minutes, cut at the end of a stroke', full.slices.length);
+  check(MOST === MAX_SLICES && some.slices.length === MOST - 3 && trimmed(much(MOST)).slices.length === MOST + 15, 'painting: or, for a link, at most two', some.slices.length);
+}
+
+// ---- a song: it has parts that begin without a rest, and can be longer than there is room for in one place
+{
+  const song = (n, part = 64) => made(times(n, (k) => note(57 + (k >> 2) * 5 % 12, { ...(k % part === 0 && k ? { opens: true } : {}), ...(k % 4 === 0 && k % part ? { again: true } : {}), ...(k % 4 === 0 ? { beat: true } : {}) })));
+  const long = song(1920), eyes = wander(long), strokes = strokesOf({ slices: long, eyes, looks: long.map(() => 0) }), stands = [...new Set(strokes.map((s) => String(s.stand)))], places = stands.map((s) => s.split(',').map(Number));
+  check(strokes.length === 30 && strokes.every((s, n) => s.from === n * 64 && !s.on), 'song: each part is a stroke of its own', strokes.length);
+  check(places.length > 2 && same(places[0], [0, 0, 0]) && places.every((p) => p.every((v) => Math.abs(v) <= ROAM)) && places.slice(1).every((p, i) => Math.hypot(...p.map((v, q) => v - places[i][q])) === ROAM), 'song: when it is full all round, it goes on around the place next to that', places);
+  const laps = places.map((_, i) => strokes.filter((s) => String(s.stand) === stands[i]).reduce((sum, s) => sum + pathOf(s.slices, s.eyes, s.nth).n, 0) * STITCH / (2 * Math.PI * 5));
+  check(laps.slice(0, -1).every((n) => n > 4 && n < 7), 'song: that is after some five times round', laps);
+  check(strokes.every((s) => s.eyes.every((e) => same(standOf(e), s.stand))) && same(wander(song(300)).map(standOf).filter((p) => p.some(Boolean)), []), 'song: each stroke is seen from one place, and a short one has only one');
+  // laid out, two strokes in one place do not cover each other: their middles lie at least a ribbon's half width apart, but for one that goes round above
+  const spots = strokes.slice(0, 8).map((s) => { const p = pathOf(s.slices, s.eyes, s.nth); return times(Math.floor(p.n / 12), (k) => [p.at[k * 36], p.at[k * 36 + 1], p.at[k * 36 + 2]].map((v, q) => v - EYE[q])); });
+  let close = 0, all = 0;
+  spots.forEach((a, i) => spots.slice(i + 1).forEach((b) => a.forEach((p) => { all++; if (b.some((q) => angle(p.map((v) => v / Math.hypot(...p)), q.map((v) => v / Math.hypot(...q))) < 5)) close++; })));
+  check(close / all < 0.03, 'song: its parts hang beside each other', close / all);
+
+  // painted with: where a part begins without a rest, its star lies where the eye is, and not on the end of the part before it
+  const gaze = (k) => facing(k * 1.6 - 60, 6 * Math.sin(k / 9)), live = { slices: song(128), eyes: times(128, gaze), looks: times(128, () => 0) }, [, two] = strokesOf(live), end = pathOf(live.slices.slice(0, 64), live.eyes.slice(0, 64), 0), laid = pathOf(two.slices, two.eyes, 1, { on: two.on }), back = pathOf(two.slices, two.eyes, 1);
+  const way = (p, i) => [p.at[i * 3] - EYE[0], p.at[i * 3 + 1] - EYE[1], p.at[i * 3 + 2] - EYE[2]].map((v, _, a) => v / Math.hypot(...a)), begins = angle(way(laid, 0), aim(gaze(64)));
+  check(two.on === true && begins < 6 && angle(way(back, 0), aim(gaze(64))) > 10 && angle(way(laid, 8), way(end, end.n - 4)) > 2, 'song: painted without a rest, the star of the next part lies where the eye is', [two.on, begins, angle(way(back, 0), aim(gaze(64)))]);
+  const apart = strokesOf({ ...live, eyes: live.eyes.map((e, k) => (k < 64 ? e : [...e, 10, 0, 0])) })[1].on, jump = strokesOf({ ...live, eyes: live.eyes.map((e, k) => (k < 64 ? e : facing(k * 1.6 + 30, 0))) })[1].on, rest = strokesOf({ ...live, slices: made(live.slices.map((s, k) => (k > 55 && k < 64 ? quiet() : s))) })[1].on;
+  check(!apart && !jump && !rest, 'song: but one that is painted elsewhere, or after a rest, sets out as ever', [apart, jump, rest]);
+  const again = pathOf(two.slices, two.eyes, 1, { on: true }).lay(two.slices, two.eyes, { on: false });
+  check(again.n === back.n && back.at.slice(0, back.n * 3).every((v, i) => v === again.at[i]), 'song: a path that is laid again after a rest is laid anew');
+  const keyed = partsOf(two, levelsOf(live.slices), {}), plain = partsOf({ ...two, on: false }, levelsOf(live.slices), {});
+  check(keyed.length === plain.length && keyed.every((p, i) => p.key !== plain[i].key), 'song: a part that is laid otherwise is another shape');
+  // struck again: a note that is the same as before is a medallion of its own
+  check(symbolsOf(two, levelsOf(live.slices)).filter((o) => o.kind === 'medal').length === 16, 'song: a note that is struck again is a symbol again', symbolsOf(two, levelsOf(live.slices)).map((o) => o.kind[0]).join(''));
+
+  // kept, and as a link
+  const marks = (p) => p.slices.map((s) => (s.again ? 'a' : '') + (s.opens ? 'o' : '') + (s.beat ? 'b' : '') || '.').join(' '), p = { slices: long, eyes, looks: long.map((_, k) => (k < 640 ? 0 : 2)) };
+  const link = unpackPainting(packPainting(p)), kept = unpackPainting(packPainting(p, { whole: true, night: true, disco: true, thread: false }));
+  check(link && !link.disco && !link.night && link.slices.length === MOST && marks(link) === marks({ slices: long.slice(0, MOST) }) && strokesOf(link).length === 15, 'link: a song keeps its parts, its beat and what is struck again, for two minutes', link && [link.slices.length, strokesOf(link).length]);
+  check(kept && kept.slices.length === 1920 && marks(kept) === marks(p) && same(strokesOf(kept).map((s) => [s.from, s.to, s.look, s.stand]), strokes.map((s) => [s.from, s.to, s.from < 640 ? 0 : 2, s.stand])) && same(kept.eyes, eyes) && kept.night && kept.disco && !kept.thread, 'kept: all of a long one, as it is', kept && kept.slices.length);
+  const ten = packPainting({ slices: song(LONGEST), eyes: wander(song(LONGEST)), looks: times(LONGEST, () => 1) }, { whole: true });
+  check(ten.length < 60000 && unpackPainting(ten).slices.length === LONGEST && unpackPainting(ten.slice(0, ten.length >> 1)) === null, 'kept: ten minutes fit', ten.length);
+  check(takeBack(p).slices.length === 29 * 64 && takeBack(takeBack(p)).slices.length === 28 * 64, 'song: undo takes back one part at a time');
 }
 
 // ---- a painting as a link
@@ -393,13 +432,13 @@ SOLIDS.forEach((name, look) => {
   // seen in the disco, in the room and by night
   const discos = [[{ disco: true }, old], [{ disco: true, night: true }, old], [{ disco: true, night: true, thread: false }, apart], [{ night: true }, apart]].map(([how, p]) => [how, p, unpackPainting(packPainting(p, how))]);
   check(discos.every(([how, p, got]) => got && got.disco === !!how.disco && got.night === !!how.night && got.thread === (how.thread !== false) && seenOf(got) === seenOf(p) && same(eyesSeen(got), eyesSeen(p))) && kept.disco === false && packPainting(old, { disco: true }).length <= OLD_LINK.length + 1, 'link: a painting that is seen in the disco opens there, and one made earlier does not', discos.map(([, , got]) => got && [got.disco, got.night, got.thread]));
-  check(['Q', 'MI', 'MQ', 'MU'].every((head) => unpackPainting(head + OLD_LINK.slice(head.length)) === null), 'link: one that asks for what is not known yet opens nothing');
+  check(['U', 'MQ', 'MU', 'MY'].every((head) => unpackPainting(head + OLD_LINK.slice(head.length)) === null), 'link: one that asks for what is not known yet opens nothing');
   // what is not a painting
   let opened = 0, threw = 0;
   const good = packPainting(p);
-  for (const text of ['', 'E', 'EA', '!!!', good.slice(0, good.length >> 1), good + '*', 'A'.repeat(13000), null, undefined, 7]) { try { if (unpackPainting(text)) opened++; } catch { threw++; } }
+  for (const text of ['', 'E', 'EA', '!!!', good.slice(0, good.length >> 1), good + '*', 'A'.repeat(61000), null, undefined, 7]) { try { if (unpackPainting(text)) opened++; } catch { threw++; } }
   check(opened === 0 && threw === 0, 'link: one that is cut short or is none opens nothing, and breaks nothing', [opened, threw]);
-  for (let n = 0; n < 3000; n++) { const text = (n % 3 ? 'E' : ['IA', 'IQ', 'JA', 'JQ', 'KA', 'KQ', 'LA', 'LQ', 'ME', 'Mk', 'NE', 'OE', 'Pk'][pick(13)]) + times(pick(60), () => ALPHABET[pick(62)] || 'a').join(''); try { const got = unpackPainting(text); if (got) { const list = parts(got); if (list.some((one) => one.build().at.some((v) => !Number.isFinite(v)))) threw++; } } catch { threw++; } }
+  for (let n = 0; n < 3000; n++) { const text = (n % 3 ? 'E' : ['IA', 'IQ', 'JA', 'JQ', 'KA', 'KQ', 'LA', 'LQ', 'ME', 'Mk', 'NE', 'OE', 'Pk', 'MI', 'NM', 'QA', 'QI', 'TM'][pick(18)]) + times(pick(60), () => ALPHABET[pick(62)] || 'a').join(''); try { const got = unpackPainting(text); if (got) { const list = parts(got); if (list.some((one) => one.build().at.some((v) => !Number.isFinite(v)))) threw++; } } catch { threw++; } }
   check(threw === 0, 'link: whatever letters it holds, it opens as a painting that can be drawn, or not at all', threw);
 }
 

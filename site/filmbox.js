@@ -77,6 +77,7 @@ export function createFilmBox({ $, save, making = () => {}, picked = () => {}, h
     const g = peek.getContext("2d");
     let peeked = -1e9, poster = null, times = 0;
     try {
+      await of.fetch();
       const made = await makeFilm({
         open: () => { times++; return of.reel({ width, height, fps: FPS, inside, seconds }); }, width, height, signal: mine.signal,
         progress(done, left) {
@@ -141,7 +142,8 @@ export function createFilmBox({ $, save, making = () => {}, picked = () => {}, h
      *   name       what the file is to be called, without its ending
      *   lasts      how many seconds it plays; round: whether it then begins again; cut: whether there would be more to play
      *   inside     whether it is seen from inside now; null if there is no inside
-     *   reel       gives the reel of the film: ({ width, height, fps, inside, seconds })
+     *   fetch      fetches what is needed for it first: a promise, or null if it is all there
+ *   reel       gives the reel of the film: ({ width, height, fps, inside, seconds })
      */
     open(next) {
       subject = next; say(""); box.hidden = !next;

@@ -320,7 +320,7 @@ function ornament(shape, path, p, key) {
  * far it reaches from there, in metres.
  *   path   the Path of the stroke, if it has been laid already
  */
-export function symbolsOf(stroke, levels, path = pathOf(stroke.slices, stroke.eyes, stroke.nth)) {
+export function symbolsOf(stroke, levels, path = pathOf(stroke.slices, stroke.eyes, stroke.nth, { on: stroke.on })) {
   const small = SOLIDS[stroke.look] === "ornaments", stand = stroke.stand || [0, 0, 0];
   return piecesOf(stroke, path, levels, new Set()).filter((p) => p.kind !== "quiet").map((p) => {
     const f = standAt(path, p.x + p.w / 2), lift = p.kind === "bead" ? liftOf(p) : 0, out = small ? 0 : p.kind === "bead" ? 0.6 : 1.2;      // blocks stand out from the cloth or the string; an ornament has its middle on it
@@ -342,7 +342,7 @@ export function symbolsOf(stroke, levels, path = pathOf(stroke.slices, stroke.ey
  *   thread   whether a thin black thread leads from one sound to the next in stitches and ornaments. The string of a sound that is held is always there
  *   path     the Path of the stroke, if it has been laid already
  */
-export function partsOf(stroke, levels, { beats = new Set(), closed = true, thread = true, path = pathOf(stroke.slices, stroke.eyes, stroke.nth, { closed }) } = {}) {
+export function partsOf(stroke, levels, { beats = new Set(), closed = true, thread = true, path = pathOf(stroke.slices, stroke.eyes, stroke.nth, { closed, on: stroke.on }) } = {}) {
   const pieces = piecesOf(stroke, path, levels, beats), key = keyOf(stroke), many = stroke.slices.length, look = SOLIDS[stroke.look] || SOLIDS[0], woven = look === "ribbon", parts = [];
   // The path is laid as if the painter had stood at the start. The finished shape is set down where they did.
   const stand = (stroke.stand || []).map((v) => v * STITCH), moved = stand.some((v) => v !== 0), there = (shape) => { if (moved) { for (let i = 0; i < shape.at.length; i++) shape.at[i] += stand[i % 3]; for (const one of shape.crowd) one.at = one.at.map((v, q) => v + stand[q]); } return shape; };

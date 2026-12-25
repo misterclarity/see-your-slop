@@ -949,5 +949,26 @@ const written = {};
   check([...three].join('') === '123001230012300' && [...cut].join('') === '1212', 'rounds: the samples again and again, each round as long as it should be', [[...three], [...cut]]);
 }
 
+{ // the marks of music (music.js): what is struck again, a new part without a pause, and the beat
+  const one = (note, n, marks = {}) => Array.from({ length: n }, (_, k) => ({ kind: 'note', note, hz: 440 * 2 ** ((note - 69) / 12), db: -14, bright: 1, ...(k ? {} : marks) })), still = (n) => Array.from({ length: n }, () => ({ kind: 'quiet' })), list = (...parts) => parts.flat().map((s, index) => ({ ...s, index }));
+  const song = list(one(60, 4, { beat: true }), one(60, 4, { again: true, beat: true }), one(64, 4), still(2), one(64, 2), one(67, 4, { opens: true, beat: true }), one(67, 4), still(6), one(60, 2)), events = eventsOf(song, { from: 0, to: 12 });
+  check(events.map((e) => `${e.note}x${e.n}`).join(' ') === '60x4 60x4 64x4', 'marks: a note that is struck again is another sound', events);
+  check(phrasesOf(song).map((p) => `${p.from}-${p.to}`).join(' ') === '0-16 16-24 30-32', 'marks: a new part is a phrase of its own, without a pause before it', phrasesOf(song));
+  check(String(soundAround(song, 2)) === '0,4' && String(soundAround(song, 6)) === '4,8' && String(soundAround(song, 18)) === '16,24' && String(soundAround(song, 14)) === '14,16', 'marks: a sound goes from where it is struck to where it is struck again', [2, 6, 18, 14].map((k) => soundAround(song, k)));
+  const long = list(...Array.from({ length: 24 }, (_, k) => [...one(60 + k % 5, 1, { beat: true }), ...one(60 + k % 5, k % 2 ? 3 : 4)])), beat = beatOf(long);
+  check(beat && beat.beats.length === 24 && beat.beats.every((k) => long[k].beat) && beat.bpm === 106 && beat.steady === 1, 'marks: a beat that was found in the recording is the beat', beat && [beat.bpm, beat.period, beat.beats.length]);
+  check(beatOf(list(one(60, 1, { beat: true }), one(62, 3), one(64, 2, { beat: true }))) === null, 'marks: two beats are none');
+  const drawn = drawSound(song, { width: 60 });
+  check(drawn.boxes.filter((b) => b.glyph === 'sound' && b.h === 9).length === 6 && drawn.stats.phrases === 3, 'marks: and so it is drawn', [drawn.boxes.filter((b) => b.glyph === 'sound' && b.h === 9).length, drawn.stats.phrases]);
+  // as a link: each look has a version with marks, with chords and without
+  const read = (l) => l.map((s) => `${s.kind[0]}${s.note ?? ''}${s.again ? 'a' : ''}${s.opens ? 'o' : ''}${s.beat ? 'b' : ''}${(s.also || []).join('+')}`).join(' '), rich = song.map((s, k) => (s.kind === 'note' && k % 3 === 0 ? { ...s, also: [s.note + 7] } : s)), firsts = [];
+  for (const [l, look] of [[song, 'line'], [song, 'woven'], [rich, 'line'], [song, 'ribbon'], [rich, 'ribbon']]) { const text = packSound(l, { look }), back = unpackSound(text); firsts.push('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'.indexOf(text[0]) >> 2); check(back && back.look === look && read(back.slices) === read(l) && packSound(back.slices, { look }) === text, `marks: they are in a link too, ${look}`, back && read(back.slices)); }
+  check(firsts.join() === '5,5,6,7,8' && unpackSound('k' + packSound(song).slice(1)) === null, 'marks: and it says so in its version', firsts);
+  const noisy = list([{ kind: 'noise', sign: 0, db: -10, beat: true, again: true }], one(60, 3)), back = unpackSound(packSound(noisy)).slices;
+  check(back[0].beat && back[0].again && !back[0].opens && !back[1].beat, 'marks: a drum can have them', back[0]);
+  const late = Array.from({ length: 700 }, (_, index) => ({ ...one(60, 1)[0], index }));
+  check(sayAt(late, 480, levelsOf(late))[1].endsWith('1:00 minutes in.') && sayAt(late, 580, levelsOf(late))[1].endsWith('1:12 minutes in.') && sayAt(late, 472, levelsOf(late))[1].endsWith('59 seconds in.'), 'words: after a minute, the minutes are said', [480, 580, 472].map((k) => sayAt(late, k, levelsOf(late))[1]));
+}
+
 console.log(fails ? `sound: ${fails} FAILED` : 'sound: all passed');
 process.exit(fails ? 1 : 0);

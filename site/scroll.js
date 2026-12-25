@@ -2,7 +2,7 @@
 // heard, and the motif swells for a moment. It is drawn on a canvas from the cells of the pattern.
 
 import { IMAGE_PALETTE, renderIndexed } from "./pattern.js";
-import { RATE } from "./film.js";
+import { RATE, sides } from "./film.js";
 
 const TALL = 40;                              // so many rows of cells are drawn in one go and kept
 const INK = "#262426", SHEET = "#fffdf8", PAPER = "#f3efe6", YELLOW = "#e9c438";
@@ -93,12 +93,12 @@ export function viewOf(events, { since, until, high, most, fast }) {
 /**
  * The reel of a flat drawing.
  *   pattern   { w, h, cells, boxes }, as buildPattern or drawSound gives it
- *   sound     what is heard, RATE samples a second, from its first moment to its last
+ *   sound     what is heard, RATE samples a second, from its first moment to its last. One channel, or a list of two
  *   hears     what is heard at a moment, in seconds: { at, boxes, name }: which one it is, where it is drawn, and what is written below
  *   whole     whether the sound comes to its own end; otherwise the film fades out
  */
 export function scrollReel({ pattern, sound, hears, whole = true, width, height, fps, font }) {
-  const LEAD = 0.5, REST = whole ? 1 : 0, seconds = sound.length / RATE, many = Math.round((LEAD + seconds + REST) * fps);
+  const LEAD = 0.5, REST = whole ? 1 : 0, seconds = sides(sound)[0].length / RATE, many = Math.round((LEAD + seconds + REST) * fps);
   // The cells are as large as the width allows, and there is always a little paper around them. Of a drawing that goes past quickly they are smaller, so that more of it is in view.
   const margin = Math.round(Math.min(width, height) * 0.045), full = clamp(Math.floor((width - margin * 2) / pattern.w), 1, 40), cell = clamp(Math.floor(height / (pattern.h / seconds * 2)), Math.ceil(full * 0.62), full);
   const left = Math.round((width - pattern.w * cell) / 2), long = pattern.h * cell, most = Math.max(0, long + margin * 2 - height), down = margin + Math.max(0, Math.round((height - long - margin * 2) / 2));      // a short one stands in the middle
@@ -125,8 +125,7 @@ export function scrollReel({ pattern, sound, hears, whole = true, width, height,
     events.push({ t: k / 40, from: down + (near ? from : first.y) * cell, to: down + (near ? to : first.y + first.h) * cell });
   }
   const view = viewOf(events, { since: -LEAD, until: seconds + REST, high: height, most, fast: cell * 20 });
-  const all = new Float32Array(Math.round(many / fps * RATE));
-  all.set(sound.subarray(0, Math.min(sound.length, all.length)), Math.round(LEAD * RATE));
+  const padded = (one) => { const out = new Float32Array(Math.round(many / fps * RATE)), at = Math.round(LEAD * RATE); out.set(one.subarray(0, Math.min(one.length, out.length - at)), at); return out; }, all = Array.isArray(sound) ? sound.map(padded) : padded(sound);
   let was = null, since = 0, other = null;
   // The sheet as it is seen from `top` on, with a frame around what is heard.
   const sheet = (g, top, now, t) => {

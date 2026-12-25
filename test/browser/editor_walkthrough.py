@@ -798,7 +798,7 @@ with sync_playwright() as pw:
       note: document.getElementById('note').textContent, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       layout: !document.getElementById('opt-layout').hidden && !document.getElementById('opt-layout').open,
       look: !document.getElementById('opt-look').hidden, play: !document.getElementById('play').hidden && document.getElementById('play').disabled && document.getElementById('sound-share').disabled })""")
-    check(shown == {"mode": "sound", "read": True, "style": True, "guide": True, "notes": 75, "note": "Make a sound above to see its pattern.", "overflow": 0, "layout": True, "look": True, "play": True}, "sound: the page opens on Sound to draw, with its own reading guide and, folded on a phone, its layout", shown)
+    check(shown == {"mode": "sound", "read": True, "style": True, "guide": True, "notes": 75, "note": "Open a sound file or make a sound above to see its pattern.", "overflow": 0, "layout": True, "look": True, "play": True}, "sound: the page opens on Sound to draw, with its own reading guide and, folded on a phone, its layout", shown)
     ear.click("#mic-start")
     ear.wait_for_selector("#mic-stop:not([hidden])", timeout=15000)
     ear.wait_for_function("() => /Listening, \\d/.test(document.getElementById('sound-status').textContent)", timeout=15000)
@@ -820,6 +820,17 @@ with sync_playwright() as pw:
     ear.mouse.click(img["x"] + cell * 29.5, img["y"] + cell * 10.5)
     bead = ear.evaluate("() => ({ what: document.getElementById('tapped-what').textContent, text: document.getElementById('tapped-text').textContent, marks: document.querySelectorAll('#pattern .mark').length, at: (() => { const m = document.querySelector('#pattern .mark'); return [parseFloat(m.style.left), parseFloat(m.style.width)]; })() })")
     check(bead["what"] == "The note A3, held 0.5 seconds: bead 2 of 3" and bead["marks"] == 1 and bead["at"] == whole[:2] and "sound." not in bead["text"], "sound: tapping a bead says it is the same note going on, and marks the same whole note", bead)
+    # what was tapped plays by itself: a frame of its own goes with it, and the sound goes out through the browser's player
+    check(ear.is_visible("#tapped-play") and ear.inner_text("#tapped-play") == "Play this" and ear.is_enabled("#play"), "play: a drawing can be played, and so can the sound that was tapped")
+    ear.click("#tapped-play")
+    ear.wait_for_selector("#pattern .mark.now", timeout=5000)
+    part = ear.evaluate("() => ({ label: document.getElementById('tapped-play').textContent, whole: document.getElementById('play').textContent, marks: document.querySelectorAll('#pattern .mark.now').length, tapped: document.querySelectorAll('#pattern .mark:not(.now)').length })")
+    check(part == {"label": "Stop", "whole": "Play", "marks": 1, "tapped": 1}, "play: the tapped sound plays, with a frame of its own beside that of the tapped note", part)
+    ear.wait_for_function("() => window.__player.kinds.length > 0", timeout=5000)
+    how = ear.evaluate("() => window.__player")
+    check(how["asked"] == 1 and how["started"] == 1 and how["sources"] == 0 and how["kinds"][0].startswith("audio/wav ") and int(how["kinds"][0].split()[1]) == 44 + 4 * 6000 * 2,
+          "play: the sound goes out as a sound file through the browser's own player, half a second for a note four slices long", how)
+    ear.wait_for_function("() => document.getElementById('tapped-play').textContent === 'Play this' && !document.querySelector('#pattern .mark.now')", timeout=8000)
     ear.mouse.click(img["x"] + cell * 8.5, img["y"] + cell * 10.5)
     check(ear.inner_text("#tapped-what") == "A phrase", "sound: tapping the star says how long the phrase is", ear.inner_text("#tapped-text"))
     ear.click("#tapped-close")
@@ -838,10 +849,10 @@ with sync_playwright() as pw:
     check(ear.is_visible("#mic-start") and not ear.is_visible("#mic-stop") and not ear.is_visible("#live"), "sound: switching to code stops the listening")
     # the same tune as a file gives the same notes, every time
     ear.set_input_files("#sound-file", str(tune))
-    ear.wait_for_function("() => document.getElementById('sound-status').textContent.startsWith('Read ')", timeout=30000)
+    ear.wait_for_function("() => / is open\\./.test(document.getElementById('sound-status').textContent)", timeout=30000)
     ear.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0 && document.getElementById('drawing').hidden", timeout=20000)
     filed = ear.evaluate("() => ({ status: document.getElementById('sound-status').textContent, stats: [...document.querySelectorAll('#stats li')].map((li) => li.textContent), clear: !document.getElementById('sound-clear').hidden })")
-    check(filed["status"] == "Read 8.8 seconds from tune.wav." and filed["stats"] == ["8.8seconds", "2phrases", "7notes", "A3 to A4lowest and highest note"] and filed["clear"], "sound: a sound file is read into the same notes", filed)
+    check(filed["status"] == "tune.wav is open. Play plays the file itself, and a yellow frame goes along. Tap a symbol to play it from there." and ear.is_checked("#read-voice") and ear.inner_text("#song-name") == "tune.wav, 0:09" and filed["stats"] == ["8.8seconds", "2phrases", "7notes", "A3 to A4lowest and highest note"] and filed["clear"], "sound: a sound file is read into the same notes", filed)
     # the layout: each choice redraws the pattern, the first choices give the plain one back, and the choices are kept
     SEEN = """async () => {
       await new Promise((done) => setTimeout(done, 150));
@@ -876,7 +887,7 @@ with sync_playwright() as pw:
     kept = ear.evaluate("() => ['teeth', 'align', 'spacing', 'between', 'margin'].map((name) => document.querySelector(`input[name=${name}]:checked`).value).join(' ')")
     check(kept == "around justify 1.5 2 0", "layout: the choices are still there after the page is loaded again", kept)
     ear.set_input_files("#sound-file", str(tune))
-    ear.wait_for_function("() => document.getElementById('sound-status').textContent.startsWith('Read ')", timeout=30000)
+    ear.wait_for_function("() => / is open\\./.test(document.getElementById('sound-status').textContent)", timeout=30000)
     ear.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0", timeout=20000)
     again = ear.evaluate(SEEN)
     check(again["hash"] == dressed["hash"], "layout: the same sound with the same choices gives the same picture")
@@ -895,18 +906,8 @@ with sync_playwright() as pw:
     ear.mouse.click(img["x"] + cell * 21.5, img["y"] + cell * 18.5)
     check(ear.inner_text("#tapped-what").startswith("The note A3, held"), "woven: tapping a medallion still names its note", ear.inner_text("#tapped-what"))
 
-    # playing back: Play turns into Stop, a frame follows the sound, and a tapped sound plays by itself
-    check(ear.is_visible("#tapped-play") and ear.inner_text("#tapped-play") == "Play this" and ear.is_enabled("#play"), "play: a drawing can be played, and so can the sound that was tapped")
-    ear.click("#tapped-play")
-    ear.wait_for_selector("#pattern .mark.now", timeout=5000)
-    part = ear.evaluate("() => ({ label: document.getElementById('tapped-play').textContent, whole: document.getElementById('play').textContent, marks: document.querySelectorAll('#pattern .mark.now').length, tapped: document.querySelectorAll('#pattern .mark:not(.now)').length })")
-    # in the woven look on a page 40 cells wide this note runs on to a second line, so the tapped note has a frame on each
-    check(part == {"label": "Stop", "whole": "Play", "marks": 1, "tapped": 2}, "play: the tapped sound plays, with a frame of its own beside those of the tapped note", part)
-    ear.wait_for_function("() => window.__player.kinds.length > 0", timeout=5000)
-    how = ear.evaluate("() => window.__player")
-    check(how["asked"] == 1 and how["started"] == 1 and how["sources"] == 0 and how["kinds"][0].startswith("audio/wav ") and int(how["kinds"][0].split()[1]) == 44 + 4 * 6000 * 2,
-          "play: the sound goes out as a sound file through the browser's own player, half a second for a note four slices long", how)
-    ear.wait_for_function("() => document.getElementById('tapped-play').textContent === 'Play this' && !document.querySelector('#pattern .mark.now')", timeout=8000)
+    # playing back: Play turns into Stop, and a frame follows the sound
+    check(ear.inner_text("#tapped-play") == "Play from here" and ear.locator("#pattern .mark:not(.now)").count() == 2, "play: what was tapped in a file is where it can be played from; in this look the note runs on to a second line, and has a frame on each")
     ear.click("#tapped-close")
     ear.click("#play")
     ear.wait_for_selector("#pattern .mark.now", timeout=5000)
@@ -980,7 +981,7 @@ with sync_playwright() as pw:
     check(guest.inner_text("#play") == "Play" and guest.locator("#pattern .mark.now").count() == 0, "play: and Stop ends that too")
     guest.evaluate("() => { window.__refuse = false; }")
     guest.set_input_files("#sound-file", str(tune))
-    guest.wait_for_function("() => document.getElementById('sound-status').textContent.startsWith('Read ')", timeout=30000)
+    guest.wait_for_function("() => / is open\\./.test(document.getElementById('sound-status').textContent)", timeout=30000)
     check(guest.evaluate("() => location.hash") == "#sound", "share: once another sound is drawn, the address no longer holds the shared one")
     guest.goto(URL + "#sound=AAAA")
     guest.reload()
@@ -989,7 +990,7 @@ with sync_playwright() as pw:
     guest.close()
     ear.click("label[for='look-line']"); ear.click("label[for='align-left']")
     ear.click("#sound-clear")
-    check(ear.inner_text("#note") == "Make a sound above to see its pattern." and ear.locator("#pattern img").count() == 0, "sound: Clear empties the pattern")
+    check(ear.inner_text("#note") == "Open a sound file or make a sound above to see its pattern." and ear.locator("#pattern img").count() == 0, "sound: Clear empties the pattern")
     ear.set_input_files("#sound-file", {"name": "notes.txt", "mimeType": "text/plain", "buffer": b"not a sound"})
     ear.wait_for_function("() => document.getElementById('sound-status').textContent.includes('could not be read as sound')", timeout=15000)
     ear.context.close()
@@ -1002,7 +1003,7 @@ with sync_playwright() as pw:
     hosted.wait_for_selector("#sound:not([hidden])", timeout=15000)
     check(not hosted.is_visible("#mic-start") and "cannot use the microphone" in hosted.inner_text("#sound-status"), "inside Claude: no microphone button, and the page says why", hosted.inner_text("#sound-status"))
     hosted.set_input_files("#sound-file", str(tune))
-    hosted.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0 && document.getElementById('sound-status').textContent.startsWith('Read ')", timeout=30000)
+    hosted.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0 && / is open\\./.test(document.getElementById('sound-status').textContent)", timeout=30000)
     check(hosted.locator("#stats li").nth(2).inner_text().replace("\n", "") == "7notes", "inside Claude: a sound file is drawn", hosted.inner_text("#stats"))
     hosted.evaluate("() => { navigator.clipboard.writeText = () => Promise.reject(new Error('not here')); }")
     hosted.click("#sound-share")
@@ -1034,7 +1035,7 @@ with sync_playwright() as pw:
     knock.click("#mic-stop")
     heard_first = first_sound(knock)
     knock.set_input_files("#sound-file", str(knocked))
-    knock.wait_for_function("() => document.getElementById('sound-status').textContent.startsWith('Read ')", timeout=30000)
+    knock.wait_for_function("() => / is open\\./.test(document.getElementById('sound-status').textContent)", timeout=30000)
     knock.wait_for_timeout(400)
     filed_first = first_sound(knock)
     check(heard_first.startswith("The note A3") and filed_first in ("A thump", "A clap or a tap", "A snap or a click"),
@@ -1044,7 +1045,9 @@ with sync_playwright() as pw:
     chords = tune.with_name("chords.wav")
     write_chords(chords)
     knock.set_input_files("#sound-file", str(chords))
-    knock.wait_for_function("() => document.getElementById('sound-status').textContent.startsWith('Read 5.3 seconds')", timeout=30000)
+    knock.wait_for_function("() => document.getElementById('sound-status').textContent.startsWith('chords.wav is open.')", timeout=30000)
+    check(knock.is_checked("#read-music"), "chords: many notes at once are taken for music")
+    knock.click("label[for='read-voice']"); knock.wait_for_function("() => / is open\\./.test(document.getElementById('sound-status').textContent) && document.getElementById('read-voice').checked", timeout=30000)      # the reader for a voice finds chords as well, which is what is looked at here
     knock.wait_for_timeout(400)
     knock.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0 && document.getElementById('drawing').hidden", timeout=20000)
     stats = knock.evaluate("() => [...document.querySelectorAll('#stats li')].map((li) => li.textContent)")

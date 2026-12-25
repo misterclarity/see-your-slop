@@ -24,6 +24,38 @@ export const PULSES = 2.2;
 const REST = 480;                             // a note that has begun to shine does not do so again for so many milliseconds, for the same reason
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 
+/**
+ * The same for a recording that is played here (tape.js). Where its beats fall is known, and each symbol shines when it is
+ * heard, so there is less to work out. `here()` says what is heard at this moment: { beats, at, loud }: where the beats of
+ * the recording fall, in seconds, and what second of it that is; and how loud, 0 to 1. Null in a rest.
+ */
+export class KnownMusic {
+  constructor(here) { this.here = here; this.beat = 0; this.of = null; this.gap = 0.56; this.every = 1; this.loud = 1; }
+  /** As for LiveMusic, but with no notes: what shines is known. */
+  frame(now, dt) {
+    const got = this.here(), near = (tau) => 1 - Math.exp(-dt / tau);
+    if (got && got.beats !== this.of) {
+      const beats = this.of = got.beats, gaps = beats.slice(1).map((t, i) => t - beats[i]).sort((a, b) => a - b);
+      this.gap = gaps[gaps.length >> 1]; this.every = this.gap < 1 / PULSES ? 2 : 1;
+    }
+    this.loud += ((got ? clamp(got.loud, 0.3, 1) : 0.5) - this.loud) * near(0.4);
+    const usual = dt / this.gap / this.every;
+    let step = usual;
+    if (got) { const ahead = beatAt(got.beats, got.at, this.gap) / this.every - this.beat - usual; step += (ahead - Math.round(ahead)) * near(0.12); }      // how far it would be beside the beat if it just went on
+    this.beat += clamp(step, usual * 0.3, Math.max(usual, 2.8 * dt));
+    return { beat: this.beat, tones: null, swing: this.loud, sure: 1 };
+  }
+}
+/** Which beat it is at one moment, with what has gone by of it: 3.5 is halfway from the third to the fourth, counted from 0. Before the first and after the last they go on in the same time. */
+export function beatAt(beats, t, gap) {
+  const last = beats.length - 1;
+  if (t <= beats[0]) return (t - beats[0]) / gap;
+  if (t >= beats[last]) return last + (t - beats[last]) / gap;
+  let lo = 0, hi = last;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (beats[mid] <= t) lo = mid; else hi = mid; }
+  return lo + (t - beats[lo]) / (beats[hi] - beats[lo]);
+}
+
 export class LiveMusic {
   constructor(sampleRate) {
     this.step = sampleRate >= 32000 ? 2 : 1; this.rate = sampleRate / this.step; this.given = sampleRate;

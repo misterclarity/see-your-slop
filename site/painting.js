@@ -9,13 +9,16 @@
 // the painter walked. Long silences are not kept: a rest between two strokes is at least six slices, so that they stay
 // two, and at most a second and a half.
 
-import { BitsIn, BitsOut, MAX_SLICES, PHRASE_GAP, levelsOf, packSlice, phrasesOf, unpackSlice, withConsonants, withoutTaps } from "./sound.js";
+import { BitsIn, BitsOut, MAX_SLICES, PHRASE_GAP, levelsOf, marked, packSlice, phrasesOf, unpackSlice, withConsonants, withoutTaps } from "./sound.js";
 import { ROAM, STEPS, standOf } from "./brush.js";
+import { LONGEST } from "./tape.js";
 
 /** The longest rest that is kept, in slices. */
 export const REST = 12;
-/** A painting holds two minutes of sound and short rests. */
+/** A link holds two minutes of sound and short rests, and the stage shows so much of a painting at a time. */
 export const MOST = MAX_SLICES;
+/** A painting holds ten minutes: a whole song. */
+export { LONGEST };
 
 export const blank = () => ({ slices: [], eyes: [], looks: [] });
 const quiet = () => ({ kind: "quiet" });
@@ -90,10 +93,10 @@ export class Go {
   }
 }
 
-/** The painting cut to what fits in one. */
-export function trimmed(p) {
-  if (p.slices.length <= MOST) return p;
-  let to = MOST;
+/** The painting cut to what fits in one, or, with `most`, to so many slices. */
+export function trimmed(p, most = LONGEST) {
+  if (p.slices.length <= most) return p;
+  let to = most;
   while (to > 0 && p.slices[to - 1].kind === "quiet") to--;
   return { slices: p.slices.slice(0, to), eyes: p.eyes.slice(0, to), looks: p.looks.slice(0, to) };
 }
@@ -102,8 +105,9 @@ export function trimmed(p) {
 // Bits, six to a letter:
 //   4 the version: 1, or 2 if there is something to say about the whole painting · in version 2: 3 for that. 1: no black
 //     thread between the sounds; 2: not all of it was painted from the start; 4: it is seen by night. Version 3 has three
-//     more. 1: it is seen in the disco; 2 and 4 are kept for later
-//   1 whether there is a chord in it · 10 how many slices
+//     more. 1: it is seen in the disco; 2: the slices have the marks of music; 4 is kept for later. Version 4 is the same, for
+//     one that is longer than a link can be: what this browser keeps
+//   1 whether there is a chord in it · 10 how many slices, or 13 in version 4
 //   then each slice as in the link of a flat drawing (packSlice in sound.js), and
 //     at the start of a stroke      2 its look, then, if the painter walked, 1 if it is painted from the same place as the
 //                                   stroke before, or 0 and three times 9 for the place; 10 yaw, 9 pitch
@@ -112,9 +116,9 @@ export function trimmed(p) {
 //     a silence inside a stroke     one of these for each of its slices: the ribbon runs on through it
 //     a rest between strokes        none
 
-/** Pack a painting into a string for a link. `thread`: whether it is shown with the black thread between its sounds; `night` and `disco`: whether it is seen so. */
-export function packPainting(painting, { thread = true, night = false, disco = false } = {}) {
-  const { slices, eyes, looks } = trimmed(painting), levels = levelsOf(slices), out = new BitsOut(), chords = slices.some((s) => s.also && s.also.length);
+/** Pack a painting into a string for a link. `thread`: whether it is shown with the black thread between its sounds; `night` and `disco`: whether it is seen so. `whole`: all of it, to be kept, and not only what fits in a link. */
+export function packPainting(painting, { thread = true, night = false, disco = false, whole = false } = {}) {
+  const { slices, eyes, looks } = trimmed(painting, whole ? LONGEST : MOST), levels = levelsOf(slices), out = new BitsOut(), chords = slices.some((s) => s.also && s.also.length), marks = marked(slices), long = slices.length > MOST;
   const walked = phrasesOf(slices).some(({ from }) => standOf(eyes[from]).some((v) => v !== 0)), more = (thread ? 0 : 1) + (walked ? 2 : 0) + (night ? 4 : 0);
   let eye = null, stand = [0, 0, 0];
   const place = (k) => { const here = standOf(eyes[k]), same = here.every((v, q) => v === stand[q]); out.add(same ? 1 : 0, 1); if (!same) for (const v of here) out.add(v + ROAM + 1, 9); stand = here; };
@@ -124,11 +128,12 @@ export function packPainting(painting, { thread = true, night = false, disco = f
     else { if (eye) out.add(1, 1); out.add(yaw, 10); out.add(pitch + 180, 9); }
     eye = [yaw, pitch];
   };
-  if (disco) { out.add(3, 4); out.add(more, 3); out.add(1, 3); } else if (more) { out.add(2, 4); out.add(more, 3); } else out.add(1, 4);
-  out.add(chords ? 1 : 0, 1); out.add(slices.length, 10);
+  if (disco || marks || long) { out.add(long ? 4 : 3, 4); out.add(more, 3); out.add((disco ? 1 : 0) + (marks ? 2 : 0), 3); } else if (more) { out.add(2, 4); out.add(more, 3); } else out.add(1, 4);
+  out.add(chords ? 1 : 0, 1); out.add(slices.length, long ? 13 : 10);
   for (let k = 0; k < slices.length; k++) {
     if (slices[k].kind !== "quiet") {
-      packSlice(out, slices[k], levels[k], chords);
+      packSlice(out, slices[k], levels[k], chords, marks);
+      if (slices[k].opens) eye = null;                   // a stroke begins, though nothing rested before it
       if (!eye) { out.add(looks[k], 2); if (walked) place(k); }
       at(k);
       continue;
@@ -144,13 +149,13 @@ export function packPainting(painting, { thread = true, night = false, disco = f
 
 /** Unpack what packPainting made: { slices, eyes, looks, thread, night, disco }, or null if the string is not one. */
 export function unpackPainting(text) {
-  if (typeof text !== "string" || !text || text.length > 12000) return null;
+  if (typeof text !== "string" || !text || text.length > 60000) return null;
   const from = new BitsIn(text);
   if (from.bad) return null;
   const version = from.take(4), more = version > 1 ? from.take(3) : 0, still = version > 2 ? from.take(3) : 0;
-  if (version < 1 || version > 3 || still > 1) return null;
-  const chords = from.take(1) === 1, count = from.take(10), p = blank();
-  if (count > MOST) return null;
+  if (version < 1 || version > 4 || still > 3) return null;
+  const chords = from.take(1) === 1, marks = !!(still & 2), count = from.take(version === 4 ? 13 : 10), p = blank();
+  if (count > (version === 4 ? LONGEST : MOST)) return null;
   let eye = null, look = 0, stand = [0, 0, 0], wrong = false;
   const at = () => {
     if (eye && !from.take(1)) { const dy = from.take(5) - 16, dp = from.take(5) - 16; eye = [(eye[0] + dy + STEPS) % STEPS, eye[1] + dp]; }
@@ -160,12 +165,12 @@ export function unpackPainting(text) {
   };
   const place = () => { if (from.take(1)) return; stand = [0, 0, 0].map(() => from.take(9) - ROAM - 1); if (stand.some((v) => v < -ROAM)) wrong = true; };
   while (p.slices.length < count && !from.short && !wrong) {
-    const next = unpackSlice(from, p.slices.length, chords);
+    const next = unpackSlice(from, p.slices.length, chords, marks);
     if (next === null) return null;
-    if (typeof next !== "number") { p.slices.push(next); if (!eye) { look = from.take(2); if (look > 2) return null; if (more & 2) place(); } at(); continue; }
+    if (typeof next !== "number") { p.slices.push(next); if (next.opens) eye = null; if (!eye) { look = from.take(2); if (look > 2) return null; if (more & 2) place(); } at(); continue; }
     const n = Math.min(next, count - p.slices.length), inside = eye && n < PHRASE_GAP;
     if (!inside) eye = null;
     for (let i = 0; i < n; i++) { p.slices.push({ kind: "quiet", index: p.slices.length }); if (inside) at(); else { p.eyes.push([0, 0]); p.looks.push(0); } }
   }
-  return from.short || wrong ? null : { ...p, thread: !(more & 1), night: !!(more & 4), disco: still === 1 };
+  return from.short || wrong ? null : { ...p, thread: !(more & 1), night: !!(more & 4), disco: !!(still & 1) };
 }
