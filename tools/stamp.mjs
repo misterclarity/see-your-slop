@@ -8,6 +8,10 @@
 //   node tools/stamp.mjs site _site
 //
 // site/ itself is left as it is, and still works unstamped: opened from a local server, and inside Claude.
+//
+// The copy has one page more, carol.html. It is the same page, and sees from its address that it is to open the song that
+// comes with it (carolAsked in index.html). But its head says so too: messengers and the like show a link by the title and the
+// picture that they find in the head of a page, and never run its scripts.
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -41,6 +45,25 @@ export function stampText(text, id) {
   return text.replace(OWN_SCRIPT, (whole, lead, quote, path) => `${lead}${quote}${path}?v=${id}${quote}`);
 }
 
+// The page's head, for the song. Each of these has to be there once.
+const HOME = "https://misterclarity.github.io/see-your-slop/", CAROL = {
+  "title": "Carol of the Bells · See Your Slop",
+  'meta name="description"': "Press Play: the song hangs in the air like a bauble, and each of its notes lights up as you hear it. In 3D, in any browser.",
+  'meta property="og:title"': "Carol of the Bells",
+  'meta property="og:description"': "Press Play: the song hangs in the air like a bauble, and each of its notes lights up as you hear it.",
+  'meta property="og:url"': `${HOME}carol.html`,
+  'meta property="og:image"': `${HOME}carol.jpg`,
+  'meta property="og:image:alt"': "A song as a bauble of coloured cross-stitch, glowing in a starry night",
+};
+export function carolPage(page) {
+  for (const [name, words] of Object.entries(CAROL)) {
+    const tag = name === "title" ? /<title>[^<]*<\/title>/g : new RegExp(`<${name} content="[^"]*">`, "g"), found = page.match(tag) || [];
+    if (found.length !== 1) throw new Error(`index.html: ${found.length} of <${name}> where one was to be`);
+    page = page.replace(tag, () => (name === "title" ? `<title>${words}</title>` : `<${name} content="${words}">`));
+  }
+  return page;
+}
+
 export function stamp(from, to) {
   const files = filesIn(from).map((path) => [path, readFileSync(join(from, path))]);
   const id = buildId(files);
@@ -52,6 +75,8 @@ export function stamp(from, to) {
       if (path === "index.html") {
         if (!text.includes("<html lang=\"en\">")) throw new Error("index.html: no <html lang=\"en\"> tag to mark with the build's id");
         text = text.replace("<html lang=\"en\">", `<html lang="en" data-build="${id}">`);
+        mkdirSync(to, { recursive: true });
+        writeFileSync(join(to, "carol.html"), carolPage(text));
       }
       out = Buffer.from(text, "utf8");
     }

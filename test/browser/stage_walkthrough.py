@@ -383,7 +383,7 @@ with sync_playwright() as pw:
     page.click("#kept-back"); page.wait_for_timeout(400)
     check(after == [["1 stroke"], "", 1, True] and page.evaluate(STRIP) == ["1 stroke", "shown now"] and page.evaluate(SHAPES) == two and page.evaluate(KEPT)[0][3] == one[0][3] and not page.is_visible("#kept-gone"), "one that is deleted goes from the stage as well, and can be brought back", after)
     page.click("label[for='sky-night']"); page.wait_for_timeout(1900); night = page.evaluate(KEPT); page.click("#sound-example"); page.wait_for_timeout(300); example = [page.evaluate(STRIP), page.is_checked("#sky-night"), stats(page)[1]]
-    page.reload(); ready(page); page.wait_for_timeout(300)
+    page.reload(); page.wait_for_selector(".poster #stage-example", timeout=40000); page.evaluate("history.replaceState(null, '', location.pathname + '#sound')"); page.reload(); ready(page); page.wait_for_timeout(300)      # loaded again where it was open, the song is there, as its address says
     check(example == [["1 stroke", "2 strokes"], True, "5strokes"] and page.evaluate(SHAPES) == two and page.is_checked("#sky-night") and night[0][3] != one[0][3] and night[0][0] == 2, "the example is only visiting: opened again the page has the painting, in the look it was given last", example)
     # another window with the same painting: what is painted in one does not take the place of what is painted in the other
     twin = context.new_page(); twin.goto(URL + "#sound"); ready(twin); twin.click("label[for='solid-stitches']"); twin.wait_for_timeout(400); page.click("label[for='solid-ornaments']"); page.wait_for_timeout(1900); both = page.evaluate(KEPT); told = page.evaluate(STRIP); twin.close()

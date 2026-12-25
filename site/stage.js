@@ -47,11 +47,12 @@ export function loadAFrame() {
 export function allows(name) { const policy = document.permissionsPolicy || document.featurePolicy; return !policy || !policy.allowsFeature || policy.allowsFeature(name); }
 /**
  * Ask whether the page may feel the device turn. Call it in a tap: iPads and iPhones ask the person first. Resolves to
- * whether it may; a computer without sensors says yes and then sends nothing.
+ * whether it may; a computer without sensors says yes and then sends nothing. With `ask` false nobody is asked, and where that
+ * would be needed the answer is no.
  */
-export async function askSensors() {
+export async function askSensors({ ask = true } = {}) {
   if (!("DeviceOrientationEvent" in window) || !window.isSecureContext || !allows("accelerometer") || !allows("gyroscope")) return false;
-  try { return !DeviceOrientationEvent.requestPermission || await DeviceOrientationEvent.requestPermission() === "granted"; } catch { return false; }
+  try { return !DeviceOrientationEvent.requestPermission || (ask && await DeviceOrientationEvent.requestPermission() === "granted"); } catch { return false; }
 }
 
 // How the page is shown turned on the device, as the sensors count it: in quarter turns to the left from the way the device

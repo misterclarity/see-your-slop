@@ -2,6 +2,8 @@
 
 Reads Python, JavaScript and TypeScript as cross-stitch style patterns, and writes programs from motifs.
 
+Try it: [the page](https://misterclarity.github.io/see-your-slop/), or, to hear and see a song at once, [Carol of the Bells](https://misterclarity.github.io/see-your-slop/carol.html).
+
 - **Read.** Paste code, or a link to a public GitHub repository. Each statement becomes a motif, each nested block a frame, each name a set of colours. Three drawing styles: Plain, Code detail and Chart look.
 - **From GitHub.** A repository link gives a gallery with the whole of each code file as a small pattern; sort it by size, filter it by name, and tap a file to draw it in full. A link to a folder or to a single file works too. The address of the page then leads back to the same view, so it can be shared.
 - **Long patterns.** A jump list goes straight to any function or class, tapping a motif shows the line it was drawn from, and the reading guide can be hidden so the picture takes the whole width.
@@ -9,7 +11,7 @@ Reads Python, JavaScript and TypeScript as cross-stitch style patterns, and writ
 - **Code in 3D.** The same pattern taken off the page: a garland that hangs around you, by day, glowing under the stars, or in the disco. Every function is a ribbon that opens with its star, a loop is a wreath that stands on it, and what lies inside another block comes nearer. Step inside, tap a motif to go round it and to see its line, tap it again to look inside, and jump to any function. It is saved as a picture, as a 3D model or for a 3D printer, and a file on GitHub can be shared as a link that opens it in 3D.
 - **Hear your code.** Play makes music of a program, flat or in 3D. Its names already have the colours of notes, so the code is the tune; blocks lie an octave higher, loops come round twice, and chords and drums that go with it are added. A frame, or the view, goes along with what is heard. Tap a motif to play from there.
 - **Sound to draw.** A third way in: open a sound file, or sing, speak, whistle or clap into the microphone, and the sound is drawn with the same tiles, in 3D or flat.
-- **Songs.** Open a song as WAV, MP3, M4A or whatever else the browser plays, up to ten minutes of it, or drop it on the page. A video will do as well: its sound is taken out, and its pictures are left alone. If you have none at hand there is an example, *Shchedryk* by Mykola Leontovych, known as *Carol of the Bells*, recorded for this page. A song's tune, chords, beat and parts are read, and it is drawn flat and hung around you in 3D. Play plays the file itself, while a frame goes along or each symbol comes and lights up as it is heard. Tap a symbol to play from there, go anywhere with the slider, let the disco pulse on the song's own beat, paint with it where you look, or save a film with it. A song longer than a minute goes on around the next place, and the view travels along.
+- **Songs.** Open a song as WAV, MP3, M4A or whatever else the browser plays, up to ten minutes of it, or drop it on the page. A video will do as well: its sound is taken out, and its pictures are left alone. If you have none at hand there is an example, *Shchedryk* by Mykola Leontovych, known as *Carol of the Bells*, recorded for this page. It has a page of its own, `carol.html`, which opens on the song with nothing left to do but to press Play, and that is the link that Share link gives. A song's tune, chords, beat and parts are read, and it is drawn flat and hung around you in 3D. Play plays the file itself, while a frame goes along or each symbol comes and lights up as it is heard. Tap a symbol to play from there, go anywhere with the slider, let the disco pulse on the song's own beat, paint with it where you look, or save a film with it. A song longer than a minute goes on around the next place, and the view travels along.
 - **Sound in 3D.** Paint with sound: it is laid in the air where you look, on a stage made with [A-Frame](https://aframe.io). A phone or tablet paints where you turn it, a headset where your head points, and on a computer the mouse turns the view. Two fingers, or the mouse wheel, move you forward and back through the space, and each stroke is laid around the place where you stand. Tap or click a symbol and the view goes round that one until you move on. The background is a room of chart paper or a starry night, in which the patterns glow. In the disco every symbol turns and pulses in the rhythm it was sung in, and throws light in its own colours. With Live music it goes by what plays in the room: everything falls into step with the beat, and each symbol shines when its own note sounds. That works for programs too. There are three patterns to choose from: a woven ribbon, raised stitches, and ornaments that can be read from every side. The thin black thread between the sounds of the last two can be taken away. The brush goes by the sound itself or paints only while you press. Turn quickly and the ribbon stretches, slowly and it falls in ruffles, hold still and it winds into a rosette. A painting can be looked at from inside and outside, played, shared as a link that opens it again, and saved as a picture, as a 3D model for programs such as Blender, or as a file for a 3D printer. In the disco Play goes on, round after round and in time. Whoever comes for the first time finds that song on the stage: one tap plays it in the disco, and it can be painted with.
 - **What you painted.** Every painting, and every sound that was sung to be drawn flat, is kept in the browser by itself and shows as a small picture under the stage. So are the five sound files you opened last, and those you painted with, so Play still plays the file another day. A tap brings one back. Clear can be undone, and so can deleting.
 - **Sound, flat.** Each sound is a medallion: its middle is the note, its colours the note's name, its ring how loud it is, its points how bright. Beads show how long it lasts, a line below follows the tune, and each phrase has a frame of its own, opened by a star. It comes in three looks: in a row on paper; woven, on a filled ground with the tune as the shape of the paper around the sounds; or as the ribbon of the 3D painting, laid flat, its paper as wide as the sound is loud. A consonant or a breath in a sung line is drawn as part of its note. Notes that sound together, a chord, are drawn as small tiles after the medallion, and where the sounds keep a steady beat a dash marks each beat. A drawing can be played back from its notes, and shared as a link that holds those notes and no sound. The drawing can be laid out as text is in a word processor: aligned left, centred, right or justified, with a choice of line spacing, space between phrases and margins, and with the frame's teeth under its top or all round it. The sound is worked out in the page and is not sent anywhere. What the microphone hears is not recorded; only its notes are kept, in this browser. Inside Claude a page is not given the microphone, so there only a sound file works.
@@ -54,7 +56,7 @@ npm test
 - `test/live.test.mjs` plays made-up songs to the listener of the disco and checks that the light falls on their beat and that the notes of the chord shine, also in a noisy place, that nothing moves in a quiet room, and that nothing pulses more than three times in any second.
 - `test/film.test.mjs` puts films together from made-up pictures and sound and reads them with a reader of its own: every picture and every bit of sound is found at its place and its time, also when pictures lie in another order or one is missing. It then lets long programs go past as they do in a flat film, and checks that what is heard is in view, that nothing rushes past and that pages are turned calmly.
 - `test/chart.test.mjs` checks the chart to stitch: how a pattern is cut into pages, that the PDF holds every page with its grid and key, and that the stitches of each colour are counted rightly.
-- `test/stamp.test.mjs` checks the copy that is served: every address of one of the page's own scripts carries the build's id, and the stamped scripts still load each other.
+- `test/stamp.test.mjs` checks the copy that is served: every address of one of the page's own scripts carries the build's id, the stamped scripts still load each other, and the example's own page is the same page under its own name and with its own picture.
 
 After changing how something is drawn on purpose, accept the new pictures:
 
@@ -74,7 +76,7 @@ The 3D stage has a walk-through of its own. It turns a make-believe tablet and p
 python3 test/browser/stage_walkthrough.py
 ```
 
-Sound files have one, too. It opens a song of the made-up band by the button, by dropping it, on a phone and in a headset, takes what the page gives to the browser's player and compares it with the file, and checks that the frame, the symbols and the disco go with it, that the slider lands where it should, that a painting made with the song plays its pieces, also another day, and that a film has both its channels. It plays the example, with its file and without a connection, compares what is written down of it with what the page reads from that file, and opens videos of several kinds. It needs ffmpeg:
+Sound files have one, too. It opens a song of the made-up band by the button, by dropping it, on a phone and in a headset, takes what the page gives to the browser's player and compares it with the file, and checks that the frame, the symbols and the disco go with it, that the slider lands where it should, that a painting made with the song plays its pieces, also another day, and that a film has both its channels. It plays the example, with its file and without a connection, compares what is written down of it with what the page reads from that file, follows the link to it on a phone, with a painting of one's own at home, flat, and in a browser that cannot draw in 3D, and opens videos of several kinds. It needs ffmpeg:
 
 ```
 python3 test/browser/song_walkthrough.py
@@ -86,7 +88,7 @@ The films have one as well. It lets the page make films in the browser and takes
 python3 test/browser/film_walkthrough.py
 ```
 
-Those walk-throughs use Chrome. One more starts WebKit, the engine that Safari is built on, as Linux has it, and checks that the page starts there, draws in 3D, opens a motif, plays the example, opens a video, makes films that are right, and changes a value by its pieces. What it needs stands at its top:
+Those walk-throughs use Chrome. One more starts WebKit, the engine that Safari is built on, as Linux has it, and checks that the page starts there, draws in 3D, opens a motif, plays the example, also from its link, opens a video, makes films that are right, and changes a value by its pieces. What it needs stands at its top:
 
 ```
 python3 test/browser/webkit_walkthrough.py
@@ -109,6 +111,12 @@ The recording of the example is made from its notes, together with what the page
 
 ```
 node tools/shchedryk.mjs site/shchedryk.mp3
+```
+
+And the picture that is shown when somebody shares the link to it is the stage itself, photographed in a browser:
+
+```
+python3 tools/carol_picture.py
 ```
 
 ## What is where
@@ -134,6 +142,7 @@ node tools/shchedryk.mjs site/shchedryk.mp3
 | `site/songs.js` | The sound files kept in this browser, for the paintings that were made with them |
 | `site/example.js` | The example: the song that is there before anybody has opened one |
 | `site/shchedryk.mp3`, `site/shchedryk.js` | That song: its recording, and what the page reads from it, both made by `tools/shchedryk.mjs` |
+| `site/carol.jpg` | The share preview of that song's own page, made by `tools/carol_picture.py` |
 | `site/stage.js` | The stage, in A-Frame: the view and how it is turned and moved, the painting, the needle, the room |
 | `site/night.js` | The starry night: the material of the patterns by day and night, the sky, the light that spills over |
 | `site/disco.js` | The disco: how the symbols turn and pulse, their beams, and the patterns they throw on the walls |
@@ -162,7 +171,8 @@ node tools/shchedryk.mjs site/shchedryk.mp3
 | `tools/render.mjs` | Draws code to PNG files |
 | `tools/icons.mjs` | Draws the site icon and the share preview |
 | `tools/shchedryk.mjs` | The notes of the example and who plays them, and how that becomes a recording |
-| `tools/stamp.mjs` | Makes the copy that GitHub Pages serves, with the build's id in each script address |
+| `tools/carol_picture.py` | Takes the share preview of the example's own page |
+| `tools/stamp.mjs` | Makes the copy that GitHub Pages serves, with the build's id in each script address, and in it `carol.html`, the example's own page |
 | `docs/design.md` | How code and sound are drawn and how the editor writes code |
 
 ## Where it stands
