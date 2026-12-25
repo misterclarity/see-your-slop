@@ -156,6 +156,14 @@ try:
     js(TAP + "tap(innerWidth / 2, innerHeight / 2);"); check(wait(f"!{EYE}.around && {STILL}"), "WebKit: a motif opens"); time.sleep(1); look("webkit inside a motif.png"); tiles, told = js(f"return {CROWD}.length;"), js("return document.getElementById('stage-say').textContent;")
     js("document.getElementById('st-out').click();"); wait(STILL); back = js(f"return {EYE}.around && {EYE}.around.slice;"); js("document.getElementById('stage-close').click();")
     check([held, tiles, back] == [6, 27, 6] and told.startswith("Line 10, opened"), "WebKit: a statement hangs in the air, a tile for every character, and one comes back out", [held, tiles, back, told])
+    # ---- a value is changed by its pieces, and a number painted as its square
+    PIECES = "const at = (f) => document.querySelector(`#editor li.step.sel [data-field='${f}']`).closest('.field'), tap = (f, words) => { const b = [...at(f).querySelectorAll('button')].find((b) => b.textContent === words && b.offsetParent); if (!b) throw new Error('nothing says ' + words); b.click(); };"
+    js("document.querySelector(\"label[for='mode-write']\").click(); document.getElementById('ed-classes').click(); document.querySelector(\"#editor li.step[data-id='n13'] > .step-head\").click();"); check(wait("document.querySelectorAll('#editor li.step.sel .strip .piece').length === 5"), "WebKit: a step opens with the pieces of its values")
+    got = js(PIECES + """tap("value", "3"); tap("value", "4"); const c = at("value").querySelector("canvas.square"), r = c.getBoundingClientRect(); c.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+      const painted = at("value").querySelector("input").value; tap("value", "+"); tap("value", "len(…)"); tap("value", "Text"); const spell = at("value").querySelector(".spell"), ready = document.activeElement === spell; spell.value = "wool"; spell.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      const colours = [...at("value").querySelectorAll(".strip canvas")].map((c) => new Set(new Uint32Array(c.getContext("2d").getImageData(0, 0, c.width, c.height).data.buffer)).size); at("value").scrollIntoView();
+      return { painted, want: String((await import("./pattern.js")).repaintNumber(34n, 4, 4)), value: at("value").querySelector("input").value, ready, colours, code: document.getElementById("written").textContent.split("\\n").find((l) => l.startsWith("shelf =")), wide: document.documentElement.scrollWidth - innerWidth };""")
+    look("webkit pieces.png"); check(got["painted"] == f"Shelf({got['want']})" and got["value"] == f"Shelf({got['want']} + len(\"wool\"))" and got["ready"] and min(got["colours"]) > 1 and got["code"] == "shelf = " + got["value"] and got["wide"] <= 0, "WebKit: a number is painted and a value goes on by taps", got)
     check(js("return wrong;") == [], "WebKit: the page logged no errors", js("return wrong;"))
 finally:
     try:

@@ -363,11 +363,10 @@ with sync_playwright() as pw:
     # ---- add steps
     page.click("#editor > ol > li.slot > button.add")
     top = page.evaluate("() => [...document.querySelectorAll('.palette button')].map(b => b.textContent)")
-    check(top == ["Set", "Call", "If", "Loop", "Note", "Function", "Cancel"], "add: the top level offers Function and no Return", top)
+    check(top == ["Set", "Call", "If", "Loop", "Try", "Raise", "Note", "Function", "Class", "Import", "Cancel"], "add: the top level offers Function, Class and Import, and no Return or Break", top)
     page.click(".palette button[data-kind='call']")
-    field = page.evaluate("() => document.activeElement?.id")
-    check(field.endswith("-fn"), "add: the new step's first field has the focus", field)
-    page.keyboard.type("print")
+    field = page.evaluate("() => document.querySelector('#editor li.step.sel [data-field=fn]').id")
+    page.fill("#" + field, "print")
     page.fill("#" + field.replace("-fn", "-args"), '"Done", len(stock)')
     settle()
     check(state()["steps"] == 21 and state()["code"].strip().split("\n")[-1] == 'print("Done", len(stock))', "add: a call is written")
@@ -445,20 +444,111 @@ with sync_playwright() as pw:
     check(s["steps"] == 0 and s["code"] == "" and s["note"] == "Add a step above to see its pattern.", "empty: nothing is written", s)
     page.click("#editor button.add")
     page.click(".palette button[data-kind='set']")
-    page.keyboard.type("x")
-    page.fill("#" + page.evaluate("() => document.activeElement.id").replace("-target", "-value"), "-12")
+    page.fill("#editor li.step.sel [data-field='target']", "x")
+    page.fill("#editor li.step.sel [data-field='value']", "-12")
     page.click("#editor > ol > li.slot > button.add")
     page.click(".palette button[data-kind='if']")
-    page.keyboard.type("x < 0")
-    branch = page.evaluate("() => document.activeElement.id").split("-")[1]
+    page.fill("#editor li.step.sel [data-field='cond']", "x < 0")
+    branch = page.evaluate("() => document.querySelector('#editor li.step.sel').dataset.id")
     page.click(f"#editor li.step[data-id='{branch}'] > ol > li.slot > button.add")
     page.click(".palette button[data-kind='call']")
-    page.keyboard.type("print")
-    page.fill("#" + page.evaluate("() => document.activeElement.id").replace("-fn", "-args"), '"below zero"')
+    page.fill("#editor li.step.sel [data-field='fn']", "print")
+    page.fill("#editor li.step.sel [data-field='args']", '"below zero"')
     settle()
     check(state()["code"] == 'x = -12\nif x < 0:\n    print("below zero")\n', "empty: a program built from nothing is written", state()["code"])
     page.evaluate("() => document.getElementById('h-write').scrollIntoView()")
     page.screenshot(path=str(OUT / "editor-built.png"))
+
+    # ---- values put together from drawn pieces: on a touch screen, from an empty page, and typing only what has to be spelled
+    fingers = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, device_scale_factor=2)
+    hand = fingers.new_page()
+    hand.on("console", lambda m: m.type == "error" and "favicon" not in (m.location.get("url") or "") and errors.append(m.text[:300])); hand.on("pageerror", lambda e: errors.append("uncaught: " + str(e)[:300]))
+    hand.goto(URL + "#write"); hand.wait_for_selector("#editor .step", timeout=30000)
+    CELL = "#editor li.step.sel > .step-form .field:has(> [data-field='%s'])"
+    def tap(words, field):
+        """Tap the button with these words among the pieces of this field, or among what is offered for them."""
+        hand.locator(f"{CELL % field} .pieces button, {CELL % field} .offer button").filter(has_text=re.compile("^" + re.escape(words) + "$")).first.tap()
+    def piece(i, field):
+        """Choose piece i of this field, if it is not chosen already."""
+        one = hand.locator(f"{CELL % field} .strip > button").nth(i)
+        if one.get_attribute("aria-pressed") != "true": one.tap()
+    def add(kind, under=None):
+        hand.locator(f"#editor li.step[data-id='{under}'] > ol > li.slot > button.add" if under else "#editor > ol > li.slot > button.add").last.tap(); hand.locator(f".palette button[data-kind='{kind}']").tap()
+        return hand.evaluate("() => document.querySelector('#editor li.step.sel').dataset.id")
+    val = lambda field: hand.input_value(f"{CELL % field} > input")
+    strip = lambda field: hand.evaluate("(cell) => [...document.querySelectorAll(cell + ' .strip > button')].map((b) => b.textContent)", CELL % field)
+    titles = lambda field: hand.evaluate("(cell) => [...document.querySelectorAll(cell + ' .choices .label')].map((b) => b.textContent)", CELL % field)
+    chosen = lambda field: hand.evaluate("(cell) => [...document.querySelectorAll(cell + ' .strip > button')].findIndex((b) => b.getAttribute('aria-pressed') === 'true')", CELL % field)
+    offered = lambda field: hand.evaluate("(cell) => [...document.querySelectorAll(cell + ' .choices .chips button')].map((b) => b.textContent)", CELL % field)
+    typing = lambda: hand.evaluate("() => document.activeElement.matches('input[type=text]')")          # whether the keyboard is up
+    code = lambda: hand.inner_text("#written")
+    drawn = lambda what: hand.evaluate("""(what) => [...document.querySelectorAll(what)].map((c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; const seen = new Set(); for (let i = 0; i < d.length; i += 4) seen.add(d[i] << 16 | d[i + 1] << 8 | d[i + 2]); return seen.size; })""", what)      # how many colours there are in each picture
+    hand.locator("#ed-empty").tap()
+    first = add("set")
+    check(not typing() and strip("target") == ["?"] and chosen("target") == 0 and titles("target") == ["Put here"] and hand.evaluate("() => document.activeElement.matches('.piece.hole')"), "pieces: a new step begins with its first piece, and no keyboard", [strip("target"), titles("target")])
+    tap("New name", "target"); check(typing(), "pieces: a new name is spelled"); hand.keyboard.type("2 much"); tap("Put it in", "target")
+    check("does not begin with a digit" in hand.inner_text(CELL % "target" + " .choices") and val("target") == "", "pieces: what is no name is not taken")
+    hand.fill(CELL % "target" + " .spell", "price"); hand.keyboard.press("Enter")
+    check(val("target") == "price" and strip("target") == ["price"] and not typing(), "pieces: Enter puts the name in", [val("target"), strip("target")])
+    piece(0, "value"); check(hand.is_hidden(CELL % "target" + " .choices") and "Something new" in titles("value"), "pieces: only one field shows its choices", titles("value"))
+    # a number: its digits, and its square, which can be painted
+    tap("Number", "value"); tap("1", "value"); tap("2", "value"); check(val("value") == "12", "pieces: a number by its digits", val("value"))
+    square = hand.locator(CELL % "value" + " canvas.square"); square.scroll_into_view_if_needed(); at = square.bounding_box(); hand.touchscreen.tap(at["x"] + at["width"] * 5.5 / 11, at["y"] + at["height"] * 5.5 / 11)
+    want = hand.evaluate("() => import('./pattern.js').then((m) => String(m.repaintNumber(12n, 4, 4)))"); check(val("value") == want != "12" and f"price = {want}" in code(), "pieces: a tap on its square paints the number", [val("value"), want])
+    square.scroll_into_view_if_needed(); at = square.bounding_box(); hand.touchscreen.tap(at["x"] + at["width"] * 0.5 / 11, at["y"] + at["height"] * 5.5 / 11); check(val("value") == want, "pieces: the frame of the square cannot be painted")
+    tap("⌫", "value"); check(val("value") == (want[:-1] or "0"), "pieces: the last digit goes", val("value"))
+    hand.locator("#undo").tap(); hand.locator("#undo").tap(); check(val("value") == "12" and strip("value") == ["12"], "pieces: Undo goes back tap by tap", val("value")); tap(".", "value"); tap("0", "value"); tap("5", "value"); check(val("value") == "12.05" and not hand.locator(CELL % "value" + " canvas.square").count(), "pieces: a number with a point has no square to paint", val("value")); tap("⌫", "value"); tap("⌫", "value"); check(val("value") == "12", "pieces: and the point goes with its last digit", val("value"))
+    # a condition, from its first name to its last sign
+    branch = add("if"); check(offered("cond")[:2] == ["price", "New name"] and not typing(), "pieces: the names of the program are there to choose", offered("cond")[:3])
+    tap("price", "cond"); tap(">", "cond"); check(val("cond") == "price > ?" and strip("cond") == ["price", ">", "?"] and chosen("cond") == 2, "pieces: a sign brings a place for what follows", [val("cond"), chosen("cond")])
+    check(hand.locator("#editor li.step.sel.bad").count() == 1 and "if price > None:" in code() and "1 field is not finished yet" in hand.inner_text("#write-note"), "pieces: a missing piece is said, and the code can be read all the same", hand.inner_text("#write-note"))
+    tap("Number", "cond"); tap("5", "cond"); check(val("cond") == "price > 5" and hand.locator("#editor li.step.bad").count() == 0, "pieces: and then it is whole", val("cond"))
+    tap("Not", "cond"); check(val("cond") == "not price > 5" and strip("cond")[0] == "not" and chosen("cond") == 3, "pieces: Not goes before the whole condition", [val("cond"), chosen("cond")]); tap("Not", "cond"); check(val("cond") == "price > 5", "pieces: and Not again takes it away")
+    tap("and", "cond"); tap("len(…)", "cond"); check(val("cond") == "price > 5 and len(?)" and chosen("cond") == 6, "pieces: a call has places for what it is given", [val("cond"), chosen("cond")]); tap("List", "cond"); tap("Take away", "cond"); piece(6, "cond"); tap("Take away", "cond"); piece(4, "cond"); tap("Something else", "cond"); tap("True", "cond")
+    check(val("cond") == "price > 5 and True", "pieces: one value goes in the place of another", val("cond")); piece(3, "cond"); tap("or", "cond"); piece(1, "cond"); tap("!=", "cond"); check(val("cond") == "price != 5 or True", "pieces: so does a sign", val("cond")); piece(3, "cond"); tap("Take away", "cond"); check(val("cond") == "price != 5", "pieces: a sign goes with what follows it", val("cond")); tap("Done", "cond"); check(hand.is_hidden(CELL % "cond" + " .choices") and chosen("cond") == -1, "pieces: Done puts the choices away")
+    # a call, with a text that is spelled
+    add("call", branch); check(titles("fn") == ["Put here", "Or a part of one of these"] and "print" in offered("fn"), "pieces: what can be called is there to choose", titles("fn")); tap("print", "fn"); check(titles("fn") == [], "pieces: a function has no parts", titles("fn"))
+    tap("+ a value", "args"); tap("Text", "args"); check(typing(), "pieces: the letters of a text are asked for at once"); hand.keyboard.type('it\'s "dear"'); check(val("args") == '"it\'s \\"dear\\""' and typing(), "pieces: a text is quoted as it has to be", val("args")); check(hand.inner_text(CELL % "args" + " .choices code") == val("args"), "pieces: and what is offered after it says so")
+    hand.locator("#undo").tap(); check(val("args") == '""', "pieces: Undo takes back a whole text and not a letter", val("args")); hand.fill(CELL % "args" + " .spell", "dear:"); tap("One more", "args"); tap("price", "args")
+    check(code() == 'price = 12\nif price != 5:\n    print("dear:", price)\n', "pieces: a program without typing any code", code())
+    # what is typed is drawn as it is typed
+    hand.fill(CELL % "args" + " > input", '"a", price * (2 +'); check(strip("args") == ['"a"', ",", "price", "*", "(", "2", "+", "?", ")"], "pieces: what is typed is drawn below, with what is still missing", strip("args")); piece(7, "args"); hand.fill(CELL % "args" + " > input", '"a", price'); check(chosen("args") == 2 and hand.is_visible(CELL % "args" + " .choices"), "pieces: if the chosen one is no longer there it is the last one", chosen("args")); hand.fill(CELL % "args" + " > input", "price price"); check(strip("args") == [] and "has no pieces yet" in hand.inner_text(CELL % "args") and hand.is_hidden(CELL % "args" + " .choices"), "pieces: and what cannot be read has none", hand.inner_text(CELL % "args"))
+    hand.fill(CELL % "args" + " > input", 'price * 2, "x"'); colours = drawn(CELL % "args" + " .strip canvas"); check(len(colours) == 5 and min(colours) > 1, "pieces: every piece is drawn", colours); check(hand.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth") == 0, "pieces: nothing is wider than the screen")
+
+    # ---- the example with classes: a class, a method, an error of its own, a loop that is left, an import
+    hand.locator("#ed-classes").tap(); hand.wait_for_timeout(800)
+    steps = hand.evaluate("() => [...document.querySelectorAll('#editor li.step')].map((li) => [li.dataset.id, li.querySelector('.kind').textContent])"); motifs = drawn("#editor .step-head canvas")
+    check([k for _, k in steps] == ["Note", "Import", "Class", "Note", "Class", "Method", "Set", "Set", "Method", "If", "Raise", "Call", "Set", "Loop", "Try", "Call", "Call", "Call", "Break", "Call"] and hand.locator("#editor li.step.bad").count() == 0 and min(motifs) > 1, "classes: the example has every kind of step, none flagged, and each has its motif", [steps, motifs])
+    python = code(); hand.locator("label[for='out-javascript']").tap(); script = code(); hand.locator("label[for='out-python']").tap()
+    check(all(w in python for w in ("class Full(Exception):", "def __init__(self, room):", "raise Full(", "except Full as error:", "break", "import math")) and all(w in script for w in ("class Full extends Error {", "constructor(room) {", "throw new Full(", "if (!(error instanceof Full)) throw error;", "break;", "Math.ceil(")), "classes: both languages have what it takes", [python, script])
+    wide_ones = []
+    for id, kind in steps:                                   # each step opens, and stays within the screen with a piece of every value chosen
+        hand.locator(f"#editor li.step[data-id='{id}'] > .step-head").tap()
+        for k in range(hand.locator("#editor li.step.sel > .step-form .strip").count()):
+            hand.locator("#editor li.step.sel > .step-form .strip").nth(k).locator("button").first.tap()
+            if hand.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth"): wide_ones.append([id, kind, k])
+        hand.locator(f"#editor li.step[data-id='{id}'] > .step-head").tap()
+    check(not wide_ones and hand.locator("#editor li.step.sel").count() == 0, "classes: every step can be opened on a phone", wide_ones)
+    kinds = lambda under: (hand.locator(f"#editor li.step[data-id='{under}'] > ol > li.slot > button.add").first.tap(), hand.evaluate("() => [...document.querySelectorAll('.palette button')].map((b) => b.textContent)"), hand.locator(".palette [data-act='cancel']").tap())[1]
+    check(kinds("n5") == ["Method", "Note", "Cancel"] and "+ Add a method" in hand.inner_text("#editor li.step[data-id='n5']"), "classes: a class takes methods and notes"); check("Break" in kinds("n15") and "Return" not in kinds("n15"), "classes: Break is offered inside a loop"); check("Break" not in kinds("n9") and "Return" in kinds("n9"), "classes: and Return in a method")
+    go = lambda id: hand.locator(f"#editor li.step[data-id='{id}'] > .step-head").tap()
+    go("n2"); check(offered("module") == [] and hand.evaluate("(cell) => [...document.querySelectorAll(cell + ' .offer button')].map((b) => [b.textContent, b.getAttribute('aria-pressed')])", CELL % "module") == [["math", "true"], ["json", "false"], ["random", "false"], ["time", "false"]], "import: the modules that both languages have can be tapped")
+    tap("floor", "names"); tap("pi", "names"); check(val("names") == "floor, pi" and "from math import floor, pi" in code() and hand.is_hidden(CELL % "as"), "import: and so can what is in them", [val("names"), code()[:90]]); tap("floor", "names"); tap("pi", "names"); check(val("names") == "" and "import math\n" in code() and hand.is_visible(CELL % "as"), "import: a second tap takes it out again", val("names"))
+    tap("random", "module"); check(val("module") == "random" and "randint" in hand.inner_text(CELL % "names") and "floor" not in hand.inner_text(CELL % "names"), "import: what is offered goes by the module", hand.inner_text(CELL % "names")); hand.locator("#undo").tap()
+    go("n3"); tap("Shelf", "base"); check("class Full(Shelf):" in code(), "class: it can be made from another one"); hand.locator("#undo").tap(); check("class Full(Exception):" in code(), "class: and Undo makes it an error again")
+    go("n9"); hand.locator("#editor li.step.sel label", has_text="Sets a new one up").tap(); check(code().count("def __init__(self") == 2 and hand.locator(CELL % "name").count() == 0, "class: a method can set a new object up", code()); hand.locator("#editor li.step.sel label", has_text="Something with the object").tap(); check("def put(self, thing):" in code() and hand.locator(CELL % "name").count() == 1, "class: and be a method again", code()); hand.locator("#undo").tap(); hand.locator("#undo").tap()
+    go("n9"); go("n15"); hand.locator("#editor li.step.sel [data-act='finally-add']").tap(); arms = hand.evaluate("() => [...document.querySelectorAll('#editor li.step[data-id=n15] > p.arm')].map((p) => p.textContent)"); check(arms == ["if that fails", "in any case"] and "finally:" in code(), "try: something can be done in any case", arms); hand.locator("#editor li.step.sel [data-act='finally-remove']").tap(); check("finally" not in code(), "try: or not")
+    check(hand.evaluate("(cell) => [...document.querySelectorAll(cell + ' .offer button')].map((b) => b.textContent)", CELL % "only") == ["Full"], "try: the errors that the program has can be tapped"); tap("Full", "only"); check("except Exception as error:" in code(), "try: without a class it catches them all"); hand.locator("#undo").tap()
+    go("n19"); hand.locator("#editor li.step.sel label", has_text="Next round").tap(); check("continue" in code() and "break" not in code(), "break: or on to the next round"); hand.locator("#undo").tap()
+    go("n8"); piece(1, "target"); check("Instead of it" in titles("target") and ".room" in offered("target") and not any(o.startswith(".put") for o in offered("target")), "pieces: a part can be changed for another that the object has", offered("target")); tap("Done", "target")
+    go("n12"); piece(1, "fn"); check(offered("fn") == [".room", ".things", ".put(…)", "New part"], "pieces: in the middle of a name a method is called", offered("fn")); piece(2, "fn"); check(".put" in offered("fn"), "pieces: at its end the step does that", offered("fn")); tap("Done", "fn")
+
+    # ---- a draft from before there were classes is still there, and one that is damaged does no harm
+    old = {"v": 1, "mode": "write", "out": "python", "program": {"v": 1, "next": 5, "body": [{"t": "fn", "name": "double", "params": "n", "body": [{"t": "ret", "value": "n * 2", "id": "n2"}], "id": "n1"}, {"t": "call", "fn": "print", "args": "double(21)", "id": "n3"}, {"t": "goto", "id": "n4"}, {"t": "jump", "how": "sideways"}, {"t": "try", "body": 3, "finally": [{"t": "goto"}, {"t": "note", "text": "always"}]}, {"t": "if", "cond": "x", "then": [], "else": "x"}, None]}}
+    hand.evaluate("(d) => { const key = Object.keys(localStorage).find((k) => (localStorage.getItem(k) || '').includes('\"program\"')); addEventListener('pagehide', () => localStorage.setItem(key, JSON.stringify(d))); }", old); hand.reload(); hand.wait_for_selector("#editor .step", timeout=30000); hand.wait_for_timeout(500)
+    check(code().startswith("def double(n):\n    return n * 2\nprint(double(21))\n") and hand.evaluate("() => [...document.querySelectorAll('#editor li.step')].map((l) => l.dataset.t).join(' ')") == "fn ret call jump try note if", "draft: what an older version kept is read, and what makes no sense is left out", code())
+    hand.locator("#editor li.step[data-t='jump'] > .step-head").tap(); check(hand.evaluate("() => document.querySelector('#editor li.step.sel input[type=radio]:checked')?.value") == "break", "draft: and what is not known becomes what is usual"); check(not errors, "pieces: nothing went wrong on the way", errors[:3])
+    fingers.close()
 
     # ---- a GitHub link, with GitHub's answers made up from this repository's own files
     files = ["site/emit.js", "site/expr.js", "site/pattern.js", "tools/render.mjs", "test/browser/editor_walkthrough.py"]
@@ -583,6 +673,11 @@ with sync_playwright() as pw:
     check(not wide.evaluate("() => !document.getElementById('drawing').hidden"), "wide: no drawing notice is left behind")
     for name in ("icon.png", "social.png"):
         check(wide.request.get(URL.replace("index.html", name)).status == 200, f"wide: {name} is served")
+    # with a mouse and a keyboard a new step begins with typing, and its pieces wait below
+    wide.click("label[for='mode-write']"); wide.click("#ed-empty"); wide.click("#editor button.add"); wide.click(".palette button[data-kind='set']"); wide.keyboard.type("total")
+    check(wide.evaluate("() => document.activeElement.dataset.field") == "target" and wide.inner_text("#editor .step.sel .sum") == "total = ?" and wide.locator("#editor .choices:visible").count() == 0 and wide.locator("#editor .step.sel .strip > button").count() == 2, "wide: a new step's first field has the focus", wide.inner_text("#editor .step.sel .sum"))
+    wide.keyboard.press("Tab"); wide.keyboard.press("Enter"); check(wide.locator("#editor .choices:visible").count() == 1 and wide.evaluate("() => document.activeElement.matches('.piece[aria-pressed=true]')"), "wide: the pieces can be reached with the keyboard as well", wide.evaluate("() => document.activeElement.outerHTML.slice(0, 80)"))
+    wide.click("label[for='mode-read']")
 
     # ---- a long pattern is saved as several images, each sharp enough to zoom into
     wide.click("#linked button")

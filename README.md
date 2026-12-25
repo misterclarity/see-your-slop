@@ -14,7 +14,7 @@ Reads Python, JavaScript and TypeScript as cross-stitch style patterns, and writ
 - **Sound, flat.** Each sound is a medallion: its middle is the note, its colours the note's name, its ring how loud it is, its points how bright. Beads show how long it lasts, a line below follows the tune, and each phrase has a frame of its own, opened by a star. It comes in three looks: in a row on paper; woven, on a filled ground with the tune as the shape of the paper around the sounds; or as the ribbon of the 3D painting, laid flat, its paper as wide as the sound is loud. A consonant or a breath in a sung line is drawn as part of its note. Notes that sound together, a chord, are drawn as small tiles after the medallion, and where the sounds keep a steady beat a dash marks each beat. A drawing can be played back from its notes, and shared as a link that holds those notes and no sound. The drawing can be laid out as text is in a word processor: aligned left, centred, right or justified, with a choice of line spacing, space between phrases and margins, and with the frame's teeth under its top or all round it. The sound is worked out in the page and is not recorded, sent or kept; only the notes heard from the microphone are, in this browser. Inside Claude a page is not given the microphone, so there only a sound file works.
 - **Films.** Save also makes a film with sound of what Play plays: a program or a painting in 3D, seen from inside or from outside, by day, at night or in the disco; or the flat pattern as it goes past, with a frame around what is heard. It comes wide, upright or square, in full HD, as an MP4 that phones, computers and most sites take. It is made on the device: the page draws the film picture by picture and packs it with the browser's own encoders, so it is smooth however slow the device is, and nothing is uploaded.
 - **Saving.** Save first asks for a donation, with a link to https://ko-fi.com/misterclarity, and then offers the picture, the film and the rest. The page cannot tell whether anyone donated, so saving works either way. The picture is drawn again for saving with larger cells than on screen, up to 40 pixels each, so it stays sharp when zoomed into. A long pattern is saved as several images. The same box saves a chart to stitch from: a PDF with a sign in every square, a key of thread colours with the number of stitches of each, and the finished size on three counts of cloth.
-- **Write.** Build a program by adding motifs and typing names and values. The page writes the Python or JavaScript and draws the pattern as you go.
+- **Write.** Build a program by adding motifs: functions and classes, loops, conditions, errors and imports. A value is drawn piece by piece below its field; tap a piece to change it, choose from the names the program has, paint a number as its square, or type the value the usual way. The page writes the Python or JavaScript and draws the pattern as you go.
 
 Everything runs in the browser. Nothing is sent anywhere.
 
@@ -35,7 +35,8 @@ npm test
 
 `npm test` runs these scripts and needs `python3` on the path:
 
-- `test/emit.test.mjs` checks how typed values are written in each language, then writes two programs as Python and as JavaScript, runs both and compares what they print.
+- `test/emit.test.mjs` checks how typed values are written in each language, then writes programs with functions, classes, errors and imports as Python and as JavaScript, runs both and compares what they print.
+- `test/pieces.test.mjs` takes values apart into the pieces the editor shows and puts them together by choosing pieces. It checks what each change gives, makes 40,000 changes in random order and checks that a value comes out every time that can be read, that the right names are offered in each place, that what the modules offer is there in both languages, and that painting a number's square changes just the cells it should.
 - `test/github.test.mjs` checks what a pasted link means, which files of a repository are shown, what is said when GitHub refuses, and that the language of a file is found. GitHub is not called.
 - `test/pattern.test.mjs` draws every sample in every style and compares each picture with its stored fingerprint in `test/golden.json`. It also checks that each motif can be traced back to its line, the PNG writer, and the letter and number seeds.
 - `test/inside.test.mjs` takes apart the statement behind every motif of every sample and of three long files, checks that no character is left out, draws each one and reads the picture back into the same characters.
@@ -74,7 +75,7 @@ The films have one as well. It lets the page make films in the browser and takes
 python3 test/browser/film_walkthrough.py
 ```
 
-Those walk-throughs use Chrome. One more starts WebKit, the engine that Safari is built on, as Linux has it, and checks that the page starts there, draws in 3D, opens a motif and makes films that are right. What it needs stands at its top:
+Those walk-throughs use Chrome. One more starts WebKit, the engine that Safari is built on, as Linux has it, and checks that the page starts there, draws in 3D, opens a motif, makes films that are right, and changes a value by its pieces. What it needs stands at its top:
 
 ```
 python3 test/browser/webkit_walkthrough.py
@@ -130,6 +131,8 @@ node tools/icons.mjs
 | `site/icon.png`, `site/social.png` | The site icon and the share preview, made by `tools/icons.mjs` |
 | `site/expr.js` | Reads a typed value and writes it as Python or JavaScript |
 | `site/emit.js` | Writes an editor program as code |
+| `site/pieces.js` | A value as the pieces it is drawn with, and what can be done with them |
+| `site/builder.js` | Those pieces in the page: the row below a field, and what is offered for the piece that is tapped |
 | `site/editor.js` | The motif editor's outline and forms |
 | `site/samples.js` | The sample programs offered in Read mode |
 | `site/sources.json`, `site/sources/` | Files loaded from links, kept as snapshots |
@@ -145,8 +148,8 @@ The pattern of a whole file is one-way. It keeps the structure of the code, the 
 
 Writing code is planned in three steps:
 
-1. A motif editor. Built: steps are placed as motifs, values are typed.
-2. Motifs for expressions, so values are drawn instead of typed. Begun on the reading side: Look inside draws a statement in full. The editor still takes typed values.
+1. A motif editor. Built: steps are placed as motifs.
+2. Motifs for expressions, so values are drawn instead of typed. Built: a value is put together from the same tiles that Look inside draws.
 3. Reading a picture back into code.
 
 ## Where it runs

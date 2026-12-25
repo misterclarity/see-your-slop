@@ -82,7 +82,7 @@ h2{font-size:1.25rem}
 .row > .label{font:500 .8rem/1 var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);flex:0 0 100%}
 .row > .hint{flex:0 0 100%}
 button:disabled{opacity:.55;cursor:progress}
-button,.seg label{font:500 .9rem/1 var(--mono);color:var(--ink);background:var(--sheet);border:2px solid var(--ink);padding:10px 12px;cursor:pointer;border-radius:0}
+button,.seg label{font:500 .9rem/1 var(--mono);color:var(--ink);background:var(--sheet);border:2px solid var(--ink);padding:10px 12px;cursor:pointer;border-radius:0;touch-action:manipulation}      /* two quick taps are two taps, and no zoom */
 @media (hover:hover){button:hover,.seg label:hover{background:var(--yellow);color:#262426}.step.sel > .step-head:hover .kind{color:#262426}}
 button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 .seg{display:flex;flex-wrap:wrap;position:relative;padding:2px 0 0 2px}
@@ -195,6 +195,29 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 .field input::placeholder{color:var(--muted);opacity:.75}
 .err{margin:0;font-size:.88rem;border-left:6px solid var(--orange);padding-left:8px}
 .arm{margin:6px 0 0 8px;font:500 .72rem/1 var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+/* the pieces of a value: a row of small motifs below the field it is typed in, and what can be chosen for the one that was tapped */
+.pieces{display:grid;gap:8px}
+.strip{display:flex;flex-wrap:wrap;gap:4px;align-items:end;min-height:44px}
+.piece,.chip{display:inline-grid;justify-items:center;align-content:end;gap:4px;padding:5px 5px 4px;min-width:36px;min-height:44px;background:var(--sheet);border:2px solid var(--rule);font:400 .74rem/1.1 var(--mono);color:var(--ink);max-width:100%}
+.piece canvas,.chip canvas{image-rendering:pixelated;background:#f8f6f1;max-width:100%;height:auto}
+.piece span,.chip span{overflow-wrap:anywhere}
+.piece[aria-pressed="true"]{border-color:var(--ink);background:var(--yellow);color:#262426}
+.piece.with{border-color:var(--ink)}
+.piece.hole,.piece.more,.chip.new{border-style:dashed;border-color:var(--ink);align-content:center}
+.piece.hole{min-width:44px;font-size:1.1rem}
+.choices{display:grid;gap:12px;border-left:6px solid var(--yellow);padding:4px 0 4px 10px}
+.offer{display:grid;gap:6px;min-width:0}
+.offer .label{margin:0;font:500 .72rem/1.2 var(--mono);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.offer code{text-transform:none;letter-spacing:0;color:var(--ink)}
+.chips{display:flex;flex-wrap:wrap;gap:5px;align-items:end}
+.offer .row{gap:6px;flex-wrap:nowrap}
+.spell{font:400 1rem/1.4 var(--mono);color:var(--ink);background:var(--paper);border:2px solid var(--ink);border-radius:0;padding:8px 10px;width:100%;min-width:0}
+.offer.number{grid-template-columns:minmax(0,242px);gap:8px 14px;align-items:start}
+.square{width:100%;height:auto;cursor:pointer;touch-action:manipulation}
+.keys{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}
+.keys button{min-height:42px;padding:0}
+@media (min-width:560px){.offer.number{grid-template-columns:242px 160px}.offer.number .label{grid-column:1/-1}.keys{grid-template-columns:repeat(3,1fr)}}
+.choices .tools button{padding:9px 10px}
 .add{width:100%;text-align:left;border-style:dashed;color:var(--muted)}
 .palette{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:6px;border:2px dashed var(--ink);padding:8px;background:var(--sheet)}
 .palette button{display:grid;justify-items:center;gap:6px;padding:8px 4px}
@@ -207,7 +230,8 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
   <p class="hint">Tap a step to change it, or tap an “Add a step” line to choose a motif for that place. The page writes the code and draws the pattern as you go.</p>
   <div class="row">
     <span class="label">Start again from</span>
-    <button type="button" id="ed-example">The example</button>
+    <button type="button" id="ed-example">A simple example</button>
+    <button type="button" id="ed-classes">One with classes</button>
     <button type="button" id="ed-empty">An empty page</button>
     <button type="button" id="undo" disabled>Undo</button>
   </div>
@@ -222,7 +246,7 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
   </div>
   <pre id="written" tabindex="0" aria-labelledby="l-out"></pre>
   <p class="hint" id="write-note" role="status"></p>
-  <p class="hint">Values are typed the usual way: <code>price * count</code>, <code>"thread"</code>, <code>item["count"] &lt; 5 and ok</code>. Four built-ins are written correctly for each language: print, len, str and append. Any other library call is written exactly as typed. Your program is kept in this browser, not sent anywhere.</p>
+  <p class="hint">Type a value the usual way, such as <code>price * count</code> or <code>item["count"] &lt; 5 and ok</code>, or tap its pieces below the field and choose what goes there. What the two languages spell differently is written for each of them: print, len, str and append, classes and errors, and what they have in common in math, json, random and time. Any other library is written exactly as typed. Your program is kept in this browser, not sent anywhere.</p>
 </section>
 
 <style>
@@ -874,7 +898,7 @@ document.addEventListener("DOMContentLoaded", function () {
 import { buildPattern, boxAt, outline, strandsOf, saveParts, colourway, renderPixels, renderIndexed, encodePNG, IMAGE_PALETTE, glyphGrid, letterGrid, squareGrid, ALPHABET } from "./pattern.js";
 import { thumbnail } from "./thumb.js";
 import { chartPdf, chartPlan, MAX_PAGES } from "./chart.js";
-import { partsAt, drawInside, shortCode, plainNumber, sayTile } from "./inside.js";
+import { partsAt, partGrid, tilesOf, drawInside, shortCode, plainNumber, sayTile } from "./inside.js";
 import { SoundReader, drawSound, medallion, sayAt, soundAround, withoutTaps, withConsonants, noteName, synth, packSound, unpackSound, SLICE, LOW_NOTE, HIGH_NOTE, MAX_SLICES } from "./sound.js";
 import { openEar, playSound, readSoundFile } from "./audio.js";
 import { createStudio } from "./studio.js";
@@ -891,7 +915,7 @@ import { STITCH } from "./brush.js";
 import { makeParsers, readCode, LANGUAGE_NAMES } from "./read.js";
 import { parseLink, listRepo, fetchFile, languageOf, LARGE } from "./github.js";
 import { SAMPLES } from "./samples.js";
-import { writeProgram, exampleProgram, summary } from "./emit.js";
+import { writeProgram, exampleProgram, shelfProgram, summary } from "./emit.js";
 import { createEditor, KINDS } from "./editor.js";
 
 const $ = (id) => document.getElementById(id);
@@ -965,7 +989,15 @@ let tapped = null;        // { at }: the statement that is marked on the pattern
 let looked = null;        // { glyph, at }: the motif the bar is about, for Look inside
 
 const editor = createEditor($("editor"), {
-  paint: (canvas, look) => paint(canvas, glyphGrid(look.glyph, look.cw || undefined, look.payload), 4, { grid: false }),
+  paint: (canvas, look) => {
+    if (look.parts) paint(canvas, partGrid(look.parts), 3, { grid: false });
+    else if (look.square) {                            // large, and with a line round every cell, to be painted
+      const [{ rows, ink }] = tilesOf({ kind: "number", text: look.square }), g = canvas.getContext("2d");
+      paint(canvas, { w: 11, h: 11, cells: Uint8Array.from(rows.join(""), (c) => (c === "#" ? ink : c === "." ? 0 : +c)) }, 44, { grid: false });
+      g.fillStyle = "#d6d1c8"; for (let i = 1; i < 11; i++) { g.fillRect(i * 44 - 1, 44, 2, 396); g.fillRect(44, i * 44 - 1, 396, 2); }
+    }
+    else paint(canvas, glyphGrid(look.glyph, look.cw || undefined, look.payload), 4, { grid: false });
+  },
   onChange: programChanged,
   onSelect: stepSelected,
 });
@@ -1739,7 +1771,7 @@ $("tapped-close").addEventListener("click", () => { if (mode === "write") hideBa
 addEventListener("resize", placeMarks);
 
 // ---- write mode -----------------------------------------------------------
-const GLYPH_OF = { fn: "fn", assign: "assign", call: "call", branch: "branch", loop: "loop", ret: "ret", comment: "comment" };
+const GLYPH_OF = { fn: "fn", assign: "assign", call: "call", branch: "branch", loop: "loop", jump: "jump", ret: "ret", guard: "guard", raise: "raise", class: "class", import: "import", comment: "comment" };
 // How the pattern draws each step, so the outline shows the same motif in the same colours.
 function looksFrom(ir, starts, ids) {
   const map = new Map();
@@ -1767,8 +1799,8 @@ function showWritten() {
   const unread = new Set(w.problems.filter((p) => p.kind === "unread").map((p) => p.id + p.field)).size;
   const parts = [];
   if (!w.lines.length) parts.push("Nothing written yet.");
-  if (empty) parts.push(`${empty} ${empty === 1 ? "field is" : "fields are"} still empty and ${empty === 1 ? "is" : "are"} written as a stand-in, such as todo.`);
-  if (unread) parts.push(`${unread} ${unread === 1 ? "field" : "fields"} could not be read. Open the steps marked “needs a look”.`);
+  if (empty) parts.push(`${empty} ${empty === 1 ? "field is" : "fields are"} not finished yet. What is missing is written as a stand-in, such as todo or ${picked("out") === "python" ? "None" : "null"}.`);
+  if (unread) parts.push(`${unread} ${unread === 1 ? "field needs" : "fields need"} a change. Open the ${unread === 1 ? "step" : "steps"} marked “needs a look”.`);
   $("write-note").textContent = parts.join(" ");
 }
 function programChanged() {
@@ -1782,6 +1814,7 @@ function programChanged() {
   if (mode === "write") schedule();
 }
 $("ed-example").addEventListener("click", () => editor.load(exampleProgram()));
+$("ed-classes").addEventListener("click", () => editor.load(shelfProgram()));
 $("ed-empty").addEventListener("click", () => editor.load({ v: 1, body: [] }));
 $("undo").addEventListener("click", () => editor.undo());
 $("copy").addEventListener("click", async () => {
