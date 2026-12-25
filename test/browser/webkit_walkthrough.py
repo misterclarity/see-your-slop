@@ -183,6 +183,10 @@ try:
     js("const file = new File([await (await fetch('/phone.mp4')).blob()], 'phone.mp4', { type: 'video/mp4' }), input = document.getElementById('sound-file'); Object.defineProperty(input, 'files', { configurable: true, get: () => [file] }); input.dispatchEvent(new Event('change')); delete input.files;")
     check(wait("document.getElementById('sound-status').textContent.startsWith('phone.mp4 is open.')", 60) and "120beats a minute" in js("return [...document.querySelectorAll('#stats li')].map((li) => li.textContent);"), "WebKit: and is drawn", js("return [document.getElementById('sound-status').textContent, document.getElementById('stats').textContent];"))
     check(js("return wrong;") == [], "WebKit: the page logged no errors", js("return wrong;"))
+    # ---- a link to that song: it fills the window, and one click plays it
+    go("/lab.html"); go("/index.html#carol"); js("window.wrong = []; addEventListener('error', (e) => wrong.push(e.message)); addEventListener('unhandledrejection', (e) => wrong.push(String(e.reason)));")
+    check(wait("document.querySelector('.poster') && document.getElementById('stage-example').offsetParent && document.activeElement.id === 'stage-example'", 60) and js(f"return !{EYE}.inside && document.getElementById('stage-view').getBoundingClientRect().height === innerHeight;"), "WebKit: a link to the song opens it over the window", js("return [document.getElementById('stage-say').textContent, document.activeElement.id];")); time.sleep(2); look("webkit poster.png"); press("#stage-example")
+    check(wait("/^0:(0[3-9]|[1-4])/.test(document.getElementById('st-time').textContent)", 90) and js(f"return {EYE}.inside;") and js("return document.getElementById('st-play').textContent;") == "Stop" and js("return wrong;") == [], "WebKit: and one click plays it", js("return [document.getElementById('st-time').textContent, document.getElementById('stage-say').textContent, wrong];"))
 finally:
     try:
         ask("DELETE", session)
