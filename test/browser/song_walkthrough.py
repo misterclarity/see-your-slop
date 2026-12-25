@@ -16,6 +16,7 @@ import json
 import math
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -66,14 +67,20 @@ wave = lambda n, rate, hz=220: bytes(int(128 + 90 * math.sin(2 * math.pi * hz * 
 plain("eleven.wav", 660, lambda n, rate: wave(rate * 2, rate) + bytes([128]) * (n - rate * 2 - rate * 80) + (wave(rate, rate, 330) * 80))
 plain("silence.wav", 3, lambda n, rate: bytes([128]) * n)
 (WORK / "notes.mp3").write_bytes(b"This is not a sound, it only says so." * 40)
+shutil.copy(ROOT / "site" / "shchedryk.mp3", WORK / "bells.mp3")      # the song that comes with the page
+# ---- and videos of the short one: one with its samples as they are, one as phones make them, one of another kind, and one without sound
+def video(name, *how, sound=True):
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-nostdin", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25", *(["-i", str(WORK / "short.wav")] if sound else []), "-t", str(SHORT["seconds"] + 0.3), *how, str(WORK / name)], check=True)
+video("plain.mov", "-c:v", "mpeg4", "-b:v", "4M", "-c:a", "pcm_s16le"); video("phone.mp4", "-c:v", "mpeg4", "-b:v", "4M", "-c:a", "aac", "-b:a", "192k"); video("other.webm", "-c:v", "libvpx", "-c:a", "libopus"); video("mute.mp4", "-c:v", "mpeg4", sound=False)
 
 EYE, PAINTING = "document.querySelector('[slop-eye]').components['slop-eye']", "document.querySelector('[slop-painting]').components['slop-painting']"
 DISCO = "document.querySelector('[slop-disco]').components['slop-disco']"
-# What the page gives to the player, and the player itself. And somebody who has been here before and left the stage empty.
-WATCH = """window.navigator.share = undefined; try { if (localStorage.getItem('see-your-slop:on-stage:v1') === null) localStorage.setItem('see-your-slop:on-stage:v1', ''); } catch { }
+# What the page gives to the player, and the player itself. And, but for SPY alone, somebody who has been here before and left the stage empty.
+SPY = """window.navigator.share = undefined;
 (() => { const Was = window.Audio; window.players = []; window.Audio = class extends Was { constructor(...a) { super(...a); players.push(this); } };
   const make = URL.createObjectURL.bind(URL); window.given = []; URL.createObjectURL = (b) => { const u = make(b); if (b instanceof Blob && !(b instanceof File) && b.type === 'audio/wav') given.push({ u, b }); return u; };
   window.speaker = () => players.find((p) => p.src && given.some((g) => g.u === p.src)); })();"""
+WATCH = "try { if (localStorage.getItem('see-your-slop:on-stage:v1') === null) localStorage.setItem('see-your-slop:on-stage:v1', ''); } catch { }" + SPY
 # The last sound that was given to the player against the file. `at`: from which second of the file on it is, or null to look for nothing; what comes back is how far the two are apart at the most, of 32768, at a few places
 HEARD = """async ({ name, places }) => {
   const last = given[given.length - 1]; if (!last) return null;
@@ -127,6 +134,15 @@ with sync_playwright() as pw:
             page.wait_for_timeout(100)
         raise TimeoutError(there[:200])
 
+    # what the browser keeps of the songs, and what stands on the shelf
+    BASE = """() => new Promise((go) => { const asked = indexedDB.open('see-your-slop', 1); asked.onsuccess = () => { const db = asked.result, t = db.transaction(['songs', 'files']), songs = t.objectStore('songs').getAll(), files = t.objectStore('files').getAll(); t.oncomplete = () => { db.close(); go({ songs: songs.result.map((s) => [s.name, s.count, s.voice]).sort(), files: files.result.map((f) => f.bytes.byteLength) }); }; }; })"""
+    SHELF = "[...document.querySelectorAll('#kept-list li')].map((li) => li.querySelector('span').textContent + ' | ' + li.querySelector('small').textContent)"
+
+    def plays(page, button, *places, name="long.wav"):
+        """Press Play, or another such button, while the file is still asleep: what is said meanwhile, and then what is heard."""
+        before = page.evaluate("given.length"); page.evaluate("(id) => document.getElementById(id).click()", button); said = [status(page), page.inner_text("#stage-say") if page.is_visible("#stage") else "", page.evaluate("(id) => document.getElementById(id).textContent", button)]
+        page.wait_for_function("(n) => given.length > n + 1 && speaker() && speaker().currentTime > 0.4", arg=before, timeout=30000); return said, page.evaluate(HEARD, {"name": name, "places": list(places)}) if places else None
+
     # ---- flat: the file is drawn, and Play plays it
     context, flat = new(900, 760)
     flat.goto(URL + "#sound"); flat.wait_for_function("window.slopLoaded"); flat.click("label[for='draw-flat']"); flat.click("label[for='width-60']")
@@ -154,6 +170,8 @@ with sync_playwright() as pw:
     flat.screenshot(path=str(OUT / "song-flat.png"))
     link = flat.evaluate("async () => { document.getElementById('sound-share').click(); await new Promise((go) => setTimeout(go, 300)); return [await navigator.clipboard.readText(), document.getElementById('sound-shared').textContent]; }")
     check("#sound=" in link[0] and "the notes of the first two minutes" in link[1] and "not the sound" in link[1], "flat: a link has its notes, and says for how long", link[1])
+    other = context.new_page(); other.goto(link[0]); other.wait_for_function("window.slopLoaded"); other.wait_for_selector("#pattern img")
+    check("Opened a shared drawing, 120 seconds long" in status(other) and "112beats a minute" in stats(other), "flat: and that link opens", [status(other), stats(other), len(link[0])]); other.close()
 
     # ---- the same file in 3D, without opening it again
     flat.click("label[for='draw-solid']"); flat.wait_for_selector("#stage-view a-scene canvas", timeout=30000); flat.wait_for_function(f"() => {PAINTING}.parts.size > 100 && !{PAINTING}.waiting.length", timeout=60000)
@@ -255,12 +273,7 @@ with sync_playwright() as pw:
     check(once.endswith("to paint with.") and status(desk) == "Cleared." and desk.is_hidden("#sound-clear") and desk.is_hidden("#sound-song") and not errors, "cleared twice, the file is gone as well", [once, status(desk), errors[:3]]); context.close()
 
     # ---- opened again another day: the file is still there, and Play plays it
-    BASE = """() => new Promise((go) => { const asked = indexedDB.open('see-your-slop', 1); asked.onsuccess = () => { const db = asked.result, t = db.transaction(['songs', 'files']), songs = t.objectStore('songs').getAll(), files = t.objectStore('files').getAll(); t.oncomplete = () => { db.close(); go({ songs: songs.result.map((s) => [s.name, s.count, s.voice]).sort(), files: files.result.map((f) => f.bytes.byteLength) }); }; }; })"""
-    SHELF = "[...document.querySelectorAll('#kept-list li')].map((li) => li.querySelector('span').textContent + ' | ' + li.querySelector('small').textContent)"
     context, again = new(620, 420); tap = lambda name: again.evaluate("(id) => document.getElementById(id).click()", name)
-    def plays(page, button, *places, name="long.wav"):
-        before = page.evaluate("given.length"); page.evaluate("(id) => document.getElementById(id).click()", button); said = [status(page), page.inner_text("#stage-say") if page.is_visible("#stage") else "", page.evaluate("(id) => document.getElementById(id).textContent", button)]
-        page.wait_for_function("(n) => given.length > n + 1 && speaker() && speaker().currentTime > 0.4", arg=before, timeout=30000); return said, page.evaluate(HEARD, {"name": name, "places": list(places)}) if places else None
     again.goto(URL + "#sound"); again.wait_for_function("window.slopLoaded"); again.click("label[for='draw-flat']"); again.set_input_files("#sound-file", str(WORK / "long.wav")); again.wait_for_function(OPENED, timeout=60000)
     until(again, f"async () => (await ({BASE})()).files.length === 1"); was, there = stats(again), again.evaluate(BASE)
     check(there == {"songs": [["long.wav", ENDS, False]], "files": [(WORK / "long.wav").stat().st_size]} and again.evaluate(SHELF) == ["long.wav | 3:26 · shown now"], "kept: a file that is opened is kept, and stands with what was painted", [there, again.evaluate(SHELF)])
@@ -308,6 +321,60 @@ with sync_playwright() as pw:
     context, bare = new(620, 420, script=WATCH + "Object.defineProperty(window, 'indexedDB', { value: null });")
     bare.goto(URL + "#sound"); bare.wait_for_function("window.slopLoaded"); bare.set_input_files("#sound-file", str(WORK / "short.wav")); bare.wait_for_function(OPENED, timeout=60000); bare.wait_for_timeout(300); said = bare.inner_text("#song-stays"); another_day(bare, 900)
     check("no room for this file" in said and bare.inner_text("#song-name") == "short.wav" and "not in this browser any more" in bare.inner_text("#song-stays") and not errors, "a browser that keeps no files says so", [said, bare.inner_text("#sound-song"), errors[:3]]); context.close()
+
+    # ---- the song that comes with the page: it is there for whoever comes for the first time, drawn at once, and fetched when it is played
+    ASKED = "(name) => performance.getEntriesByType('resource').filter((one) => one.name.endsWith(name)).length"
+    context, first = new(620, 420, script=SPY); tap = lambda name: first.evaluate("(id) => document.getElementById(id).click()", name)
+    first.goto(URL + "#sound"); first.wait_for_function("window.slopLoaded"); first.wait_for_function(f"() => document.querySelector('[slop-painting]') && {PAINTING}.parts.size > 40 && !{PAINTING}.waiting.length", timeout=60000)
+    check(first.inner_text("#stage-example") == "Play Carol of the Bells" and first.inner_text("#song-name") == "Carol of the Bells, 0:47" and first.is_hidden("#song-as") and first.is_hidden("#sound-example") and "Leontovych" in first.inner_text("#note") and first.evaluate(ASKED, "shchedryk.mp3") == 0, "the example: a song that is drawn before its file is fetched", [first.inner_text("#stage-example"), first.inner_text("#song-name"), first.inner_text("#note")])
+    # what is written down of it is what the page reads from the file
+    read = first.evaluate("""async () => { const [{ openSoundFile, readTape }, { packSound }, { READ, BEATS }] = await Promise.all(['./audio.js', './sound.js', './shchedryk.js'].map((one) => import(one))), tape = await openSoundFile(new File([await (await fetch('/song/bells.mp3')).blob()], 'x.mp3', { type: 'audio/mpeg' })), slices = await readTape(tape), text = packSound(slices); let same = 0; for (let i = 0; i < text.length; i++) same += text[i] === READ[i]; return [text.length, READ.length, same, tape.voice, tape.beats.length, Math.max(...tape.beats.map((t, k) => Math.abs(t - BEATS[k] / 1000)))]; }""")
+    check(read[0] == read[1] and read[2] > read[0] * 0.98 and not read[3] and read[4] == 75 and read[5] < 0.03, "the example: what is written down of it is what is read from the file", read)
+    before = first.evaluate("given.length"); first.click("#stage-example"); first.wait_for_function("(n) => given.length > n && speaker() && speaker().currentTime > 1", arg=before, timeout=60000)
+    got = first.evaluate(HEARD, {"name": "bells.mp3", "places": [[0.5, 0.625], [20, 20.125], [40, 40.125]]}); steps = []
+    for _ in range(3):
+        first.wait_for_timeout(700); steps.append(first.evaluate(STAGE))
+    check(got["channels"] == 2 and all(off <= 1 and loud > 300 for off, loud in got["off"]) and all(0 <= s["player"] - s["heard"] / 8 < 0.7 for s in steps) and steps[-1]["heard"] > steps[0]["heard"] and first.evaluate(ASKED, "shchedryk.mp3") == 1, "the example: Play fetches its file and plays that, and the symbols come as they are heard", [got, [(s["player"], s["heard"]) for s in steps]])
+    # painted with, it is still there another day
+    tap("st-play"); first.wait_for_timeout(300); label = first.inner_text("#st-with"); before = first.evaluate("given.length"); tap("st-with"); first.wait_for_function("(n) => given.length > n && speaker() && speaker().currentTime > 2.2", arg=before, timeout=30000); tap("st-go"); first.wait_for_timeout(400)
+    check(label == "Paint with Carol of the Bells" and first.inner_text("#st-with") == "Paint on with Carol of the Bells" and first.evaluate(ASKED, "shchedryk.mp3") == 1, "the example: it can be painted with", [label, first.inner_text("#st-with")])
+    another_day(first, 1200); kept = first.evaluate(SHELF); first.wait_for_selector("#stage-view a-scene canvas", timeout=30000); first.click("#stage-open"); first.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=30000)
+    said, _ = plays(first, "st-play"); pieces = first.evaluate(PIECES, {"name": "bells.mp3"}); tap("st-play")
+    check(len(kept) == 1 and first.inner_text("#st-with") == "Paint on with Carol of the Bells" and said[1] == "Opening Carol of the Bells." and len(pieces) > 12 and pieces == list(range(1, 1 + len(pieces))) and first.is_hidden("#song-stays"), "the example: a painting that was made with it finds it again", [kept, said, pieces])
+    # beside the button for files it is offered to whoever has none at hand; and a file that is just being opened is given up for it
+    first.click("#stage-close"); first.set_input_files("#sound-file", str(WORK / "long.wav")); first.wait_for_function("() => /^(Opening|Reading) long.wav/.test(document.getElementById('sound-status').textContent)", timeout=30000); first.click("#sound-example"); first.wait_for_timeout(5000)
+    check("Leontovych" in first.inner_text("#note") and first.is_hidden("#sound-example") and len(first.evaluate(SHELF)) == 1 and status(first) == "", "the example: it is one tap away, also while a file is being opened", [first.inner_text("#note"), first.evaluate(SHELF), status(first)])
+    first.click("#stage-open"); first.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=30000); tap("st-clear"); first.wait_for_timeout(300)
+    check(status(first) == "Cleared." and first.is_hidden("#st-with") and first.evaluate(f"{PAINTING}.parts.size") == 0, "the example: Clear takes all of it away", [status(first), first.is_hidden("#st-with")])
+    # without a connection its notes are played, and the next time it is asked for again: in 3D,
+    another_day(first, 900); first.route("**/shchedryk.mp3", lambda route: route.abort()); first.wait_for_selector("#stage-view a-scene canvas", timeout=30000); before = first.evaluate("given.length"); first.click("#stage-example"); first.wait_for_function("(n) => given.length > n + 1 && speaker() && speaker().currentTime > 0.4", arg=before, timeout=30000)
+    said = first.inner_text("#stage-say"); notes = first.evaluate(PIECES, {"name": "bells.mp3", "most": 24}); tap("st-play"); first.unroute("**/shchedryk.mp3"); first.wait_for_timeout(2100); says, _ = plays(first, "st-play"); pieces = first.evaluate(PIECES, {"name": "bells.mp3", "most": 24}); tap("st-play"); tap("stage-close")
+    check(said == "Carol of the Bells could not be fetched, so its notes are played." and set(notes) == {-1} and says[1] == "Opening Carol of the Bells." and -1 not in pieces and [one for one in errors if "ERR_FAILED" not in one] == [], "the example: without a connection its notes are played in 3D, and the next tap asks for it again", [said, notes, says, pieces, errors[:3]]); errors.clear()
+    # and flat
+    another_day(first, 900); first.route("**/shchedryk.mp3", lambda route: route.abort()); first.click("label[for='draw-flat']"); first.click("#sound-example"); first.wait_for_selector("#pattern img")
+    plays_notes = first.evaluate("given.length"); first.click("#play"); first.wait_for_function("(n) => given.length > n + 1 && speaker() && speaker().currentTime > 0.4", arg=plays_notes, timeout=30000); notes = first.evaluate(PIECES, {"name": "bells.mp3", "most": 24}); lost = first.inner_text("#song-stays"); first.click("#play")
+    check(lost == "Carol of the Bells could not be fetched, so its notes are played." and set(notes) == {-1} and [one for one in errors if "ERR_FAILED" not in one] == [], "the example: without a connection its notes are played, and that is said", [lost, notes, errors[:3]])
+    errors.clear(); first.unroute("**/shchedryk.mp3"); first.wait_for_timeout(2100); before = first.evaluate("given.length"); first.click("#play"); first.wait_for_function("(n) => given.length > n + 1 && speaker() && speaker().currentTime > 0.4", arg=before, timeout=30000); got = first.evaluate(HEARD, {"name": "bells.mp3", "places": [[1, 1.125], [30, 30.125]]}); first.click("#play")
+    check(all(off <= 1 for off, _ in got["off"]) and first.is_hidden("#song-stays") and not errors, "the example: and with one it is played again", [got, first.inner_text("#song-stays"), errors[:3]]); context.close()
+
+    # ---- videos: their sound is taken out, and only that is kept
+    context, films = new(900, 700); films.goto(URL + "#sound"); films.wait_for_function("window.slopLoaded"); films.click("label[for='draw-flat']")
+    choose(films, "short.wav"); films.wait_for_function(OPENED, timeout=60000); films.wait_for_selector("#pattern img"); as_song = stats(films); looked = []
+    for name in ("plain.mov", "phone.mp4", "other.webm"):
+        choose(films, name); films.wait_for_function("(name) => document.getElementById('sound-status').textContent.startsWith(name + ' is open.')", arg=name, timeout=60000); films.wait_for_selector("#pattern img"); looked.append((name, stats(films)))
+        if name == "plain.mov":
+            films.click("#play"); films.wait_for_function("() => speaker() && speaker().currentTime > 0.4", timeout=30000); got = films.evaluate(HEARD, {"name": "short.wav", "places": [[1, 1], [5, 5]]}); films.click("#play")
+    number = lambda said, what: next((float(one.split(what)[0]) for one in said if one.endswith(what)), 0)
+    check(got["channels"] == 2 and all(off <= 1 and loud > 500 for off, loud in got["off"]), "videos: what is heard is their sound, sample for sample", got)
+    check(all("120beats a minute" in said and abs(number(said, "seconds") - number(as_song, "seconds")) < 0.4 and abs(number(said, "notes") - number(as_song, "notes")) <= 5 for _, said in looked), "videos: they are drawn like the song itself, whatever kind they are", [as_song, looked])
+    until(films, f"async () => (await ({BASE})()).files.length === 3"); sizes = sorted(films.evaluate(BASE)["files"]); whole = {name: (WORK / name).stat().st_size for name in ("short.wav", "plain.mov", "phone.mp4", "other.webm")}
+    check(sizes[-1] == whole["short.wav"] and any(0 < size < whole["phone.mp4"] / 3 for size in sizes) and whole["phone.mp4"] not in sizes, "videos: the pictures are not kept, and what sounds the same to the last bit is the same file", [sizes, whole])
+    films.locator("#kept-list li", has_text="phone.mp4").locator(".kept-open").click(); another_day(films); films.wait_for_selector("#pattern img"); again_said = stats(films); said, _ = plays(films, "play"); films.click("#play")
+    check(films.inner_text("#song-name").startswith("phone.mp4, 0:0") and again_said[1:] == looked[1][1][1:] and said[0] == "Opening phone.mp4." and films.is_hidden("#song-stays"), "videos: another day it is there again, and is played", [films.inner_text("#song-name"), again_said, said])
+    choose(films, "mute.mp4"); films.wait_for_function("() => /no sound/.test(document.getElementById('sound-status').textContent)", timeout=30000)
+    films.evaluate("""async () => { const file = new File([await (await fetch('/song/phone.mp4')).arrayBuffer()], 'dropped.mp4', { type: 'video/mp4' }), data = new DataTransfer(); data.items.add(file); document.body.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true })); }""")
+    mute = status(films); films.wait_for_function("() => document.getElementById('sound-status').textContent.startsWith('dropped.mp4 is open.')", timeout=60000)
+    check("dropped.mp4" in films.inner_text("#kept-list") and "phone.mp4" not in films.inner_text("#kept-list") and not errors, "videos: one can be dropped on the page as well, and has one place whatever it is called", [mute, films.inner_text("#kept-list"), errors[:3]]); context.close()
 
     # ---- a tablet that is held still: the view is taken along with the song all the same, and whoever turns it looks to the side
     context, page = new(420, 560, touch=True); tablet = Tablet(context, page, 420, 560, 0); tablet.turn(40, -25)
@@ -399,6 +466,8 @@ with sync_playwright() as pw:
     check(inside.is_visible("#sound-open") and inside.is_hidden("#mic-start") and inside.is_hidden("#paint-start") and "Open or record a sound file" in status(inside), "inside Claude: a file can be opened, and nothing else is offered", status(inside))
     inside.set_input_files("#sound-file", str(WORK / "short.wav")); inside.wait_for_function(OPENED, timeout=60000)
     check(inside.is_visible("#paint-start") and not errors, "inside Claude: and be painted with", errors[:3]); context.close()
+    context, inside = new(700, 600, script=SPY + "window.claude = { hot: { ready: (f) => f({}) } };"); inside.goto(URL + "#sound"); inside.wait_for_function("window.slopLoaded"); inside.wait_for_selector("#stage-example:visible", timeout=60000)
+    check(inside.is_visible("#paint-start") and inside.is_visible("#stage-open") and inside.is_hidden("#st-go"), "inside Claude: whoever comes for the first time can paint with the example"); context.close()
 
     browser.close()
 

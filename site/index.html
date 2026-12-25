@@ -330,7 +330,7 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
   .full #stage-bar:not(.open) #st-set,.full #stage-bar:not(.open) .deep{display:none}
   .full.song:not(.painting) #stage-bar:not(.open) #st-play,.full.song:not(.painting) #stage-bar:not(.open) #st-disco,.full.program #stage-bar:not(.open) #st-play,.full.program #stage-bar:not(.open) #st-disco,.full.playing #stage-bar:not(.open) #st-play,.full.dancing #stage-bar:not(.open) #st-live{display:block}      /* there is nothing to paint in a program; and what plays, or listens, can always be stopped */
   .full.holding #stage-bar:not(.open) #st-disco{display:none!important}      /* Look inside and Play from here come first */
-  .full.laid #stage-bar:not(.open) :is(#st-go,#st-back){display:none}      /* and with a song that nobody has painted, to play it or to paint with it */
+  .full.laid #stage-bar:not(.open) #st-back,.full.laid:not(.lent) #stage-bar:not(.open) #st-go{display:none}      /* and with a song that nobody has painted, to play it or to paint with it; over the example one can sing as well */
   .full #stage-bar.open #st-set{overflow:auto;overscroll-behavior:contain}
   .full #st-set > .row{width:min(420px,100%)}
 }
@@ -338,7 +338,7 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
   .full #st-set .label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 }
 @media (max-height:560px) and (min-width:600px){          /* a phone on its side */
-  .full #stage-bar{gap:8px;padding:8px}
+  .full #stage-bar{gap:8px;padding:8px;max-height:calc(100% - 62px)}
   .full #st-set > .row{width:auto;padding:5px 8px}
   .full #st-main button{padding-inline:9px}
 }
@@ -418,14 +418,15 @@ dialog.box .end{justify-self:end}
       <input type="radio" name="draw" id="draw-flat" value="flat"><label for="draw-flat">Flat</label>
     </div>
   </div>
-  <p class="hint" id="sound-hint-solid">Open a sound file, such as a song as WAV, MP3 or M4A, and it hangs in the air around you: a symbol for each note, and a new stroke every few bars. Play plays the file itself, and each symbol lights up as it is heard. Or sing, speak, whistle or clap, and the sound is laid where you look. A phone or tablet paints where you turn it, a headset where your head points, and on a computer the mouse turns the view. To move forward or back, pinch with two fingers or turn the mouse wheel: the next stroke is laid around the place where you then stand. Tap a symbol, and you go round that one. All of it is worked out in this page, and no sound is sent anywhere. What the microphone hears is not recorded. What you paint, its notes and where you stood and looked, is kept in this browser and shown below the stage, and so are the files it was made with and the five you opened last. Share link packs the notes into a link, without the sound.</p>
-  <p class="hint" id="sound-hint-flat" hidden>Open a sound file, such as a song as WAV, MP3 or M4A, or sing, speak, whistle or clap. Each sound becomes a medallion: its middle is the note, its colours the note's name, its ring how loud it is, its points how bright. Beads show how long it lasts, and a line below follows the tune. Play plays a file itself, and what you sang from its notes. All of it is worked out in this page, and no sound is sent anywhere. What the microphone hears is not recorded, but its notes are kept in this browser, and so are the five files you opened last, so that you find them here again. Share link packs the notes into a link, without the sound.</p>
+  <p class="hint" id="sound-hint-solid">Open a sound file, such as a song as WAV, MP3 or M4A, or a video for its sound, and it hangs in the air around you: a symbol for each note, and a new stroke every few bars. Play plays the file itself, and each symbol lights up as it is heard. Or sing, speak, whistle or clap, and the sound is laid where you look. A phone or tablet paints where you turn it, a headset where your head points, and on a computer the mouse turns the view. To move forward or back, pinch with two fingers or turn the mouse wheel: the next stroke is laid around the place where you then stand. Tap a symbol, and you go round that one. All of it is worked out in this page, and no sound is sent anywhere. What the microphone hears is not recorded. What you paint, its notes and where you stood and looked, is kept in this browser and shown below the stage, and so are the files it was made with and the five you opened last. Share link packs the notes into a link, without the sound.</p>
+  <p class="hint" id="sound-hint-flat" hidden>Open a sound file, such as a song as WAV, MP3 or M4A, or a video for its sound; or sing, speak, whistle or clap. Each sound becomes a medallion: its middle is the note, its colours the note's name, its ring how loud it is, its points how bright. Beads show how long it lasts, and a line below follows the tune. Play plays a file itself, and what you sang from its notes. All of it is worked out in this page, and no sound is sent anywhere. What the microphone hears is not recorded, but its notes are kept in this browser, and so are the five files you opened last, so that you find them here again. Share link packs the notes into a link, without the sound.</p>
   <div class="row">
     <button type="button" id="paint-start">Paint in 3D</button>
     <button type="button" id="mic-start" hidden>Start listening</button>
     <button type="button" id="mic-stop" hidden>Stop</button>
     <button type="button" id="sound-open">Open a sound file</button>
-    <input type="file" id="sound-file" accept="audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.oga,.opus,.aif,.aiff,.caf" aria-label="A sound file" hidden>
+    <input type="file" id="sound-file" accept="audio/*,video/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.oga,.opus,.aif,.aiff,.caf,.mp4,.m4v,.mov,.webm" aria-label="A sound file or a video" hidden>
+    <button type="button" id="sound-example" hidden>Open the example</button>
     <button type="button" id="sound-clear" hidden>Clear</button>
   </div>
   <div class="row" id="sound-song" hidden>
@@ -598,7 +599,7 @@ dialog.box .end{justify-self:end}
       </div>
     </div>
     <section id="kept" aria-labelledby="h-kept" hidden>
-      <div class="row"><h3 id="h-kept">What you painted and opened</h3><button type="button" id="kept-example">Show the example</button></div>
+      <h3 id="h-kept">What you painted and opened</h3>
       <ul id="kept-list"></ul>
       <div class="row" id="kept-gone" hidden><span class="hint" role="status" id="kept-said"></span><button type="button" id="kept-back">Bring it back</button></div>
       <p class="hint" id="kept-hint"></p>
@@ -940,6 +941,7 @@ import { openEar, openSoundFile, playSound, prime, readTape, wakeAll, wakeTape }
 import { recordedIn, recordingOf, taped, tapesOf } from "./tape.js";
 import { openSongs } from "./songs.js";
 import { createStudio } from "./studio.js";
+import { ABOUT } from "./example.js";
 import { openShelf } from "./shelf.js";
 import { hang } from "./strand.js";
 import { unfold } from "./unfold.js";
@@ -1305,7 +1307,7 @@ function convertSound() {
   clearTapped();
   draw(pattern, "", [], null);
   soundStats(pattern, "phrase");
-  note.className = ""; note.textContent = `${studio.lent ? "An example. What you sing takes its place." : tapeNow() ? `Drawn from ${tapeNow().name}.` : "Drawn from your sound."} ${pattern.w} by ${pattern.h} cells.`;
+  note.className = ""; note.textContent = `${studio.lent ? `An example: ${ABOUT}. What you open or sing takes its place.` : tapeNow() ? `Drawn from ${tapeNow().name}.` : "Drawn from your sound."} ${pattern.w} by ${pattern.h} cells.`;
 }
 function soundStats({ stats: s, beat }, phrase) {
   setStats([
@@ -1414,13 +1416,18 @@ async function drawTape(tape, voice, mine) {
 // What the file is called, and how it was read. That can be changed, but not any more for what somebody has painted with it.
 function showSong() {
   const tape = mode === "sound" ? tapeNow() : null;
-  $("sound-song").hidden = !tape;
+  $("sound-example").hidden = studio.lent; $("sound-song").hidden = !tape;
   if (!tape) return;
   $("song-name").textContent = tape.count ? `${tape.name}, ${lasts(tape.seconds)}` : tape.name;
   $("song-as").hidden = !studio.laid || tape.lost; pick("read-as", tape.voice ? "voice" : "music");
-  $("song-stays").textContent = tape.lost ? "This file is not in this browser any more, so its notes are played. Open it again to hear it." : tape.stays === false ? "There is no room for this file in this browser: once the page is closed, its notes are played instead." : "";
+  $("song-stays").textContent = tape.lost ? tape.gone : tape.stays === false ? "There is no room for this file in this browser: once the page is closed, its notes are played instead." : "";
 }
 $("sound-open").addEventListener("click", () => $("sound-file").click());
+// The song that came with the page, for somebody who has none at hand. A file that is still being opened is given up for it.
+$("sound-example").addEventListener("click", () => {
+  if (opening) { opening = null; studio.hold(false); }
+  stopListening(); stopPlaying(); studio.lend(); lookAt();
+});
 $("sound-file").addEventListener("change", (e) => { const [file] = e.target.files || []; openFile(file); e.target.value = ""; });
 for (const r of document.querySelectorAll('input[name="read-as"]')) r.addEventListener("change", async () => {
   const tape = tapeNow(), mine = opening = {};
@@ -1429,7 +1436,7 @@ for (const r of document.querySelectorAll('input[name="read-as"]')) r.addEventLi
   if (opening === mine) { opening = null; studio.hold(false); }
 });
 // It can also be dropped on the page, from wherever it is.
-const isSound = (type, name = "") => /^audio\//.test(type) || /\.(wav|mp3|m4a|aac|flac|og[ga]|opus|aiff?|caf)$/i.test(name);
+const isSound = (type, name = "") => /^(audio|video)\//.test(type) || /\.(wav|mp3|m4a|aac|flac|og[ga]|opus|aiff?|caf|mp4|m4v|mov|webm)$/i.test(name);
 const carried = (e) => (e.dataTransfer ? [...e.dataTransfer.items].some((i) => i.kind === "file" && isSound(i.type)) : false), dropping = (on) => document.body.classList.toggle("dropping", on);
 addEventListener("dragover", (e) => { if (carried(e)) { e.preventDefault(); dropping(true); } });
 addEventListener("dragleave", (e) => { if (!e.relatedTarget) dropping(false); });
@@ -1621,7 +1628,7 @@ function paintingChanged(why) {
   if (none) setStats([]); else soundStats(drawSound(studio.slices, { width: 80 }), "stroke");
   note.className = "";
   note.textContent = none ? (window.claude ? "Open a sound file above to see it in 3D." : "Open a sound file above, or tap Paint in 3D, make a sound and look around.")
-    : studio.lent ? "An example in three strokes: ornaments, stitches and a ribbon. Drag it to turn it."
+    : studio.lent ? `An example: ${ABOUT}. Play it, drag it to turn it, or step inside and paint with it. What you open or paint takes its place.`
     : studio.laid && tapeNow() ? `${tapeNow().name} hangs around the place where you would stand: up to five times round, and then on around the next place. Play it, or step inside and paint with it to lay it yourself.`
     : studio.laid ? "Nobody has painted this sound yet, so it is laid in a wave around the place where you would stand. Step inside and paint with it to lay it yourself."
     : "Painted in 3D. Drag it to turn it, or step inside to see it from where it was painted.";
@@ -1664,13 +1671,11 @@ function showShelf() {
     return cell.li;
   });
   if (cells.length !== strip.children.length || cells.some((li, n) => strip.children[n] !== li)) { strip.replaceChildren(...cells); if (strip.contains(had)) had.focus({ preventScroll: true }); }
-  $("kept-example").hidden = studio.lent;
   $("kept-gone").hidden = !lost; $("kept-said").textContent = lost ? `${lost.entry.laid && lost.entry.songs ? lost.entry.songs[0].name : `The one of ${dated(lost.entry.at)}`} is deleted.` : "";
   $("kept-hint").textContent = shelf.full ? "There is no room left in this browser for new ones: they last until the page is closed. Delete some, or keep one with its Share link."
     : shelf.lasting ? "Kept in this browser and nowhere else. A browser can forget it, for example when you have not been here for some weeks. A Share link keeps a painting for good."
     : "This page is given no room to keep anything, so these last until it is closed.";
 }
-$("kept-example").addEventListener("click", () => { stopPlaying(); studio.lend(); lookAt(); });
 $("kept-back").addEventListener("click", () => {
   const { id, entry, shown } = lost;
   lost = null; shelf.keep(id, entry);

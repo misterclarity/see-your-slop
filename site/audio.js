@@ -5,6 +5,7 @@ import { PLAY_RATE, SLICE, SoundReader, wavOf, withConsonants } from "./sound.js
 import { LONGEST, TAPE_RATE, halved, tapeOf, tapesOf } from "./tape.js";
 import { isVoice, readMusic } from "./music.js";
 import { songId } from "./songs.js";
+import { trackOf } from "./track.js";
 
 /** What kind of sound the page is making, for iPads and iPhones: "playback" is heard on a silent device, and "auto" is what listening starts from. */
 export function audioSession(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch { /* not every browser has it */ } }
@@ -75,39 +76,51 @@ const decoded = (Offline, data) => new Promise((ok, no) => { const p = new Offli
 
 /**
  * Open a sound file, and put it on a tape (tape.js): the first ten minutes of it, if there are more. Any kind that this
- * browser can play will do. Fails with words that can be shown.
+ * browser can play will do, and a video as well, of which only the sound is taken. Fails with words that can be shown.
  */
 export async function openSoundFile(file) {
   const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext, no = () => say("That file could not be read as sound. Try a WAV, MP3 or M4A file.");
   if (!Offline) throw no();
-  // Of a file that is much longer only the first part is unpacked: with all of it the browser could run out of memory. Most kinds can be cut anywhere.
-  const long = await lengthOf(file), much = long > LONG * 1.1, some = much ? file.slice(0, Math.ceil(file.size * (LONG + 15) / long)) : file;
-  if (some.size > HEAVIEST) throw say(`That file is too large to open here. Choose one under ${HEAVIEST / 1e6} megabytes.`);
-  let audio, id;
-  try { const data = await some.arrayBuffer(); id = await songId(data); audio = await decoded(Offline, data); }
-  catch { throw much ? say(`That file is ${Math.round(long / 60)} minutes long, and one of its kind can only be opened up to ${LONG / 60} minutes. Choose a shorter one, or save it as an MP3.`) : no(); }
+  const long = await lengthOf(file), much = long > LONG * 1.1, track = await trackOf(file).catch(() => null);
+  if (track && track.film && track.take === null) throw say("There is no sound in that video.");
+  // Of a file that is much longer only the first part is unpacked: with all of it the browser could run out of memory. Most kinds can be cut anywhere. Of an MP4 the sound itself is taken out (track.js), as from any video.
+  const alone = track && track.take && (track.film || much) ? await track.take(LONG + 15).catch(() => null) : null, open = async (some) => {
+    if (some.size > HEAVIEST) throw say(`That file is too large to open here. Choose one under ${HEAVIEST / 1e6} megabytes.`);
+    const data = await some.arrayBuffer(), id = await songId(data);
+    return { some, id, audio: await decoded(Offline, data) };
+  };
+  let got = alone && await open(alone).catch(() => null);
+  if (!got) try { got = await open(much ? file.slice(0, Math.ceil(file.size * (LONG + 15) / long)) : file); }
+  catch (e) { throw e.shown ? e : much ? say(`That file is ${Math.round(long / 60)} minutes long, and one of its kind can only be opened up to ${LONG / 60} minutes. Choose a shorter one, or save it as an MP3.`) : no(); }
+  const { some, id, audio } = got;
   if (!(audio.length > TAPE_RATE / 100)) throw say("There is no sound in that file.");
   const tape = await tapeOf(audio, { name: file.name || "", rest: turn });
   if (much) tape.cut = true;
-  tape.id = id; tape.file = new File([some], tape.name, { type: file.type });
+  tape.id = id; tape.file = new File([some], tape.name, { type: some.type || file.type });
   return tape;
 }
+// The one that came with the page is fetched from where the page is.
+const broughtAlong = async ({ url, name }) => { const got = await fetch(url); if (!got.ok) throw new Error(`${got.status}`); return new File([await got.blob()], name, { type: "audio/mpeg" }); };
 /** Bring the samples of a tape that is asleep. `find` gives its file by its number, or null: the tape is then lost. */
 export function wakeTape(tape, find) {
   return tape.waking ??= (async () => {
     await tape.told;
     if (tape.asleep) {
       try {
-        const fresh = await openSoundFile(tape.file ||= await find(tape.id)), long = tape.count * TAPE_RATE * SLICE * fresh.channels;
+        const fresh = await openSoundFile(tape.file ||= await (tape.url ? broughtAlong(tape) : find(tape.id))), long = tape.count * TAPE_RATE * SLICE * fresh.channels;
         if (fresh.samples.length < long) { const more = new Int16Array(long); more.set(fresh.samples); fresh.samples = more; }      // another decoder can make it a little shorter
         tape.channels = fresh.channels; tape.samples = fresh.samples.subarray(0, long);
-      } catch { tape.lost = true; }
+      } catch { tape.lost = true; tape.tried = performance.now(); }
     }
     tape.waking = null;
   })();
 }
-/** The same for all that these slices are from, one after the other. Null if none of them is asleep. */
-export function wakeAll(slices, find) { const some = tapesOf(slices).filter((tape) => tape.asleep); return some.length ? some.reduce((before, tape) => before.then(() => wakeTape(tape, find)), Promise.resolve()) : null; }
+/** The same for all that these slices are from, one after the other. Null if none of them is asleep. What came with the page and could not be fetched is asked for again, a while later. */
+export function wakeAll(slices, find) {
+  for (const { tape } of slices) if (tape && tape.lost && tape.url && performance.now() - tape.tried > 2000) tape.lost = false;
+  const some = tapesOf(slices).filter((tape) => tape.asleep);
+  return some.length ? some.reduce((before, tape) => before.then(() => wakeTape(tape, find)), Promise.resolve()) : null;
+}
 
 /**
  * Read a tape: what is heard in each eighth of a second of it. `voice`: whether it is read as one voice (SoundReader in

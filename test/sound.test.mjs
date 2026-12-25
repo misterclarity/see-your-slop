@@ -473,8 +473,11 @@ const written = {};
     check(lifted(unpackSound(packSound(edge)).slices) === lifted(edge), 'packed: a bead that sat higher or lower still does');
     const long = Array.from({ length: MAX_SLICES + 40 }, (_, index) => ({ kind: 'note', note: 40 + index % 50, hz: hzOf(40 + index % 50), db: -20 - index % 9, bright: index % 3, index }));
     check(packSound(long).length <= 2900 && unpackSound(packSound(long)).slices.length === MAX_SLICES, 'packed: two minutes fit in a link of under three thousand letters', packSound(long).length);
+    // the most that two minutes can take: a chord of three notes in every slice, and something marked on each
+    const most = Array.from({ length: MAX_SLICES }, (_, index) => ({ kind: 'note', index, note: 60 + index % 12, hz: 440 * 2 ** ((60 + index % 12 - 69) / 12), db: -10 - index % 20, bright: 2, also: [72, 80], ...(index % 5 ? { again: index % 2 === 1 } : { beat: true }) })), full = unpackSound(packSound(most));
+    check(packSound(most).length > 5000 && full && full.slices.length === MAX_SLICES && full.slices.every((s, k) => s.note === most[k].note && String(s.also) === '72,80' && !!s.beat === !!most[k].beat), 'packed: two minutes of nothing but chords can be opened again', packSound(most).length);
     check(unpackSound('') === null && unpackSound(null) === null && unpackSound('not a drawing!') === null && unpackSound(text.slice(0, text.length >> 1)) === null && unpackSound('U' + text.slice(1)) === null
-      && unpackSound('A'.repeat(5000)) === null && unpackSound(packSound([])).slices.length === 0, 'packed: a string that is not a whole drawing unpacks to nothing');
+      && unpackSound('A'.repeat(9000)) === null && unpackSound(packSound([])).slices.length === 0, 'packed: a string that is not a whole drawing unpacks to nothing');
     // made-up letters never throw, and whatever unpacks can be drawn
     let seed2 = 3, drawn = 0;
     for (let t = 0; t < 400; t++) {

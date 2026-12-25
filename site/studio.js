@@ -6,9 +6,10 @@
 // has the buttons, reads sound files, shows what is on the shelf, and says what to do with the painting: draw it flat,
 // count what is in it, share it, save it.
 //
-// A sound file is laid around the painter as it is, and can be painted with. What comes from a file is played from the file
-// (tape.js), what was sung here from its notes. A song can be longer than what the stage can show at a time. Then the part
-// of it that is heard is on the stage, with a minute and a half of what came before.
+// A sound file is laid around the painter as it is, and can be painted with. Until somebody opens one, or paints, a song that
+// came with the page is there in the same way (example.js). What comes from a file is played from the file (tape.js), what was
+// sung here from its notes. A song can be longer than what the stage can show at a time. Then the part of it that is heard is
+// on the stage, with a minute and a half of what came before.
 //
 // The same stage shows programs (strand.js), in the same patterns, by day, by night and in the disco. A program can be
 // looked at and heard (tune.js, band.js), and each of its motifs can be opened, so that its statement hangs there, character
@@ -20,13 +21,13 @@ import { openEar, playSound, prime, wakeAll } from "./audio.js";
 import { BAR, BEAT } from "./tune.js";
 import { BAND_RATE, soundOf } from "./band.js";
 import { KnownMusic, LiveMusic } from "./live.js";
-import { EYE, Path, standOf, strokesOf, wander } from "./brush.js";
+import { EYE, Path, standOf, strokesOf } from "./brush.js";
 import { SOLIDS, TOGETHER, partsOf, symbolsOf } from "./solid.js";
 import { partsOf as garlandOf } from "./strand.js";
-import { Go, LONGEST, MOST, REST, blank, inLook, join, packPainting, takeBack, trimmed, unpackPainting } from "./painting.js";
+import { Go, LONGEST, MOST, blank, inLook, join, laidAround, packPainting, takeBack, trimmed, unpackPainting } from "./painting.js";
 import { allows, askSensors, createStage } from "./stage.js";
 import { timeOf } from "./disco.js";
-import { example } from "./example.js";
+import { ABOUT, NAME, example, tapeOfExample } from "./example.js";
 import { glbOf, stlOf } from "./model.js";
 import { RATE, dieAway, twice } from "./film.js";
 import { caption, fade } from "./scroll.js";
@@ -162,7 +163,7 @@ export function createStudio({ $, shelf, songs, changed = () => {}, kept = () =>
     const one = shelf.get(which), got = one && unpackPainting(one.letters);
     if (!got || !got.slices.length) return false;
     stop();
-    const here = tapesOf([base, away && away.base, source].flatMap((of) => (of ? of.slices : []))), tapes = (one.songs || []).map((song) => here.find((tape) => tape.id === song.id) || songs.tape(song));
+    const here = tapesOf([base, away && away.base, source].flatMap((of) => (of ? of.slices : []))), tapes = (one.songs || []).map((song) => here.find((tape) => tape.id === song.id) || tapeOfExample(song.id) || songs.tape(song));
     if (tapes.length) got.slices = onTapes(got.slices, tapes, one.cues);
     away = null;
     stand(got, { from: one.laid ? "sound" : "", at: which, sound: one.laid ? { name: tapes.length ? tapes[0].short : "what you sang", slices: got.slices } : null });
@@ -180,10 +181,11 @@ export function createStudio({ $, shelf, songs, changed = () => {}, kept = () =>
     if (!laid && !source && slices) source = { name: tapes[last].short, slices, at: cue + n < slices.length - 8 ? cue + n : 0 };
     dress(); if (!doing) { hint(); idle(); } kept();
   }
-  /** The example. It is nobody's, so it is not kept, and makes room for the first stroke. */
+  /** The example: a song, to be played or painted with. It is nobody's, so it is not kept, and makes room for the first stroke. */
   function lend() {
     stop(); if (!guest) away = null;
-    stand(example(), { from: "example" }); light({ thread: true, night: true, disco: true });
+    const { painting, slices } = example();
+    stand(painting, { from: "example", sound: { name: NAME, slices } }); light({ thread: true, night: true, disco: true });
     settled("example"); hint(); idle();
   }
   /** Step into what is there, or, if nothing is, into the example, and play it. Call it in a tap. */
@@ -299,7 +301,7 @@ export function createStudio({ $, shelf, songs, changed = () => {}, kept = () =>
   let inSight = true, held = false;
   const rest = () => { if (stage) stage.rest(!shown || held || (!full && !inSight)); };
   if ("IntersectionObserver" in window) new IntersectionObserver((all) => { inSight = all[all.length - 1].isIntersecting; if (!inSight && !full && dancing()) stop(); rest(); }).observe(view);      // nor does the page listen to the room for what is not seen
-  const idle = () => { if (!full && !dancing()) say(program ? "" : empty() ? "Nothing is painted yet." : guest === "example" ? "An example. What you paint takes its place." : ""); };
+  const idle = () => { if (!full && !dancing()) say(program ? "" : empty() ? "Nothing is painted yet." : guest === "example" ? `An example: ${NAME}. What you open or paint takes its place.` : ""); };
 
   // ------------------------------------------------------------- the whole window
   // While the stage takes the window, the rest of the page is out of reach.
@@ -356,9 +358,9 @@ export function createStudio({ $, shelf, songs, changed = () => {}, kept = () =>
     if (chosen) { say(`${chosen.kind === "star" ? "The star that opens a stroke" : sayAt(base.slices, chosen.slice, levelsOf(base.slices))[0]}. ${stage.byTurning ? "Turn" : steers ? "Move the mouse" : "Drag"} to go round it, ${touch ? "pinch" : "scroll"} to move on.`); return; }
     if (dancing()) { say(listens(), { passing: true }); return; }
     if (!stage.inside) { say(`Drag to go round the painting, ${touch ? "pinch" : "scroll"} to go nearer or further.${empty() ? "" : ` ${one}`}`); return; }
-    if (doing && doing.kind === "play") { if (guest === "example") say("This is an example. What you paint takes its place.", { passing: true }); else say(""); return; }
+    if (doing && doing.kind === "play") { if (guest === "example") say(`${ABOUT}.`, { passing: true }); else say(""); return; }
     const looking = `${stage.byTurning ? "Turn to look around." : steers ? "The mouse steers. Escape lets it go." : touch ? "Drag to look around." : "Drag to look around, or click once and the mouse steers."} ${touch ? "Pinch" : "Scroll"} to go forward or back.`;
-    if (!doing) { say(guest === "example" ? `${looking} This is an example: what you paint takes its place.` : guest && source ? `${looking} Press Play to hear it, or paint with it to lay it where you look.` : !empty() && !guest ? `${looking} ${one}` : window.claude && !source ? `${looking} To paint, press Done and open a sound file.` : `${looking} Then start painting.`); return; }
+    if (!doing) { say(guest === "example" && !window.claude ? `${looking} Press Play to hear it. Or paint, with this song or with your own voice: each sound is laid where you look.` : guest && source ? `${looking} Press Play to hear it, or paint with it to lay it where you look.` : !empty() && !guest ? `${looking} ${one}` : window.claude && !source ? `${looking} To paint, press Done and open a sound file.` : `${looking} Then start painting.`); return; }
     say(`${byPress() ? (touch ? "Hold a finger down to paint." : "Hold the mouse button or the space bar to paint.") : doing.kind === "ear" ? "Listening. Each sound is laid where you look." : "The sound is laid where you look."} ${looking}`, { passing: true });
   }
   // The buttons, as they fit what is going on.
@@ -366,7 +368,7 @@ export function createStudio({ $, shelf, songs, changed = () => {}, kept = () =>
     const kind = doing ? doing.kind : "", at = painting(), none = empty(), lent = guest === "example" && !program, song = !none && !at && longOne(), door = program || song;
     for (const name of ["st-back", "st-clear", "st-brush", "st-mix-tick"]) $(name).hidden = !!program;      // these are for painting
     hand.setAttribute("aria-label", `The 3D ${within ? "statement" : program ? "program" : "painting"}. The arrow keys look around, plus and minus go forward and back, Enter takes hold of the symbol ahead to go round it${within ? ", and Escape goes back to the program" : program ? " and, pressed again, looks inside it" : ", and the space bar presses the brush"}.`);
-    area.classList.toggle("painting", at); area.classList.toggle("program", !!program); area.classList.toggle("song", song); area.classList.toggle("laid", song && given()); area.classList.toggle("playing", kind === "play"); area.classList.toggle("dancing", kind === "live");
+    area.classList.toggle("painting", at); area.classList.toggle("program", !!program); area.classList.toggle("song", song); area.classList.toggle("laid", song && given()); area.classList.toggle("lent", lent); area.classList.toggle("playing", kind === "play"); area.classList.toggle("dancing", kind === "live");
     $("st-go").textContent = at ? "Stop" : "Start painting";
     $("st-go").hidden = !!program || (!at && !!window.claude);   // inside Claude a page is not given the microphone
     $("st-with").hidden = !!program || at || !source; $("st-with").textContent = source ? `${source.at && !none ? "Paint on" : "Paint"} with ${source.name}` : "";
@@ -382,7 +384,7 @@ export function createStudio({ $, shelf, songs, changed = () => {}, kept = () =>
     $("st-share").hidden = !!program && !program.shared;         // only code that lies on GitHub has a link
     $("stage-open").textContent = program || !(none || lent) ? "Step inside" : "Paint in 3D";
     $("stage-open").hidden = program ? none : !!window.claude && (none || lent) && !source;      // there is then nothing to do inside
-    $("stage-example").hidden = !stage || (door ? none || kind === "play" : !(none || lent)); $("stage-example").textContent = door ? "Play it" : "Play the example";
+    $("stage-example").hidden = !stage || (door ? none || kind === "play" : !(none || lent)); $("stage-example").textContent = door && !lent ? "Play it" : `Play ${NAME}`;
     $("st-thread-tick").hidden = !threads();
     if (stage) {
       stage.holding = at && byPress();
@@ -394,11 +396,11 @@ export function createStudio({ $, shelf, songs, changed = () => {}, kept = () =>
 
   // The sound of these slices is needed. Returns whether it is there. If a file that they are from is asleep it is fetched, and `then` called, unless that was stopped in between. Call it in a tap.
   function fetched(slices, then) {
-    const tape = tapesOf(slices).find((one) => one.asleep), soon = wakeAll(slices, songs.file);
+    const soon = wakeAll(slices, songs.file);
     if (!soon) return true;
-    const mine = doing = { kind: "open" };
+    const mine = doing = { kind: "open" }, tape = tapesOf(slices).find((one) => one.asleep);
     prime(); say(`Opening ${tape.name}.`); dress();
-    soon.then(() => { if (doing !== mine) return; doing = null; idle(); then(); if (slices.some((s) => s.tape && s.tape.lost)) say(`${tape.name} is not in this browser any more, so its notes are played. Open the file again to hear it.`, { passing: true }); kept(); });
+    soon.then(() => { if (doing !== mine) return; doing = null; idle(); then(); const gone = slices.find((s) => s.tape && s.tape.lost); if (gone) say(gone.tape.gone, { passing: true }); kept(); });
     return false;
   }
 
@@ -499,7 +501,7 @@ export function createStudio({ $, shelf, songs, changed = () => {}, kept = () =>
   function clear() {
     stop();
     if (!empty()) away = state();
-    stand(null, { sound: !empty() && source && taped(source.slices) ? { ...source, at: 0 } : null }); shelf.on = "";      // a file stays, to paint with, until it is cleared as well
+    stand(null, { sound: !empty() && guest !== "example" && source && taped(source.slices) ? { ...source, at: 0 } : null }); shelf.on = "";      // a file stays, to paint with, until it is cleared as well
     if (stage) stage.standAt(null);
     settled("cleared"); hint(); idle();
     if (full && away) say("Cleared. Undo brings it back.", { passing: true });
@@ -550,8 +552,8 @@ export function createStudio({ $, shelf, songs, changed = () => {}, kept = () =>
   }
   // Whether it is played like a song: it can be gone through with the slider, and goes on where it was stopped.
   const longOne = () => !program && (taped(base.slices) || base.slices.length > MOST);
-  // The first of its slices that is from a recording with a beat that is known, or undefined.
-  const beating = () => base.slices.find((s) => s.tape && s.tape.beats.length);
+  // The first of its slices that is played from a recording with a beat that is known, or undefined.
+  const beating = () => base.slices.find((s) => s.tape && !s.tape.lost && s.tape.beats.length);
   // How many slices were heard, with those before the one it began with.
   const heardAt = (mine) => mine.first + Math.max(0, mine.sound.clock()) / SLICE;
   // How long one round of the painting is when it is played over and over, in slices. A song comes in again where its next beat would be the first one.
@@ -805,12 +807,10 @@ export function createStudio({ $, shelf, songs, changed = () => {}, kept = () =>
    */
   function take(slices, { name = "this sound", picture = null } = {}) {
     stop();
-    const first = slices.findIndex((s) => s.kind !== "quiet"), sound = first < 0 ? null : { name, slices }, [tape] = tapesOf(slices), song = !!tape;
+    const sound = slices.some((s) => s.kind !== "quiet") ? { name, slices } : null, [tape] = tapesOf(slices), song = !!tape;
     if (song) tape.told = Promise.resolve(slices);
-    let to = slices.length, at = null;
-    while (to > 0 && slices[to - 1].kind === "quiet") to--;
-    if (song) to = Math.min(slices.length, to + REST);     // the end of a recording dies away
-    const heard = first < 0 ? [] : slices.slice(first, to).map((s, index) => ({ ...s, index })), around = trimmed({ slices: heard, eyes: wander(heard), looks: heard.map(() => look()) });
+    let at = null;
+    const around = laidAround(slices, { look: look(), song });
     if (sound && picture !== null) {
       const lies = (one) => one.laid && one.songs;           // a file that nobody has painted with. The same one has one place, however it was read
       at = song && shelf.list().find((one) => lies(one) && one.songs[0].id === tape.id)?.id || shelf.fresh();

@@ -91,6 +91,8 @@ const same = (a, b, slack = 0) => a.length === b.length && a.every((v, i) => Mat
   const list = [...from(tape, 2, 4), ...quiet(2)], at = placeOn(list, 1.5);
   check(at.tape === tape && Math.abs(at.at - 3.5 * SLICE) < 1e-9 && placeOn(list, 2.2) === null && placeOn(list, 9) === null, "where on the tape something is heard", at && at.at);
   check(new Tape({ samples: new Int16Array(0) }).seconds === 0, "an empty tape has no length");
+  const theirs = new Tape({ name: "a song", id: "1" }), ours = Object.assign(new Tape({ name: "a song", id: "2" }), { url: "there" });
+  check(theirs.asleep && theirs.gone.includes("not in this browser any more") && theirs.gone.includes("Open the file again") && ours.gone === "a song could not be fetched, so its notes are played.", "what is said when a file is gone depends on where it was", [theirs.gone, ours.gone]);
 }
 
 if (failed) { console.log(`tape: ${failed} FAILED`); process.exit(1); }
