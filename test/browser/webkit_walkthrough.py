@@ -1,4 +1,5 @@
-"""The same page in WebKit, the engine that Safari is built on: does it start, does it draw in 3D, and are its films right?
+"""The same page in WebKit, the engine that Safari is built on: does it start, does it draw in 3D, can a motif be opened, and
+are its films right?
 
 The other walk-throughs use Chrome. This one starts WebKitGTK's own little browser through its WebDriver, which is as near
 as one comes to an iPad on Linux. What Apple builds around the engine is not in it: the encoders for films are others, and
@@ -146,6 +147,15 @@ try:
     check(max(map(abs, heard[:RATE // 2 - 600])) < 0.003 and max(map(abs, heard[RATE // 2:RATE // 2 + 4800])) > 0.03, "WebKit, in 3D: the first note comes with the first sign")
     js("document.getElementById('save-close').click();"); before = js("return document.querySelector('[slop-eye]').components['slop-eye'].orbit.round;"); time.sleep(1.5)
     check(js("return document.querySelector('[slop-eye]').components['slop-eye'].orbit.round;") > before and js("return getComputedStyle(document.querySelector('a-scene canvas')).visibility;") == "visible", "WebKit, in 3D: afterwards the stage goes on")
+    # ---- a motif is opened with two taps, and its statement hangs there until one goes back
+    EYE, PAINTING = (f"document.querySelector('[{name}]').components['{name}']" for name in ("slop-eye", "slop-painting")); STILL = f"!{EYE}.move && !{PAINTING}.waiting.length && {PAINTING}.upTo === null"
+    TAP = "const hand = document.getElementById('stage-hand'), tap = (x, y) => { for (const type of ['pointerdown', 'pointerup']) hand.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y, bubbles: true, cancelable: true })); };"
+    CROWD = f"[...{PAINTING}.parts.values()].flatMap((m) => m.userData.crowd)"
+    js("document.getElementById('stage-open').click();"); check(wait(f"{EYE}.inside && {STILL}"), "WebKit: the stage takes the window"); time.sleep(0.5)
+    js(TAP + f"const r = hand.getBoundingClientRect(), v = new AFRAME.THREE.Vector3(...{CROWD}.find((o) => o.slice === 6).at).project({EYE}.el.sceneEl.camera); tap(r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height);"); wait(f"{EYE}.around && {STILL}"); time.sleep(0.8); held = js(f"return {EYE}.around && {EYE}.around.slice;")
+    js(TAP + "tap(innerWidth / 2, innerHeight / 2);"); check(wait(f"!{EYE}.around && {STILL}"), "WebKit: a motif opens"); time.sleep(1); look("webkit inside a motif.png"); tiles, told = js(f"return {CROWD}.length;"), js("return document.getElementById('stage-say').textContent;")
+    js("document.getElementById('st-out').click();"); wait(STILL); back = js(f"return {EYE}.around && {EYE}.around.slice;"); js("document.getElementById('stage-close').click();")
+    check([held, tiles, back] == [6, 27, 6] and told.startswith("Line 10, opened"), "WebKit: a statement hangs in the air, a tile for every character, and one comes back out", [held, tiles, back, told])
     check(js("return wrong;") == [], "WebKit: the page logged no errors", js("return wrong;"))
 finally:
     try:

@@ -16,10 +16,14 @@
 // What is laid here is sewn with the cloth and the blocks of solid.js, in the same three patterns as a painting. A sign
 // has a number, which stands where a painting has the number of a slice: so the disco, the night and a tap on the stage
 // need not know which of the two they are dealing with. Nothing here knows of A-Frame.
+//
+// A sign can be opened: unfold.js then hangs up its statement, character by character, as lines like the ones here. For
+// those there are two more kinds of pieces: a "tile", and what lies "under" it.
 
 import { EYE, LEAD, Path, STITCH } from "./brush.js";
 import { MAX_SLICES, RELIEF, RIBBON_NONE as NONE, SLOT, STAND, TEETH, ground, noteOf, starTile } from "./sound.js";
-import { HALFBLOCK, SMALL, SOLIDS, Shape, block, cast, forPrint, printing, raise, rod, sew, shade, sheet, standAt, string, turned, unit } from "./solid.js";
+import { HALFBLOCK, SMALL, SOLIDS, Shape, block, cast, cube, forPrint, moved, printing, raise, rod, sew, shade, sheet, standAt, string, turned, unit } from "./solid.js";
+import { dashed } from "./inside.js";
 
 const BLACK = 1;
 export const MOST_SIGNS = MAX_SLICES;         // no more signs than there are places in the table of the disco (disco.js)
@@ -220,14 +224,14 @@ function heights(many, up, down, round, begin) {
   return even;
 }
 // How many stitches nearer to the eye each place of a line is: a step for each block that stays in line, with a ramp in and out.
-function nearer(n, frames, base) {
+export function nearer(n, frames, base, step = STEP) {
   const want = new Float64Array(n + 1), out = new Float64Array(n + 1);
   for (const f of frames) for (let u = Math.max(0, f.from + 1); u <= Math.min(n, f.to - 1); u++) want[u] = Math.max(want[u], f.depth);
-  for (let u = 0; u <= n; u++) { let sum = 0, many = 0; for (let v = u - 3; v <= u + 3; v++) { const w = v < 0 || v > n ? 0 : want[v]; sum += w; many++; } out[u] = base + sum / many * STEP; }
+  for (let u = 0; u <= n; u++) { let sum = 0, many = 0; for (let v = u - 3; v <= u + 3; v++) { const w = v < 0 || v > n ? 0 : want[v]; sum += w; many++; } out[u] = base + sum / many * step; }
   return out;
 }
 // The path through a row of places, with a direction out of the cloth, towards the eye, at each: what sheet and string of solid.js want.
-function pathThrough(n, at) {
+export function pathThrough(n, at) {
   const path = new Path(); path.grow(Math.max(256, n + 2));
   for (let u = 0; u <= n; u++) path.at.set(at(u), u * 3);
   for (let u = 0; u <= n; u++) { const a = Math.max(0, u - 1) * 3, b = Math.min(n, u + 1) * 3; path.way.set(unit([0, 1, 2].map((q) => path.at[b + q] - path.at[a + q])), u * 3); }
@@ -268,7 +272,7 @@ function weave(line, from, to) {
       else if (a <= paper + 1) set(u, v, BLACK, 0.7);
       else { const i = ground(x, v, key); set(u, v, i, i === key[0] ? 0 : 0.35); }
     }
-    for (const f of line.frames) if (x >= f.from && x < f.to) for (const v of [-f.half, f.half]) set(u, v, f.ink, 0.7);
+    for (const f of line.frames) if (x >= f.from && x < f.to && (!f.goes || f.half <= w)) for (const v of [-f.half, f.half]) set(u, v, f.ink, 0.7);      // one that goes on in the next line of a statement ends where the cloth does
   }
   // what lies on it
   for (const p of line.pieces) {
@@ -276,26 +280,36 @@ function weave(line, from, to) {
     if (at > to + 12 || at + p.w < from - 12) continue;
     if (p.kind === "bar") { for (let v = -p.half; v <= p.half; v++) set(at, v, p.ink, 0.7); continue; }
     if (p.kind === "params") { for (const v of DOTS[p.many - 1]) set(at, v, p.ink, 1.2); continue; }
+    if (p.kind === "under") { for (let dx = 0; dx < p.w; dx++) if (dashed(p.dash, p.first + dx)) set(at + dx, UNDER, p.ink, 0.7); continue; }
     if (p.twice) for (let u = at - 1; u <= at + p.w; u++) for (let v = -PLAIN; v <= PLAIN; v++) set(u, v, BLACK, 0);
-    const s = p.kind === "star" ? SLOT.star : SLOT.medal, up = 0.8 * STAND[p.level], top = p.rows.length === 9 ? 4 : 1;
+    const s = p.kind === "star" ? SLOT.star : SLOT.medal, up = 0.8 * STAND[p.level], top = ((p.rows.length - 1) >> 1) + (p.lift || 0);
     p.rows.forEach((row, y) => { for (let dx = 0; dx < p.w; dx++) { const i = p.twice ? (row[dx] === BLACK ? 0 : row[dx] || BLACK) : row[dx]; if (i || p.twice) set(at + dx, top - y, i, i === BLACK && p.twice ? 0 : relief(p, dx, y) * up, s); } });
   }
   return { ink, high, slot, from };
 }
 const DOTS = [[0], [-2, 2], [-3, 0, 3], [-3, -1, 1, 3], [-4, -2, 0, 2, 4]];      // one for each parameter of a function
 // how far a stitch of a sign stands out: the nearer to its middle the further
-const relief = (p, x, y) => (p.kind === "star" ? 1.75 : RELIEF[Math.min(4, Math.round(Math.max(Math.abs(x - (p.w - 1) / 2), Math.abs(y - (p.rows.length - 1) / 2))))]);
+const relief = (p, x, y) => (p.kind === "star" ? 1.75 : p.kind === "tile" ? 1.5 : RELIEF[Math.min(4, Math.round(Math.max(Math.abs(x - (p.w - 1) / 2), Math.abs(y - (p.rows.length - 1) / 2))))]);
+/** Of a statement that was opened: how many rows below the middle the line lies that says what a part is. */
+export const UNDER = -3;
 // The frame that is innermost at a place: its ink, or 0.
 const inkAt = (line, x) => { let best = null; for (const f of line.frames) if (x >= f.from && x < f.to && (!best || f.depth >= best.depth)) best = f; return best ? best.ink : 0; };
 
 // ------------------------------------------------------------- stitches and ornaments
+const placeOf = (line, p) => { const g = standAt(line.path, p.x + line.wings + p.w / 2); return p.lift ? moved(g, 0, p.lift) : g; };
+// The line under the tiles of a part. For printing it is held by the string.
+function under(shape, line, p) {
+  for (let dx = 0; dx < p.w; dx++) if (printing || dashed(p.dash, p.first + dx)) block(shape, standAt(line.path, p.x + line.wings + dx + 0.5), 0, UNDER, 0, HALFBLOCK, HALFBLOCK, HALFBLOCK, p.ink | shade(dx, 5, p.x));
+  if (printing) block(shape, placeOf(line, p), 0, UNDER / 2, 0, 0.45, -UNDER / 2, 0.45, p.ink);
+}
 function stitch(shape, line, p) {
-  const g = standAt(line.path, p.x + line.wings + p.w / 2);
+  if (p.kind === "under") { under(shape, line, p); return; }
+  const g = placeOf(line, p);
   if (p.kind === "bar") { const h = Math.min(p.half, 7); for (let v = -h; v <= h; v++) block(shape, g, 0, v, 0.6, HALFBLOCK, HALFBLOCK, 0.6, p.ink | shade(p.x, v)); return; }
   if (p.kind === "params") { for (const v of DOTS[p.many - 1]) block(shape, g, 0, v, 0.9, HALFBLOCK, HALFBLOCK, 0.9, p.ink | shade(1, v)); return; }
   const f = turned(g, -0.36, 0.3), up = STAND[p.level], plate = p.w / 2;
   if (printing) block(shape, f, 0, 0, -0.4, plate, p.rows.length / 2, 0.5, p.twice ? BLACK : p.rows[p.rows.length >> 1].find((i) => i) || BLACK);      // a plate to hold the blocks
-  shape.symbol({ slot: p.kind === "star" ? SLOT.star : SLOT.medal, kind: p.kind === "star" ? "star" : "medal", name: nameOf(p), at: f.at, axis: f.out, size: p.w / 2 * STITCH, flat: false, round: false, level: p.level, rows: p.rows }, () => {
+  shape.symbol({ slot: p.kind === "star" ? SLOT.star : SLOT.medal, kind: danceOf(p), name: nameOf(p), at: f.at, axis: f.out, size: p.w / 2 * STITCH, flat: false, round: false, level: p.level, rows: p.rows }, () => {
     if (p.twice) block(shape, f, 0, 0, 0.15, p.w / 2 + 1, p.rows.length / 2 + 1, 0.15, BLACK);
     raise(shape, f, p.twice ? p.rows.map((row) => Array.from(row, (i) => (i === BLACK ? PAPER : i))) : p.rows, (x, y) => (p.kind === "star" ? 2.6 - 0.45 * Math.max(Math.abs(x - 4), Math.abs(y - 4)) : relief(p, x, y) * up), p.k);
   });
@@ -304,18 +318,24 @@ const PAPER = 256;                                     // the ink of paper, for 
 // Which way the motif of a sign is turned to make a solid of it: three of it that cross where it looks the same from left and right, above and below; otherwise two that share the line it is even about.
 const CROSSED = { ret: "along", ret0: "along", guard: "up", loop: "up", comment: "up", doc: "up", sprig: "up", jump: "up" };
 function ornament(shape, line, p) {
-  const g = standAt(line.path, p.x + line.wings + p.w / 2);
+  if (p.kind === "under") { under(shape, line, p); return; }
+  const g = placeOf(line, p);
   if (p.kind === "bar") {                              // a gate that the string goes through
     for (let a = -5; a <= 5; a++) for (let b = -5; b <= 5; b++) if (Math.max(Math.abs(a), Math.abs(b)) === 5) block(shape, g, 0, a, b, HALFBLOCK, HALFBLOCK, HALFBLOCK, p.ink | shade(a, b, p.x), SMALL);
     if (printing) for (const [a, b] of [[5, 0], [-5, 0], [0, 5], [0, -5]]) rod(shape, g, 0, a, b, p.ink, SMALL);
     return;
   }
   if (p.kind === "params") { for (const v of DOTS[p.many - 1]) block(shape, g, 0, v, 0, HALFBLOCK, HALFBLOCK, HALFBLOCK, p.ink | shade(1, v)); return; }
+  if (p.kind === "tile") {                             // a letter block: the tile is on every side of it
+    const f = turned(g), size = SMALL * (p.w > 5 ? 0.82 : 1);
+    shape.symbol({ slot: SLOT.medal, kind: danceOf(p), name: nameOf(p), at: f.at, axis: f.up, size: p.w / 2 * size, flat: false, round: true, level: p.level, rows: p.rows }, () => cube(shape, f, p.rows, p.ink, size, p.k));
+    return;
+  }
   // the black outline of a motif would hide its colours from the side: it is left out where there are enough of them
   const rows = p.kind === "star" || p.rows.reduce((sum, row) => sum + row.filter((i) => i > BLACK).length, 0) < 12 ? p.rows : p.rows.map((row) => row.map((i) => (i === BLACK ? 0 : i)));
   const f = turned(g), size = SMALL * (rows === p.rows ? 0.82 : 0.96) * (1 + 0.1 * p.level), way = p.kind === "sprig" ? "up" : CROSSED[p.glyph] || "all", x0 = (p.w - 1) / 2, y0 = (p.rows.length - 1) / 2, done = new Set();
   const one = (a, b, c, ink) => { const name = `${a} ${b} ${c}`; if (done.has(name)) return; done.add(name); block(shape, f, a, b, c, HALFBLOCK, HALFBLOCK, HALFBLOCK, ink | shade(a * 2, b * 2, c * 2 + p.k), size); if (printing) rod(shape, f, a, b, c, ink, size); };
-  shape.symbol({ slot: p.kind === "star" ? SLOT.star : SLOT.medal, kind: p.kind === "star" ? "star" : "medal", name: nameOf(p), at: f.at, axis: f.up, size: p.w / 2 * size, flat: false, round: true, level: p.level, rows: p.rows }, () => {
+  shape.symbol({ slot: p.kind === "star" ? SLOT.star : SLOT.medal, kind: danceOf(p), name: nameOf(p), at: f.at, axis: f.up, size: p.w / 2 * size, flat: false, round: true, level: p.level, rows: p.rows }, () => {
     rows.forEach((row, y) => { for (let x = 0; x < p.w; x++) if (row[x]) one(x - x0, y0 - y, 0, row[x]); });
     if (way !== "along") rows.forEach((row, y) => { for (let x = 0; x < p.w; x++) if (row[x]) one(0, y0 - y, x - x0, row[x]); });
     if (way !== "up") rows.forEach((row, y) => { for (let x = 0; x < p.w; x++) if (row[x]) one(x - x0, 0, y0 - y, row[x]); });
@@ -340,9 +360,9 @@ function stem(shape, line, woven) {
 
 // ------------------------------------------------------------- pointing at something
 const isSign = (p) => p.k !== undefined && p.kind !== "params";
-function signsOf(lines) {
+export function signsOf(lines) {
   return lines.flatMap((line) => line.pieces.filter(isSign).map((p) => {
-    const f = standAt(line.path, p.x + line.wings + p.w / 2);
+    const f = placeOf(line, p);
     return { kind: p.kind, slice: p.k, at: [0, 1, 2].map((q) => f.at[q] + f.out[q] * 1.2 * STITCH), size: (Math.max(p.w, p.rows.length) / 2 + 1.2) * STITCH, item: p, of: line.of };
   })).sort((a, b) => a.slice - b.slice);
 }
@@ -379,19 +399,21 @@ export function partsOf({ lines }, { look = 0, black = true } = {}) {
     return out;
   });
 }
-// Which of the twelve notes the colours of a sign are; 12 for a comment, which has none.
-const nameOf = (p) => (p.glyph === "comment" || p.glyph === "doc" ? 12 : noteOf(p.cw));
+// Which of the twelve notes the colours of a sign are; 12 for a comment, which has none, and for what is black in a statement that was opened.
+const nameOf = (p) => (p.glyph === "comment" || p.glyph === "doc" || !p.cw ? 12 : noteOf(p.cw));
+// What it is in the disco (SPIN and BEAMS in disco.js): the small tile of a character throws less light than a motif does.
+const danceOf = (p) => (p.kind === "star" ? "star" : p.kind === "tile" && p.w <= 5 ? "chord" : "medal");
 // A symbol of the ribbon, for the disco: it lies on the cloth and turns like a record on it.
 function onCloth(p, points, x) {
-  const { lines, half, from, spot, up } = points, c = (x + (p.w >> 1) - from) * lines + half, four = [c, c + 1, c + lines, c + lines + 1], mean = (list) => [0, 1, 2].map((q) => four.reduce((sum, one) => sum + list[one * 3 + q], 0) / 4);
-  return { slot: p.kind === "star" ? SLOT.star : SLOT.medal, kind: p.kind === "star" ? "star" : "medal", name: nameOf(p), at: mean(spot), axis: unit(mean(up)), size: Math.max(p.w, p.rows.length) / 2 * STITCH, flat: true, round: false, level: p.level, rows: p.rows };
+  const { lines, half, from, spot, up } = points, c = (x + (p.w >> 1) - from) * lines + half + (p.lift || 0), four = [c, c + 1, c + lines, c + lines + 1], mean = (list) => [0, 1, 2].map((q) => four.reduce((sum, one) => sum + list[one * 3 + q], 0) / 4);
+  return { slot: p.kind === "star" ? SLOT.star : SLOT.medal, kind: danceOf(p), name: nameOf(p), at: mean(spot), axis: unit(mean(up)), size: Math.max(p.w, p.rows.length) / 2 * STITCH, flat: true, round: false, level: p.level, rows: p.rows };
 }
 // A number that stands for all that the shape of a line depends on.
 function sumOf(line) {
   let sum = 2166136261;
   const add = (v) => { sum = Math.imul(sum ^ v, 16777619); };
-  for (const p of line.pieces) { for (const v of [p.x, p.w, p.k ?? -1, p.level ?? 0, p.ink ?? 0, p.half ?? 0, p.many ?? 0, p.twice ? 1 : 0, p.end ? 1 : 0]) add(v); if (p.rows) for (const row of p.rows) for (const i of row) add(i); }
-  for (const f of line.frames) for (const v of [f.ink, f.half, f.from, f.to]) add(v);
+  for (const p of line.pieces) { for (const v of [p.x, p.w, p.k ?? -1, p.level ?? 0, p.ink ?? 0, p.half ?? 0, p.many ?? 0, p.twice ? 1 : 0, p.end ? 1 : 0, p.lift ?? 0, p.dash ?? 0, p.first ?? 0]) add(v); if (p.rows) for (const row of p.rows) for (const i of row) add(i); }
+  for (const f of line.frames) for (const v of [f.ink, f.half, f.from, f.to, f.goes ? 1 : 0]) add(v);
   for (const v of [...line.key, line.teeth, line.loose ? 1 : 0, line.n]) add(v);
   for (let i = 0; i < line.path.n * 3; i += 31) add(Math.round(line.path.at[i] * 1000));
   return sum >>> 0;

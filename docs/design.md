@@ -390,7 +390,22 @@ The flat pattern taken off the page and hung in the air around whoever looks at 
 
 **In ornaments** a motif has to be readable from every side, and those of code are not as even as a medallion. One that looks the same from all four sides is there three times, crossed; one that is only even from left to right, or only from top to bottom, twice, sharing the line that it is even about. The black outline of a motif is left out where there is enough colour without it, because from the side it would hide the colour.
 
-**On the page.** Flat or In 3D is chosen above the pattern. The jump list goes with it: it steps inside and stands before the function, with what follows to the right. A tap on a motif goes round it and shows its line. While somebody types, the garland is hung up again after every change and is seen from the same side as before.
+**On the page.** Flat or In 3D is chosen above the pattern. The jump list goes with it: it steps inside and stands before the function, with what follows to the right. A tap on a motif goes round it and shows its line, and a second tap looks inside it. While somebody types, the garland is hung up again after every change and is seen from the same side as before.
+
+**Looking inside** (`unfold.js`, `enter` in `studio.js`). A motif that is held can be opened, and its statement then hangs there in place of the program. The parts and the tiles are the ones described under Looking inside a motif: a tile for every character, a square for every whole number. What the picture on paper says with lines, the air says in its own way:
+
+| On paper | In the air |
+| --- | --- |
+| tiles from left to right, row by row | the same, on ribbons or on strings that hang one below the other like the lines of a page |
+| the line under the tiles of a part | the same line, on the cloth or below the string |
+| a line below for every bracket | what is in brackets comes nearer, four stitches for each bracket inside a bracket, fourteen at the most; on a ribbon with a frame round it, on a string with a bar where it begins and ends and in its colour in between. The colours are those on paper: black, red, green, orange |
+| nothing | ground and teeth have the colours of the motif |
+
+In ornaments a tile is a letter block, a hollow cube with the tile on all six sides, as the cube of a note is.
+
+The rows are lines like the strands of a garland, only with other pieces on them, so the cloth, the blocks, the disco, the tap and the 3D files take them as they are. They are made to fit the view of whoever opens the motif: of a few widths the page takes the one that lets the tiles look largest, between the words at the top of the view and the buttons at its foot. It breaks the rows as a book does. Names and words stay whole where they fit into a row, no row begins with a comma or a bracket that closes, and none ends with one that opens. The page hangs where the view is turned to, 2.6 to 13 metres away and slightly hollow; for a page that would have to be further away to be seen whole, one stands behind the start. There is room for 960 tiles, and the page says so when a statement has more.
+
+The program is put out of sight as it is and need not be built again: going back leads to the same motif, held as it was. The statement unrolls from left to right within a second and a half while the view draws back from it. With less motion asked for, it is simply there. In a headset, where there are no buttons, the trigger opens the motif straight ahead, and the trigger or the grip leads back out.
 
 **What was tried.** 164 files, those of this site and of Python's library, were hung up: none failed, and each of their 5,938 functions and classes was reached by the list. The largest garland of ribbon is 1.7 million triangles, four tenths more than the longest painting. As for the disco, how fast that is drawn was not measured on a real device.
 
@@ -528,4 +543,3 @@ The page is one HTML file and a handful of scripts that import each other. They 
 - Private repositories cannot be read: there is no sign-in.
 - A file's pattern cannot be read back into code. The picture of one statement can be, in the tests; the page does not offer it yet.
 - The editor has no classes, try, break, continue or imports.
-- Look inside is offered in the flat drawing only.
