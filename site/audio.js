@@ -2,8 +2,9 @@
 // What a voice sings is worked out in sound.js, what a band plays in music.js, and tape.js keeps a file to be played again.
 
 import { PLAY_RATE, SLICE, SoundReader, wavOf, withConsonants } from "./sound.js";
-import { LONGEST, TAPE_RATE, halved, tapeOf } from "./tape.js";
+import { LONGEST, TAPE_RATE, halved, tapeOf, tapesOf } from "./tape.js";
 import { isVoice, readMusic } from "./music.js";
+import { songId } from "./songs.js";
 
 /** What kind of sound the page is making, for iPads and iPhones: "playback" is heard on a silent device, and "auto" is what listening starts from. */
 export function audioSession(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch { /* not every browser has it */ } }
@@ -82,14 +83,31 @@ export async function openSoundFile(file) {
   // Of a file that is much longer only the first part is unpacked: with all of it the browser could run out of memory. Most kinds can be cut anywhere.
   const long = await lengthOf(file), much = long > LONG * 1.1, some = much ? file.slice(0, Math.ceil(file.size * (LONG + 15) / long)) : file;
   if (some.size > HEAVIEST) throw say(`That file is too large to open here. Choose one under ${HEAVIEST / 1e6} megabytes.`);
-  let audio;
-  try { audio = await decoded(Offline, await some.arrayBuffer()); }
+  let audio, id;
+  try { const data = await some.arrayBuffer(); id = await songId(data); audio = await decoded(Offline, data); }
   catch { throw much ? say(`That file is ${Math.round(long / 60)} minutes long, and one of its kind can only be opened up to ${LONG / 60} minutes. Choose a shorter one, or save it as an MP3.`) : no(); }
   if (!(audio.length > TAPE_RATE / 100)) throw say("There is no sound in that file.");
   const tape = await tapeOf(audio, { name: file.name || "", rest: turn });
   if (much) tape.cut = true;
+  tape.id = id; tape.file = new File([some], tape.name, { type: file.type });
   return tape;
 }
+/** Bring the samples of a tape that is asleep. `find` gives its file by its number, or null: the tape is then lost. */
+export function wakeTape(tape, find) {
+  return tape.waking ??= (async () => {
+    await tape.told;
+    if (tape.asleep) {
+      try {
+        const fresh = await openSoundFile(tape.file ||= await find(tape.id)), long = tape.count * TAPE_RATE * SLICE * fresh.channels;
+        if (fresh.samples.length < long) { const more = new Int16Array(long); more.set(fresh.samples); fresh.samples = more; }      // another decoder can make it a little shorter
+        tape.channels = fresh.channels; tape.samples = fresh.samples.subarray(0, long);
+      } catch { tape.lost = true; }
+    }
+    tape.waking = null;
+  })();
+}
+/** The same for all that these slices are from, one after the other. Null if none of them is asleep. */
+export function wakeAll(slices, find) { const some = tapesOf(slices).filter((tape) => tape.asleep); return some.length ? some.reduce((before, tape) => before.then(() => wakeTape(tape, find)), Promise.resolve()) : null; }
 
 /**
  * Read a tape: what is heard in each eighth of a second of it. `voice`: whether it is read as one voice (SoundReader in
@@ -121,6 +139,11 @@ export async function readTape(tape, { voice = null, progress = () => {} } = {})
 // way, for a browser that will not play the file.
 const speaker = new Audio();
 let voice = null;         // Web Audio's way out, made only if the player fails
+
+// A twentieth of a second of silence.
+const SILENCE = new Blob([wavOf(new Float32Array(2400))], { type: "audio/wav" });
+/** Call this in a tap after which something is to be played, but not at once: a browser that lets sound begin only in a tap then lets it begin later. */
+export function prime() { audioSession("playback"); try { const url = URL.createObjectURL(SILENCE); speaker.onended = speaker.onerror = null; speaker.loop = false; speaker.src = url; const p = speaker.play(); if (p && p.catch) p.catch(() => {}); setTimeout(() => URL.revokeObjectURL(url), 2000); } catch { /* then it may not play, and says so */ } }
 
 /**
  * Play samples, `rate` a second, or a sound file (`file`, so many `seconds` long). Call it in a tap. `ended` is called when it is over by

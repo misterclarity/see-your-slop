@@ -25,9 +25,16 @@ const none = () => {};
  *   cut        whether the file goes on after that
  *   beats      where its beats fall, in seconds from the start, once it was read as music (music.js); [] if it has no steady beat
  *   voice      whether it was read as one voice, and not as music
+ *   id, file   its number among the songs that are kept (songs.js), and the file it is from
+ *   stays      false if there was no room to keep it
+ * One that is kept can be asleep: its samples are not there yet, and wakeTape in audio.js brings them. If its file is gone, the
+ * tape is `lost`, and what was read from it is played from its notes. `told` resolves to that: all its slices, on this tape.
  */
 export class Tape {
-  constructor({ name = "", channels = 1, samples, cut = false }) { this.name = name; this.channels = channels; this.samples = samples; this.count = samples.length / channels / PER; this.cut = cut; this.beats = []; this.voice = false; }
+  constructor({ name = "", channels = 1, samples = null, cut = false, id = "" }) { this.name = name; this.channels = channels; this.samples = samples; this.count = samples ? samples.length / channels / PER : 0; this.cut = cut; this.beats = []; this.voice = false; this.id = id; this.file = null; this.stays = true; this.lost = false; this.told = this.waking = null; }
+  get asleep() { return !this.samples && !this.lost; }
+  /** What it is called where there is little room. */
+  get short() { return this.name.length > 26 ? `${this.name.slice(0, 24)}…` : this.name; }
   get seconds() { return this.count * SLICE; }
   /** So many samples from one place on, all channels as one, a number from -1 to 1 each. */
   mono(from, many, out = new Float32Array(many)) {
@@ -72,14 +79,29 @@ export async function halved(tape, { rest = none } = {}) {
 }
 
 // ------------------------------------------------------------- what is played
-/** Whether any of these slices are from a recording. */
-export const recorded = (slices) => slices.some((s) => s.tape);
+/** Whether any of these slices were read from a recording. */
+export const taped = (slices) => slices.some((s) => s.tape);
+/** And whether it can still be played, or is only not fetched yet. */
+export const recorded = (slices) => slices.some((s) => s.tape && !s.tape.lost);
+/** The tapes that these slices are from, each once. */
+export const tapesOf = (slices) => [...new Set(slices.map((s) => s.tape).filter((tape) => tape && !tape.lost))];
+/** Which slice is from where, to be kept beside a painting: { songs: [{ id, name }], cues }, with [which song, from which slice on, its cue, how many] for each piece. */
+export function cuesOf(slices) {
+  const pieces = piecesOf(slices, 0, slices.length, { lost: true }).filter((p) => p.tape), tapes = [...new Set(pieces.map((p) => p.tape))];
+  return { songs: tapes.map(({ id, name }) => ({ id, name })), cues: pieces.map((p) => [tapes.indexOf(p.tape), p.from, p.at, p.n]) };
+}
+/** The same slices, on their tapes again: the songs that `cues` speaks of. */
+export function onTapes(slices, tapes, cues) {
+  const out = slices.slice();
+  for (const [which, from, at, n] of cues) if (tapes[which]) for (let k = 0; k < n && from + k < out.length; k++) out[from + k] = { ...out[from + k], tape: tapes[which], cue: at + k };
+  return out;
+}
 
-// The slices `from` to `to` as pieces: { tape, at, from, n }, n slices of a tape from its slice `at` on, or, without a tape, those from slice `from` on, which have only their notes.
-function piecesOf(slices, from, to) {
+// The slices `from` to `to` as pieces: { tape, at, from, n }, n slices of a tape from its slice `at` on, or, without a tape, those from slice `from` on, which have only their notes. `lost`: whether a tape that is lost still counts as one.
+function piecesOf(slices, from, to, { lost = false } = {}) {
   const out = [];
   for (let k = from; k < to; k++) {
-    const { tape = null, cue = 0 } = slices[k], last = out[out.length - 1];
+    const { cue = 0 } = slices[k], tape = slices[k].tape && (lost || !slices[k].tape.lost) ? slices[k].tape : null, last = out[out.length - 1];
     if (last && last.tape === tape && (!tape || last.at + last.n === cue)) last.n++; else out.push({ tape, at: cue, from: k, n: 1 });
   }
   return out;
@@ -138,5 +160,5 @@ export function recordedIn(slices, { from = 0, to = slices.length } = {}) {
 /** Where on its tape what is heard so many slices from the start lies, in seconds: { tape, at }, or null in a rest and where it is played from its notes. */
 export function placeOn(slices, heard) {
   const one = slices[Math.floor(heard)];
-  return one && one.tape ? { tape: one.tape, at: (one.cue + heard % 1) * SLICE } : null;
+  return one && one.tape && !one.tape.lost ? { tape: one.tape, at: (one.cue + heard % 1) * SLICE } : null;
 }

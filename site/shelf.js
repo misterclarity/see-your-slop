@@ -5,18 +5,21 @@
 // Where a page is given no storage, such as inside another one, the shelf lasts until the page is closed. A browser may
 // also clear away what a page keeps, for instance when nobody has been there for some time; the page says so.
 //
-//   { at, letters, seconds, strokes, laid, picture }
+//   { at, letters, seconds, strokes, laid, picture, songs, cues }
 //   at        when it was last painted on, in milliseconds since 1970
 //   letters   the painting, as packPainting makes it
 //   seconds   how long it is, and `strokes` how many it has
-//   laid      nobody painted it: it was sung to be drawn flat, and is laid around whoever looks at it in 3D
+//   laid      nobody painted it: it was sung to be drawn flat, or is a sound file, and is laid around whoever looks at it in 3D
 //   picture   a data URL, or "" if there is none
+//   songs     the sound files it was made with, [{ id, name }], which are kept in songs.js; and `cues`: which part of it is from
+//             where in them (cuesOf in tape.js). Only if there are any
 
 const PLACE = "see-your-slop:painting:v1:", STAGE = "see-your-slop:on-stage:v1";
 
 const own = () => { try { return globalThis.localStorage || null; } catch { return null; } };
 const isKept = (e) => !!e && typeof e === "object" && typeof e.letters === "string" && e.letters !== "" && Number.isFinite(e.at);
-const tidy = (e) => ({ at: e.at, letters: e.letters, seconds: +e.seconds || 0, strokes: +e.strokes || 0, laid: !!e.laid, picture: typeof e.picture === "string" && e.picture.startsWith("data:image/") ? e.picture : "" });
+const songsIn = ({ songs, cues }) => (Array.isArray(songs) && Array.isArray(cues) && songs.length && cues.length && songs.every((s) => s && typeof s.id === "string" && typeof s.name === "string") && cues.every((c) => Array.isArray(c) && c.length === 4 && c.every((v) => Number.isInteger(v) && v >= 0)) ? { songs: songs.map(({ id, name }) => ({ id, name })), cues } : {});
+const tidy = (e) => ({ ...songsIn(e), at: e.at, letters: e.letters, seconds: +e.seconds || 0, strokes: +e.strokes || 0, laid: !!e.laid, picture: typeof e.picture === "string" && e.picture.startsWith("data:image/") ? e.picture : "" });
 
 /** Open the shelf. `store` keeps strings under names, as localStorage does; null for none. */
 export function openShelf(store = own()) {

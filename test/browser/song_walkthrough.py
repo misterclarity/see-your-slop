@@ -115,6 +115,18 @@ with sync_playwright() as pw:
             page.click("#sound-open")
         chooser.value.set_files(str(WORK / name))
 
+    def another_day(page, wait=500):
+        """The page is closed and opened again."""
+        page.goto("about:blank"); page.goto(URL + "#sound"); page.wait_for_function("window.slopLoaded"); page.wait_for_timeout(wait)
+
+    def until(page, there, seconds=20):
+        """Wait until this is so of what the page answers later: wait_for_function takes the promise itself for a yes."""
+        for _ in range(int(seconds * 10)):
+            if page.evaluate(there):
+                return
+            page.wait_for_timeout(100)
+        raise TimeoutError(there[:200])
+
     # ---- flat: the file is drawn, and Play plays it
     context, flat = new(900, 760)
     flat.goto(URL + "#sound"); flat.wait_for_function("window.slopLoaded"); flat.click("label[for='draw-flat']"); flat.click("label[for='width-60']")
@@ -216,8 +228,8 @@ with sync_playwright() as pw:
     pieces = phone.evaluate(PIECES, {"name": "short.wav"})
     runs = [p for p in pieces if p is not None]; rests = pieces.count(None)
     check(phone.evaluate("given.length") == before + 1 and len(pieces) == len(made["notes"]) and -1 not in pieces and runs == sorted(set(runs)) and rests >= 6 and runs[-1] - runs[0] + 1 > len(runs), "painted with: played again it is those pieces of the file, and silence between them", pieces)
-    phone.tap("#st-play"); phone.tap("#stage-close"); kept = phone.evaluate("Object.keys(localStorage).filter((k) => k.includes('painting')).length")
-    check(kept == 1 and phone.is_hidden("#song-as") and "a rather long name" in phone.inner_text("#song-name"), "painted with: it is kept, and is not read anew", [kept, phone.inner_text("#song-name")])
+    phone.tap("#st-play"); phone.tap("#stage-close"); kept = phone.evaluate("[...document.querySelectorAll('#kept-list small')].map((e) => e.textContent.split(' · ')[1])")
+    check(kept == ["shown now", "sound file"] and phone.is_hidden("#song-as") and "a rather long name" in phone.inner_text("#song-name"), "painted with: it is kept, beside the file itself, and is not read anew", [kept, phone.inner_text("#song-name")])
     check(not errors, "on a phone nothing goes wrong", errors[:3]); context.close()
 
     # ---- painted with twice: a song goes on where it was stopped. Clear leaves the file, and a song comes on the stage whatever is there
@@ -237,9 +249,65 @@ with sync_playwright() as pw:
     tap("st-clear"); desk.wait_for_timeout(300); cleared = [status(desk), desk.inner_text("#st-with"), desk.evaluate(f"{PAINTING}.parts.size"), desk.is_disabled("#st-back")]; tap("st-back"); desk.wait_for_timeout(500)
     check(cleared == ["Cleared. The file is still open, to paint with.", "Paint with long.wav", 0, False] and desk.evaluate(f"{PAINTING}.parts.size") > 0 and desk.inner_text("#st-with") == "Paint on with long.wav", "Clear leaves the file to paint with, and Undo brings the painting back", cleared)
     desk.click("#stage-close"); desk.set_input_files("#sound-file", str(WORK / "short.wav")); desk.wait_for_function("() => /short.wav is open/.test(document.getElementById('sound-status').textContent)", timeout=60000)
-    check("short.wav hangs around" in desk.inner_text("#note") and desk.is_visible("#song-as") and len(desk.query_selector_all("#kept-list li")) == 1, "another song comes on the stage in place of the painting, which is kept", desk.inner_text("#note"))
+    there = [one.split(" · ")[1] for one in desk.evaluate("[...document.querySelectorAll('#kept-list small')].map((e) => e.textContent)")]
+    check("short.wav hangs around" in desk.inner_text("#note") and desk.is_visible("#song-as") and len(there) == 3 and there[0] == "shown now" and "strokes" in there[1] and there[2] == "sound file", "another song comes on the stage in place of the painting, which is kept", [desk.inner_text("#note"), there])
     desk.click("#sound-clear"); once = status(desk); desk.click("#sound-clear")
     check(once.endswith("to paint with.") and status(desk) == "Cleared." and desk.is_hidden("#sound-clear") and desk.is_hidden("#sound-song") and not errors, "cleared twice, the file is gone as well", [once, status(desk), errors[:3]]); context.close()
+
+    # ---- opened again another day: the file is still there, and Play plays it
+    BASE = """() => new Promise((go) => { const asked = indexedDB.open('see-your-slop', 1); asked.onsuccess = () => { const db = asked.result, t = db.transaction(['songs', 'files']), songs = t.objectStore('songs').getAll(), files = t.objectStore('files').getAll(); t.oncomplete = () => { db.close(); go({ songs: songs.result.map((s) => [s.name, s.count, s.voice]).sort(), files: files.result.map((f) => f.bytes.byteLength) }); }; }; })"""
+    SHELF = "[...document.querySelectorAll('#kept-list li')].map((li) => li.querySelector('span').textContent + ' | ' + li.querySelector('small').textContent)"
+    context, again = new(620, 420); tap = lambda name: again.evaluate("(id) => document.getElementById(id).click()", name)
+    def plays(page, button, *places, name="long.wav"):
+        before = page.evaluate("given.length"); page.evaluate("(id) => document.getElementById(id).click()", button); said = [status(page), page.inner_text("#stage-say") if page.is_visible("#stage") else "", page.evaluate("(id) => document.getElementById(id).textContent", button)]
+        page.wait_for_function("(n) => given.length > n + 1 && speaker() && speaker().currentTime > 0.4", arg=before, timeout=30000); return said, page.evaluate(HEARD, {"name": name, "places": list(places)}) if places else None
+    again.goto(URL + "#sound"); again.wait_for_function("window.slopLoaded"); again.click("label[for='draw-flat']"); again.set_input_files("#sound-file", str(WORK / "long.wav")); again.wait_for_function(OPENED, timeout=60000)
+    until(again, f"async () => (await ({BASE})()).files.length === 1"); was, there = stats(again), again.evaluate(BASE)
+    check(there == {"songs": [["long.wav", ENDS, False]], "files": [(WORK / "long.wav").stat().st_size]} and again.evaluate(SHELF) == ["long.wav | 3:26 · shown now"], "kept: a file that is opened is kept, and stands with what was painted", [there, again.evaluate(SHELF)])
+    another_day(again); again.wait_for_selector("#pattern img")
+    check(again.inner_text("#song-name") == "long.wav, 3:26" and again.is_checked("#read-music") and again.is_hidden("#song-stays") and stats(again)[1:] == was[1:] and "Drawn from long.wav" in again.inner_text("#note"), "opened again: the same drawing of the same file is there", [again.inner_text("#song-name"), was, stats(again)])
+    said, got = plays(again, "play", [1, 1], [100, 100], [200, 200]); again.wait_for_timeout(300)
+    check(said[0] == "Opening long.wav." and said[2] == "Stop" and all(off <= 1 and loud > 500 for off, loud in got["off"]) and got["channels"] == 2 and status(again) == "" and again.query_selector(".mark.now"), "opened again: Play fetches the file, and plays it", [said, got, status(again)])
+    another_day(again); again.wait_for_selector("#pattern img"); before = again.evaluate("given.length"); again.click("#play"); again.click("#play"); again.wait_for_timeout(5000)
+    check(again.inner_text("#play") == "Play" and again.evaluate("given.length") == before + 1 and again.evaluate("players.every((p) => p.paused || p.ended)"), "opened again: Stop while it is fetched, and nothing plays", again.inner_text("#play"))
+    another_day(again); again.wait_for_selector("#pattern img"); again.click("label[for='read-voice']"); again.wait_for_function(OPENED, timeout=60000); voice = stats(again); until(again, f"async () => (await ({BASE})()).songs[0][2]"); another_day(again)
+    check(again.is_checked("#read-voice") and voice != was and stats(again)[1:] == voice[1:] and len(again.evaluate(SHELF)) == 1, "opened again: it can still be read another way, and stays so", [voice, stats(again), again.evaluate(SHELF)])
+    again.click("label[for='read-music']"); again.wait_for_function(OPENED, timeout=60000); until(again, f"async () => !(await ({BASE})()).songs[0][2]")
+    # painted with, on three days
+    another_day(again); again.click("label[for='draw-solid']"); again.wait_for_selector("#stage-view a-scene canvas", timeout=30000); again.click("#stage-open"); again.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=30000)
+    said, _ = plays(again, "st-with"); again.wait_for_function("() => speaker().currentTime > 2.2"); tap("st-go"); again.wait_for_timeout(400)
+    check(said[1] == "Opening long.wav." and again.inner_text("#st-with") == "Paint on with long.wav", "opened again: it can be painted with", [said, again.inner_text("#st-with")])
+    another_day(again, 1200); shelf = again.evaluate(SHELF); again.wait_for_selector("#stage-view a-scene canvas", timeout=30000); again.click("#stage-open"); again.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=30000)
+    check(len(shelf) == 2 and " | 0:0" in shelf[0] and shelf[1] == "long.wav | 3:26 · sound file" and again.inner_text("#st-with") == "Paint on with long.wav", "opened again: the painting is there, and the song to paint on with", [shelf, again.inner_text("#st-with")])
+    before = again.evaluate("given.length"); tap("st-play"); tap("st-play"); again.wait_for_timeout(4000); check(again.inner_text("#st-play") == "Play" and again.evaluate("given.length") == before + 1, "opened again: stopped while the file is fetched, nothing plays in 3D either")
+    another_day(again, 1200); again.wait_for_selector("#stage-view a-scene canvas", timeout=30000); again.click("#stage-open"); again.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=30000)
+    said, _ = plays(again, "st-play"); first = again.evaluate(PIECES, {"name": "long.wav"}); tap("st-play")
+    check(said[1] == "Opening long.wav." and said[2] == "Stop" and len(first) > 12 and first == list(range(len(first))), "opened again: a painting is played from the file it was made with", [said, first])
+    another_day(again, 1200); again.wait_for_selector("#stage-view a-scene canvas", timeout=30000); again.click("#stage-open"); again.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=30000)
+    plays(again, "st-with"); on = again.evaluate(PIECES, {"name": "long.wav", "most": 3}); again.wait_for_function("() => speaker().currentTime > 1.6"); tap("st-go"); again.wait_for_timeout(400); before = again.evaluate("given.length"); tap("st-play"); again.wait_for_function("(n) => given.length > n", arg=before); again.wait_for_timeout(300); both = again.evaluate(PIECES, {"name": "long.wav"}); tap("st-play")
+    check(on == [len(first), len(first) + 1, len(first) + 2] and both[:len(first)] == first and on[0] in both and -1 not in both, "opened again: and it is painted on from where that was stopped", [len(first), on, both])
+    # what is deleted goes for good the next time, and until then it can come back
+    again.click("#stage-close"); drop = again.locator("#kept-list li", has_text="long.wav").locator(".kept-drop"); label = drop.get_attribute("aria-label"); drop.click(); gone = again.inner_text("#kept-said"); again.click("#kept-back")
+    check(label == "Delete long.wav" and gone == "long.wav is deleted." and len(again.evaluate(SHELF)) == 2, "deleted: it can come back", [label, gone, again.evaluate(SHELF)])
+    another_day(again, 6000); check(len(again.evaluate(BASE)["files"]) == 1, "deleted: and what is there stays there"); again.locator("#kept-list li", has_text="long.wav").locator(".kept-drop").click(); another_day(again, 6000); left = again.evaluate(BASE); again.locator("#kept-list li .kept-drop").first.click(); another_day(again, 6000)
+    check(len(left["files"]) == 1 and again.evaluate(BASE) == {"songs": [], "files": []}, "deleted: a file goes with the last painting that was made with it", [left, again.evaluate(BASE)])
+    # the browser has lost the file, but not the painting
+    again.set_input_files("#sound-file", str(WORK / "short.wav")); again.wait_for_function(OPENED, timeout=60000); until(again, f"async () => (await ({BASE})()).files.length === 1"); again.wait_for_selector("#stage-view a-scene canvas", timeout=30000); again.click("#stage-open"); again.wait_for_function(f"() => {EYE}.inside && !{EYE}.move", timeout=30000)
+    before = again.evaluate("given.length"); tap("st-with"); again.wait_for_function("(n) => given.length > n && speaker() && speaker().currentTime > 2", arg=before, timeout=30000); tap("st-go"); again.wait_for_timeout(400); again.click("#stage-close")
+    again.evaluate("() => new Promise((go) => { indexedDB.deleteDatabase('see-your-slop').onsuccess = go; })"); another_day(again, 1200); lost = again.inner_text("#song-stays"); before = again.evaluate("given.length"); tap("stage-open"); again.wait_for_timeout(2500); tap("st-play"); again.wait_for_function("(n) => given.length > n && speaker() && speaker().currentTime > 0.4", arg=before, timeout=30000); notes = again.evaluate(PIECES, {"name": "short.wav"}); tap("st-play")
+    check("not in this browser any more" in lost and len(notes) > 12 and set(notes) <= {None, -1}, "lost: then it is played from its notes, and that is said", [lost, notes])
+    again.click("#stage-close"); again.set_input_files("#sound-file", str(WORK / "short.wav")); again.wait_for_function("() => /is back/.test(document.getElementById('sound-status').textContent)", timeout=60000); before = again.evaluate("given.length"); tap("stage-open"); again.wait_for_timeout(2500); tap("st-play"); again.wait_for_function("(n) => given.length > n && speaker() && speaker().currentTime > 0.4", arg=before, timeout=30000); back = again.evaluate(PIECES, {"name": "short.wav"}); tap("st-play")
+    check(back == list(range(len(back))) and len(back) == len(notes) and again.is_hidden("#song-stays"), "lost: opened once more, the painting has it again", [status(again), back])
+    again.click("#stage-close")
+    # five files that nobody has painted with are kept, and no more
+    for n in range(6):
+        plain(f"tone {n}.wav", 1.5, lambda many, rate: wave(many, rate, 220 + 40 * n)); again.set_input_files("#sound-file", str(WORK / f"tone {n}.wav")); again.wait_for_function(f"() => /^tone {n}.wav is open/.test(document.getElementById('sound-status').textContent)", timeout=30000)
+    again.wait_for_timeout(600); names = [one.split(" |")[0] for one in again.evaluate(SHELF)]; another_day(again, 6000); there = again.evaluate(BASE)
+    check(names[:5] == [f"tone {n}.wav" for n in range(5, 0, -1)] and len(names) == 6 and [one[0] for one in there["songs"]] == ["short.wav"] + [f"tone {n}.wav" for n in range(1, 6)] and len(there["files"]) == 6, "kept: the last five files that were opened, and those that were painted with", [names, there])
+    check(not errors, "kept: nothing goes wrong", errors[:3]); context.close()
+    context, bare = new(620, 420, script=WATCH + "Object.defineProperty(window, 'indexedDB', { value: null });")
+    bare.goto(URL + "#sound"); bare.wait_for_function("window.slopLoaded"); bare.set_input_files("#sound-file", str(WORK / "short.wav")); bare.wait_for_function(OPENED, timeout=60000); bare.wait_for_timeout(300); said = bare.inner_text("#song-stays"); another_day(bare, 900)
+    check("no room for this file" in said and bare.inner_text("#song-name") == "short.wav" and "not in this browser any more" in bare.inner_text("#song-stays") and not errors, "a browser that keeps no files says so", [said, bare.inner_text("#sound-song"), errors[:3]]); context.close()
 
     # ---- a tablet that is held still: the view is taken along with the song all the same, and whoever turns it looks to the side
     context, page = new(420, 560, touch=True); tablet = Tablet(context, page, 420, 560, 0); tablet.turn(40, -25)
@@ -292,7 +360,7 @@ with sync_playwright() as pw:
     if about.__globals__["shutil"].which("ffmpeg"):
         ONLY = """async (how) => { window.VideoEncoder && 0; const film = await import('./film.js'); return film.canFilm(); }"""
         context, film = new(640, 420)
-        film.goto(URL + "#sound"); film.wait_for_function("window.slopLoaded"); film.click("label[for='draw-flat']"); film.set_input_files("#sound-file", str(WORK / "short.wav")); film.wait_for_function(OPENED, timeout=60000); film.wait_for_selector("#pattern img")
+        film.goto(URL + "#sound"); film.wait_for_function("window.slopLoaded"); film.click("label[for='draw-flat']"); film.set_input_files("#sound-file", str(WORK / "short.wav")); film.wait_for_function(OPENED, timeout=60000); film.wait_for_timeout(800); another_day(film); film.wait_for_selector("#pattern img")      # another day, so the file has to be fetched for it
         def make(page, name):
             page.click("#save"); page.wait_for_selector("#film-go:not([hidden])", timeout=20000); page.click("label[for='film-square']"); page.click("#film-go"); page.wait_for_selector("#film-save", state="visible", timeout=900000)
             with page.expect_download() as got:

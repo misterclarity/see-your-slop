@@ -237,7 +237,7 @@ It becomes the start of the note after it or, where none follows, the end of the
 
 Tried on made-up sounds only, a voice-like vowel with noise in three bands for s, sh and a breath: 60 to 150 thousandths of a second long and from 12 decibels under the voice to 6 over it, all 66 that were read as a noise ended as part of a note. Claps with a tail, as in a room, stay a noise when their strike stands 16 decibels or more over the voice, and are taken into the note at 12 or less. A short dry strike that falls inside a sung note was never read as a noise in the first place: the note fills more of the slice.
 
-**What stays private.** Samples from the microphone are looked at and dropped. Nothing is recorded or sent, and the slices stay in memory only until the page is closed or another sound replaces them. So does a sound file. They leave the page only when Share link is used, and then as the notes in the link, which goes where the person sends it. Listening stops when the page is put in the background or another way in is chosen.
+**What stays private.** Samples from the microphone are looked at and dropped: nothing is recorded, and only the notes are kept, in this browser. A sound file that is opened is kept there too. Nothing is sent. The notes leave the page only when Share link is used, and then as the notes in the link, which goes where the person sends it. Listening stops when the page is put in the background or another way in is chosen.
 
 **Inside Claude** a page is not given the microphone, so the Start button is not shown and the page says so. A sound file works there.
 
@@ -284,7 +284,9 @@ Playing the original file and jumping about in it would need less memory, but a 
 
 - **How long, how large.** Ten minutes and 160 megabytes. Unpacked, a minute takes 23 megabytes while it is decoded and half of that afterwards. How long a file is, is asked first: of one that is much longer only the first part is handed to the decoder, which most kinds allow.
 - **Flat.** Tapping a symbol of a song offers to play from there on; the star of a phrase plays the phrase.
-- **It is not kept.** The page forgets the file when it is closed. A painting made with it is kept like any other, as notes.
+- **It is kept** (`songs.js`), so that Play still plays the file when the page is opened again. The local storage that holds the paintings has room for five megabytes, so files go into the browser's database (IndexedDB): the file as it was, packed, and beside it what was read from it. An entry on the shelf says which songs it was made with, and which of its slices are from where in them. A song has its number from what is in the file, so a file that is opened twice is there once, and one that was exported anew under the same name is another one. When a painting is brought back only what is known of its songs is fetched; the sound is unpacked when it is to be played, which takes a second or two, so that opening the page costs no memory. A browser lets sound begin only in a tap, and by then the tap is over; so a moment of silence is played in it, and after that the player may be used.
+- **How many.** Every song that a painting was made with is kept as long as the painting is, and so are the five files opened last. What is no longer needed goes when the page is opened the next time: until then a deleted painting can come back, with its song.
+- **If it is not there.** A browser can have no room for a file, give a page no database, or clear it. Then the painting is played from its notes, the page says so, and opening the same file once more gives it back to the painting.
 
 ### Sound in 3D
 
@@ -367,7 +369,7 @@ A stroke is painted from one place. Its path is worked out around the painter, a
 
 - **One painting, one place.** More strokes go to the same place, and so does another look: by night, in stitches, in the disco. But Undo never makes a painting smaller than it was when it was opened. If somebody takes back more than they painted since, what is left gets a place of its own, because there is no way to redo a stroke.
 - **Clear can be undone.** Clear empties the stage and nothing else. Undo on an empty stage brings back what was there, on the open stage and in the page. One that is deleted from the strip can be brought back as well, until something else is opened or painted.
-- **What was sung to be drawn flat** is kept the same way, with a picture of the drawing. In 3D it is laid around the listener, like any sound that nobody painted. A sound file is not kept unless somebody paints with it, nor is a painting opened from a link unless somebody paints on.
+- **What was sung to be drawn flat** is kept the same way, with a picture of the drawing. In 3D it is laid around the listener, like any sound that nobody painted. So is a sound file (see Sound files). A painting opened from a link is not kept unless somebody paints on.
 - **When there is no more room** the oldest pictures are given up first: a painting opens without one, and a new one is made. No painting is ever given up for another; the page says that there is no room.
 - **It is not for good.** A browser can throw away what a page keeps. Safari does so with pages that nobody has visited for some time. So the page says that a Share link is what keeps a painting, and that everything is in this one browser. Where a page is given no storage at all the strip lasts until it is closed, and says that too.
 

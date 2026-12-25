@@ -248,7 +248,8 @@ with sync_playwright() as pw:
     mine = desk.evaluate(f"{EYE}.orbit.round"); check(not desk.evaluate(f"{EYE}.orbit.spin"), "somebody who turns it holds it"); desk.click("#save"); check(desk.is_visible("#film-done"), "turning it does not make it another program: the film is still there"); desk.click("#film-again"); desk.click("label[for='film-square']"); desk.evaluate("log.length = 0"); desk.click("#film-go"); desk.wait_for_function("() => log.length > 12", timeout=60000)
     log = desk.evaluate("log"); check(all(not s["inside"] and abs(s["round"] - mine) < 1e-6 and s["size"] == [180, 180] for _, s in log), "from outside: the side is the one that was chosen, and a view that was turned by hand stays where it is", [mine, log[0]])
     desk.click("#film-stop"); desk.wait_for_selector("#film-go", state="visible", timeout=10000); after = desk.evaluate(VIEW); check(after["size"] == before["size"] and after["seen"] == "visible" and abs(desk.evaluate(f"{EYE}.orbit.round") - mine) < 1e-6 and not desk.evaluate("document.getElementById('stage-view').classList.contains('filming')"), "stopped: the stage is as it was", after)
-    desk.click("#save-close"); desk.click("#st-play") if desk.is_visible("#st-play") else desk.click("#play"); desk.wait_for_timeout(500); check(desk.evaluate(f"{PAINTING}.heard") is not None and desk.evaluate(f"{PAINTING}.heard") > 0, "and it can be played as before", desk.evaluate(f"{PAINTING}.heard")); desk.close(); context.close()
+    desk.click("#save-close"); desk.click("#st-play") if desk.is_visible("#st-play") else desk.click("#play"); desk.wait_for_function(f"() => {PAINTING}.heard > 0", timeout=10000);      # and it can be played as before
+    desk.close(); context.close()
 
     # ---- a painting: the film opens with all of it, and then lets it grow; in the disco it goes round and round
     context, desk = new(560, 420, fps=10)
