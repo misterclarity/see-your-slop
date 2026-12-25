@@ -1,7 +1,7 @@
 // Music in the room (site/live.js): made-up songs go in as a microphone would give them. The light has to fall on their
 // beat, each note has to shine when it sounds, nothing may move in a quiet room, and nothing may flash.
 // Run from the repository root.
-import { LiveMusic, PULSES } from "../site/live.js";
+import { KnownMusic, LiveMusic, PULSES, beatAt } from "../site/live.js";
 
 let fails = 0;
 const check = (ok, what, got) => { if (!ok) { fails++; console.log("FAIL", what, got === undefined ? "" : `\n   got ${JSON.stringify(got)?.slice(0, 600)}`); } };
@@ -127,6 +127,27 @@ for (const [name, how, tempo, share] of [["house, 124 beats a minute", { bpm: 12
     listen(song({ bpm: 128, seconds: 7 }).samples.subarray(Math.round(later * RATE)), (t, f) => { if (was !== null) { back = Math.min(back, f.beat - was); leap = Math.max(leap, f.beat - was); } was = f.beat; });
     check(back === 0 && leap <= 2.81 / 60, "the time never goes back, and never leaps", [later, back, leap * 60]);
   }
+}
+
+// ---- a song that is played from a file: its beats are known, and the light goes by them
+{
+  const steady = (bpm, n = 80, from = 0.4) => Array.from({ length: n }, (_, k) => from + k * 60 / bpm), loose = steady(120).map((t, k) => t + 0.018 * Math.sin(k * 1.7)), nod = steady(96).map((t, k) => t + 0.0004 * k * k);
+  check(beatAt([1, 2, 4], 1, 1) === 0 && beatAt([1, 2, 4], 3, 1) === 1.5 && beatAt([1, 2, 4], 0, 0.5) === -2 && beatAt([1, 2, 4], 5, 0.5) === 4, "a moment has its place between the beats, and before and after them", [beatAt([1, 2, 4], 3, 1), beatAt([1, 2, 4], 0, 0.5)]);
+  /** Play it: `at(t)` is what second of the file is heard after t seconds, or null. The moments at which the light goes up, and what frame() gave. */
+  const watch = (beats, at = (t) => t, seconds = 14, fps = 60) => { let t = 0; const music = new KnownMusic(() => { const s = at(t); return s === null ? null : { beats, at: s, loud: 0.8 }; }), all = [], ups = []; music.beat = 7.3; for (let k = 0; k < seconds * fps; k++) { t = k / fps; const f = music.frame(100 + t, 1 / fps), was = all[all.length - 1]; if (was && Math.floor(f.beat) > Math.floor(was.beat)) ups.push(t); all.push({ t, ...f }); } return { all, ups }; };
+  for (const [name, beats] of [["a steady beat", steady(118)], ["a drummer who is not a clock", loose], ["a band that slows down", nod]]) {
+    const { ups, all } = watch(beats), off = ups.filter((t) => t > 2).map((t) => Math.min(...beats.map((b) => Math.abs(b - t))));
+    check(off.length > 14 && Math.max(...off) < 0.05 && all.every((f) => f.tones === null), `known: with ${name} the light pulses on it`, [off.length, Math.max(...off)]);
+  }
+  const quick = watch(steady(180)), slow = watch(steady(60));
+  check(Math.abs(quick.ups.length / 14 - 1.5) < 0.1 && Math.abs(slow.ups.length / 14 - 1) < 0.1, "known: of a fast beat it takes every second one", [quick.ups.length, slow.ups.length]);
+  // somebody goes to another place in the song, again and again; or it was painted in pieces, with rests
+  for (const [name, at] of [["another place each second", (t) => (Math.floor(t) * 7.31) % 30 + t % 1], ["pieces of it", (t) => (t % 1.4 > 1 ? null : t * 1.9 % 33)]]) {
+    const { all, ups } = watch(steady(131), at), steps = all.slice(1).map((f, k) => f.beat - all[k].beat), most = Math.max(...ups.map((t) => ups.filter((x) => x >= t && x < t + 1).length));
+    check(Math.min(...steps) >= 0 && Math.max(...steps) <= 2.81 / 60 && most <= 3, `known: ${name}, and it never goes back, leaps or flashes`, [Math.min(...steps), Math.max(...steps) * 60, most]);
+  }
+  const faint = new KnownMusic(() => ({ beats: steady(100), at: 3, loud: 0 })); for (let k = 0; k < 200; k++) faint.frame(k / 60, 1 / 60);
+  check(faint.loud > 0.29 && faint.loud < 0.35 && watch(steady(100)).all.at(-1).swing > 0.75, "known: it swings less where the song is quiet", faint.loud);
 }
 
 console.log(fails ? `live: ${fails} FAILED` : "live: all passed");

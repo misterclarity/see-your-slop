@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>See Your Slop</title>
-<meta name="claude:search" content="A converter that turns Python, JavaScript or TypeScript code into a cross-stitch style pattern on chart paper, and a motif editor that works the other way. Paste code and each statement becomes a motif, nested blocks become frames, names become colours; tapping a motif shows its statement character by character. It also draws sound: sing or play a file and paint its notes in 3D where you look, as ribbon, stitches or ornaments, or draw them flat. A code visualiser, block-style visual programming editor, music visualiser and 3D painting tool.">
-<meta name="description" content="Paste a GitHub link or some code and see it as a cross-stitch pattern, or sing and paint with the sound in 3D. Each statement is a motif, each nested block a frame, each name a set of colours.">
+<meta name="claude:search" content="A converter that turns Python, JavaScript or TypeScript code into a cross-stitch style pattern on chart paper, and a motif editor that works the other way. Paste code and each statement becomes a motif, nested blocks become frames, names become colours; tapping a motif shows its statement character by character. It also draws sound: open a song as WAV or MP3 and see its notes, chords and beat as a pattern that lights up as the file plays, flat or in 3D; or sing and paint in 3D where you look, as ribbon, stitches or ornaments. A code visualiser, block-style visual programming editor, music visualiser and 3D painting tool.">
+<meta name="description" content="Paste a GitHub link or some code and see it as a cross-stitch pattern, or open a song and see it play as one, flat or in 3D. Each statement is a motif, each nested block a frame, each name a set of colours.">
 <meta name="theme-color" content="#f8f6f1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1c1a1b" media="(prefers-color-scheme: dark)">
 <link rel="icon" type="image/png" href="icon.png">
@@ -58,7 +58,7 @@ h2{font-size:1.25rem}
 </style>
 <header class="masthead">
   <h1 id="page-top" tabindex="-1">See Your <span>Slop</span></h1>
-  <p>Read Python, JavaScript or TypeScript as a cross-stitch chart, write a program by placing motifs, or paint with sound in 3D. Each statement is a motif, each nested block a frame, each name a set of colours.</p>
+  <p>Read Python, JavaScript or TypeScript as a cross-stitch chart, write a program by placing motifs, or turn a song or your voice into a pattern, flat or in 3D. Each statement is a motif, each nested block a frame, each name a set of colours.</p>
   <canvas id="strip" width="1105" height="133" role="img" aria-label="A row of the ten motifs used in the patterns"></canvas>
   <div class="row mode" role="radiogroup" aria-labelledby="l-mode">
     <span class="label" id="l-mode">Start from</span>
@@ -275,11 +275,13 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 #stage-say{position:absolute;left:12px;top:12px;max-width:min(36ch,calc(100% - 24px));margin:0;padding:8px 10px;background:var(--sheet);border:2px solid var(--ink);font-size:.95rem;line-height:1.35;pointer-events:none}
 #stage-doors{position:absolute;left:12px;right:12px;bottom:16px;display:flex;flex-wrap:wrap;justify-content:center;gap:10px 14px;pointer-events:none}
 #stage-doors button{pointer-events:auto;box-shadow:4px 4px 0 #262426;font-size:1rem;padding:13px 16px}
-#stage-example,#st-inside,#st-out{background:#e9c438;color:#262426;border-color:#262426}
+#stage-example,#st-inside,#st-out,.song:not(.playing) #st-play{background:#e9c438;color:#262426;border-color:#262426}
 @media (max-width:480px){#stage-doors{left:6px;right:6px;gap:8px}#stage-doors button{font-size:.9rem;padding:12px 10px}}      /* side by side on a phone too */
 #paint-start,#stage-open,#st-go,#st-with{background:#c6322b;color:#fff;border-color:#262426}
 @media (hover:hover){#paint-start:hover,#stage-open:hover,#st-go:hover,#st-with:hover{background:#a82a24;color:#fff}}
-#paint-start{font-size:1rem;padding:13px 16px}
+#paint-start,#sound-open{font-size:1rem;padding:13px 16px}
+#sound-open{background:#e9c438;color:#262426;border-color:#262426}
+@media (hover:hover){#sound-open:hover:not(:disabled){background:#d9b32c;color:#262426}}
 #stage-bar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:end}
 #stage:not(.full) .st-row{display:contents}      /* in the page there are only a few controls, in one line where there is room */
 #stage-close,#st-brush,#stage:not(.full) #st-main > :not(#st-disco):not(#st-live){display:none}
@@ -287,6 +289,17 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 #stage:not(.full) #st-sky{flex-flow:column;align-items:start}
 #st-disco[aria-pressed="true"],#st-live[aria-pressed="true"]{background:var(--sheet);color:var(--ink);border-image:linear-gradient(90deg,#c6322b 25%,#de7a22 0 50%,#e9c438 0 75%,#2c8a4b 0) 4;border-width:4px;padding:8px 12px}
 .st-row{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:end}
+/* How far a song is, and a way to go to another place in it. */
+#st-song.st-row{flex-wrap:nowrap;min-width:0;gap:12px;align-items:center}
+#stage:not(.full) #st-song{display:flex;order:-1;flex:1 0 100%}
+.full #st-song.st-row{width:min(640px,100%);box-sizing:border-box;padding:2px 12px;background:var(--sheet);border:2px solid var(--ink)}
+#st-seek{flex:1 1 0;min-width:0;height:40px;margin:0;background:none;-webkit-appearance:none;appearance:none;cursor:pointer;touch-action:none}
+#st-seek::-webkit-slider-runnable-track{height:6px;background:var(--ink)}
+#st-seek::-moz-range-track{height:6px;background:var(--ink)}
+#st-seek::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-9px;background:#c6322b;border:3px solid #262426;border-radius:0;box-shadow:0 0 0 2px var(--sheet)}
+#st-seek::-moz-range-thumb{width:18px;height:18px;background:#c6322b;border:3px solid #262426;border-radius:0;box-shadow:0 0 0 2px var(--sheet)}
+@media (pointer:coarse){#st-seek::-webkit-slider-thumb{width:32px;height:32px;margin-top:-13px}}
+#st-time{flex:0 0 auto;font:500 .9rem/1 var(--mono);font-variant-numeric:tabular-nums}
 .tick{display:inline-flex;gap:8px;align-items:center;min-height:40px;padding-right:4px;font-size:.95rem;cursor:pointer}
 .tick input{width:20px;height:20px;margin:0;accent-color:#c6322b}
 #stage.full{position:fixed;inset:0;z-index:40;gap:0;grid-template-rows:minmax(0,1fr);background:#f3efe6}
@@ -306,6 +319,7 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 .full #st-go,.full #st-with{font-size:1rem;padding:13px 16px}
 .full #st-main button{min-height:46px}
 .full.painting .calm{display:none}
+.full.song.playing :is(#st-go,#st-with,#st-back,#st-live,#st-clear,#st-share,#st-save,#st-brush){display:none}      /* while a song plays, what is for painting is out of the way */
 /* By night and in the disco what lies over the stage is dark as well, or it would outshine the painting. */
 .dark.full,.dark #stage-view{--sheet:#12162a;--ink:#dfe5ff;--muted:#a3abd2;--line:#262c4a;--rule:#4d5684;color:var(--ink);background:#0c1022}
 .dark #stage-view{border-color:#262426}
@@ -314,8 +328,9 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 @media (max-width:820px),(max-height:560px){
   .full #st-more{display:block}
   .full #stage-bar:not(.open) #st-set,.full #stage-bar:not(.open) .deep{display:none}
-  .full.program #stage-bar:not(.open) #st-play,.full.program #stage-bar:not(.open) #st-disco,.full.playing #stage-bar:not(.open) #st-play,.full.dancing #stage-bar:not(.open) #st-live{display:block}      /* there is nothing to paint in a program; and what plays, or listens, can always be stopped */
+  .full.song:not(.painting) #stage-bar:not(.open) #st-play,.full.song:not(.painting) #stage-bar:not(.open) #st-disco,.full.program #stage-bar:not(.open) #st-play,.full.program #stage-bar:not(.open) #st-disco,.full.playing #stage-bar:not(.open) #st-play,.full.dancing #stage-bar:not(.open) #st-live{display:block}      /* there is nothing to paint in a program; and what plays, or listens, can always be stopped */
   .full.holding #stage-bar:not(.open) #st-disco{display:none!important}      /* Look inside and Play from here come first */
+  .full.laid #stage-bar:not(.open) :is(#st-go,#st-back){display:none}      /* and with a song that nobody has painted, to play it or to paint with it */
   .full #stage-bar.open #st-set{overflow:auto;overscroll-behavior:contain}
   .full #st-set > .row{width:min(420px,100%)}
 }
@@ -360,9 +375,11 @@ dialog.box .end{justify-self:end}
 .making .other{display:none!important}               /* while a film is made, nothing else can be */
 .filming a-scene canvas{visibility:hidden}            /* nor is the stage seen then: it runs at another speed */
 /* Sound to draw: the microphone or a sound file, and a strip of the newest tiles while listening. */
-#sound,#sound .row{min-width:0}      /* the file picker is wider than a small phone, and may shrink */
+#sound,#sound .row{min-width:0}
 #sound .row{gap:8px;align-items:center}
-#sound-file{font:inherit;min-width:0;max-width:100%}
+#sound-song{margin-top:10px;gap:8px 18px!important}
+#song-name{font:500 1rem/1.3 var(--mono);overflow-wrap:anywhere}
+.dropping #sound-open{outline:4px dashed #c6322b;outline-offset:3px}
 #sound-status{margin:10px 0 0;min-height:1.5em}
 #live{border:2px solid var(--ink);background:#f8f6f1;line-height:0;margin-top:10px}
 #live canvas{display:block;width:100%;height:auto}
@@ -398,15 +415,25 @@ dialog.box .end{justify-self:end}
       <input type="radio" name="draw" id="draw-flat" value="flat"><label for="draw-flat">Flat</label>
     </div>
   </div>
-  <p class="hint" id="sound-hint-solid">Sing, speak, whistle or clap, and the sound is laid in the air where you look. A phone or tablet paints where you turn it, a headset where your head points, and on a computer the mouse turns the view. To move forward or back, pinch with two fingers or turn the mouse wheel: the next stroke is laid around the place where you then stand. Tap a symbol, and you go round that one. The sound is worked out in this page. It is not recorded, sent or kept. What you paint from it, its notes and where you stood and looked, is kept in this browser and shown below the stage. Play plays a painting back from those notes, and Share link packs them into a link.</p>
-  <p class="hint" id="sound-hint-flat" hidden>Sing, speak, whistle or clap. Each sound becomes a medallion: its middle is the note, its colours the note's name, its ring how loud it is, its points how bright. Beads show how long it lasts, and a line below follows the tune. The sound is worked out in this page. It is not recorded, sent or kept. The notes heard by the microphone are kept in this browser, so that you find the drawing here again. Play plays a drawing back from its notes, and Share link packs them into a link.</p>
+  <p class="hint" id="sound-hint-solid">Open a sound file, such as a song as WAV, MP3 or M4A, and it hangs in the air around you: a symbol for each note, and a new stroke every few bars. Play plays the file itself, and each symbol lights up as it is heard. Or sing, speak, whistle or clap, and the sound is laid where you look. A phone or tablet paints where you turn it, a headset where your head points, and on a computer the mouse turns the view. To move forward or back, pinch with two fingers or turn the mouse wheel: the next stroke is laid around the place where you then stand. Tap a symbol, and you go round that one. All of it is worked out in this page, and no sound is sent anywhere. What the microphone hears is not recorded, and a file is forgotten when you close the page. What you paint, its notes and where you stood and looked, is kept in this browser and shown below the stage. Share link packs those into a link.</p>
+  <p class="hint" id="sound-hint-flat" hidden>Open a sound file, such as a song as WAV, MP3 or M4A, or sing, speak, whistle or clap. Each sound becomes a medallion: its middle is the note, its colours the note's name, its ring how loud it is, its points how bright. Beads show how long it lasts, and a line below follows the tune. Play plays a file itself, and what you sang from its notes. All of it is worked out in this page, and no sound is sent anywhere. What the microphone hears is not recorded, and a file is forgotten when you close the page. The notes heard by the microphone are kept in this browser, so that you find the drawing here again. Share link packs the notes into a link.</p>
   <div class="row">
     <button type="button" id="paint-start">Paint in 3D</button>
     <button type="button" id="mic-start" hidden>Start listening</button>
     <button type="button" id="mic-stop" hidden>Stop</button>
-    <label class="label" for="sound-file" id="l-sound-file">Or a sound file</label>
-    <input type="file" id="sound-file" accept="audio/*">
+    <button type="button" id="sound-open">Open a sound file</button>
+    <input type="file" id="sound-file" accept="audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.oga,.opus,.aif,.aiff,.caf" aria-label="A sound file" hidden>
     <button type="button" id="sound-clear" hidden>Clear</button>
+  </div>
+  <div class="row" id="sound-song" hidden>
+    <span id="song-name"></span>
+    <div class="row" id="song-as" role="radiogroup" aria-labelledby="l-read-as">
+      <span class="label" id="l-read-as">Read it as</span>
+      <div class="seg">
+        <input type="radio" name="read-as" id="read-music" value="music" checked><label for="read-music">Music</label>
+        <input type="radio" name="read-as" id="read-voice" value="voice"><label for="read-voice">One voice</label>
+      </div>
+    </div>
   </div>
   <div class="row"><p id="sound-status" role="status"></p><button type="button" id="sound-back" hidden>Undo</button></div>
   <div id="live" hidden><canvas id="live-canvas" role="img" aria-label="The newest tiles of your sound"></canvas></div>
@@ -534,6 +561,10 @@ dialog.box .end{justify-self:end}
           <button type="button" id="st-save" class="calm deep">Save</button>
           <button type="button" id="st-more" aria-expanded="false" aria-controls="st-set">More</button>
         </div>
+        <div class="st-row" id="st-song" hidden>
+          <input type="range" id="st-seek" min="0" max="1" step="1" value="0" aria-label="Where in the song">
+          <span id="st-time" aria-hidden="true">0:00</span>
+        </div>
         <div class="st-row" id="st-set">
           <div class="row" role="radiogroup" aria-labelledby="l-solid">
             <span class="label" id="l-solid">Pattern</span>
@@ -595,6 +626,7 @@ dialog.box .end{justify-self:end}
       <p>The tiles, beads and stars mean what they mean in the flat drawing; the rest of this guide explains them. This is what 3D adds. On the open stage, tap a symbol to go round it and to be told what it is.</p>
       <ul class="said">
         <li>Where it lies<small>where you looked while the sound went on, eighth of a second by eighth of a second, from the place where you stood. If you moved forward or back in between, the next stroke lies around your new place</small></li>
+        <li>A sound file<small>until somebody paints with it, it hangs around you in a wave: once round, then lower, then higher, five times at the most. A longer song goes on around the next place, and when it plays the view goes along. The stage shows two minutes of it at a time</small></li>
         <li>How near it is<small>the note: a higher one is laid nearer to you, a lower one further away</small></li>
         <li>How far the blocks stand out<small>how loud the sound is</small></li>
         <li>Stretched, ruffled or wound into a rosette<small>how fast you turned: quickly, slowly, or not at all</small></li>
@@ -604,7 +636,7 @@ dialog.box .end{justify-self:end}
         <li>Ornaments<small>a medallion that can be read from every side. The cube has the tile of the note on all six faces, and where the tile has a gap you look into the hollow cube. The cage around it is the ring, and the blocks beyond the cage are the points. A held note is a row of small shapes: one block when it is quiet, then a cross, a cage and a cube as it gets louder</small></li>
         <li>Black thread<small>in stitches and ornaments it leads from one sound to the next. Untick it under Pattern to leave it out. The coloured string along the beads of a held note stays</small></li>
         <li>Starry night<small>the same patterns in the dark, where they glow. The four colours stay what they are; black turns pale, and paper dark. A sound shines brightest as it is heard, and fades</small></li>
-        <li>Disco<small>every symbol turns and pulses at its own place in the rhythm it was sung in. Play then goes on, round after round, until you stop it. The symbols send out beams of light, as many of each colour as its share of the stitches. The louder the sound, the more beams, and the further they reach. In the paper room the lamps go down, and stars, medallions and chords throw their patterns on the walls, a square of the chart for each stitch</small></li>
+        <li>Disco<small>every symbol turns and pulses at its own place in the rhythm it was sung in. Play then goes on, round after round, until you stop it. The symbols send out beams of light, as many of each colour as its share of the stitches. The louder the sound, the more beams, and the further they reach. In the paper room the lamps go down, and stars, medallions and chords throw their patterns on the walls, a square of the chart for each stitch. A song from a file has a beat of its own: then all of them pulse on it together, each brightest as it is heard</small></li>
         <li>Live music<small>the disco goes by the music in the room. All symbols fall into step with its beat, and each shines when its own note sounds, in whatever octave; a star has the first note of its stroke. What has no note in it shines with the cymbals. Fast music is followed on every second beat, so that nothing flashes too often. Play it on another device: an iPad or iPhone may pause its own music while a page listens. Nothing is recorded or sent</small></li>
       </ul>
     </div>
@@ -635,7 +667,7 @@ dialog.box .end{justify-self:end}
         <li><canvas data-sound="middle"></canvas><span>The middle<small>which note; the colours are those of its name</small></span></li>
         <li><canvas data-sound="ring"></canvas><span>The ring<small>how loud</small></span></li>
         <li><canvas data-sound="points"></canvas><span>The points<small>how bright</small></span></li>
-        <li><canvas data-sound="black"></canvas><span>A black middle<small>a sound with no note in it. A short one that runs into a sung note, such as an s, a t or a breath, is not drawn by itself: it is the start or the end of that note</small></span></li>
+        <li><canvas data-sound="black"></canvas><span>A black middle<small>a sound with no note in it. A short one that runs into a sung note, such as an s, a t or a breath, is not drawn by itself: it is the start or the end of that note. In a song it is where only drums are heard</small></span></li>
       </ul>
       <h3>How loud</h3>
       <ul>
@@ -644,7 +676,7 @@ dialog.box .end{justify-self:end}
         <li><canvas data-sound="level2"></canvas><span>Dotted ring<small>strong</small></span></li>
         <li><canvas data-sound="level3"></canvas><span>Whole ring<small>loud</small></span></li>
       </ul>
-      <p>Loudness is judged against the sound itself, so a faint microphone and a strong one give the same picture.</p>
+      <p>Loudness is judged against the sound itself, so a faint microphone and a strong one give the same picture. In a song, so is brightness.</p>
       <h3>How bright</h3>
       <ul>
         <li><canvas data-sound="bright0"></canvas><span>No points<small>dark: oo, a hum</small></span></li>
@@ -654,7 +686,7 @@ dialog.box .end{justify-self:end}
       <h3>How long, and the tune</h3>
       <ul>
         <li class="wide"><canvas data-sound="chord"></canvas><span>Small tiles after a medallion<small>a chord: the other notes that sound at the same time, one or two, each as the middle of its own medallion. One sits on the string, two sit above and below it. A note an octave above another is not told apart from it</small></span></li>
-        <li class="wide"><canvas data-sound="beads"></canvas><span>Beads on a string<small>the same sound held: one bead for each further eighth of a second, on a string from its medallion. A medallion and its beads are one sound. A bigger bead is louder</small></span></li>
+        <li class="wide"><canvas data-sound="beads"></canvas><span>Beads on a string<small>the same sound held: one bead for each further eighth of a second, on a string from its medallion. A medallion and its beads are one sound. A bigger bead is louder. In a song a note that is struck again has a medallion again</small></span></li>
         <li class="wide"><canvas data-sound="wave"></canvas><span>Beads above and below the string<small>the note sung a little sharp or a little flat; a wavering note goes up and down</small></span></li>
         <li class="wide"><canvas data-sound="tune"></canvas><span>Line look: the line below<small>the tune: it rises and falls with the notes</small></span></li>
         <li class="wide"><canvas data-sound="ribbon"></canvas><span>Ribbon look: the paper<small>how loud. The louder a sound, the wider the paper between the black edges, and the ribbon with it. This is the ribbon of the 3D painting laid flat. It starts and ends in a point; where it is cut straight, at the edge of the page, it goes on in the next line. The star, the ground and the teeth have the colours of the first note of the phrase</small></span></li>
@@ -672,7 +704,7 @@ dialog.box .end{justify-self:end}
       <h3>Phrases</h3>
       <ul>
         <li class="wide"><canvas data-sound="beat"></canvas><span>A dash below<small>a beat falls here. It is drawn only when the sounds keep a steady beat, and it shows which of them start on the beat; in the Woven and Ribbon looks it has the colour of paper</small></span></li>
-        <li class="wide"><canvas data-sound="frame"></canvas><span>Frame and star<small>one phrase; a pause of three quarters of a second ends it. The star and the rail take the colours of the note heard most. In the Ribbon look a phrase is a ribbon and has no frame</small></span></li>
+        <li class="wide"><canvas data-sound="frame"></canvas><span>Frame and star<small>one phrase; a pause of three quarters of a second ends it. In a song that is read as music a new one also begins every few bars, where the music changes. The star and the rail take the colours of the note heard most. In the Ribbon look a phrase is a ribbon and has no frame</small></span></li>
       </ul>
       <p>The rail under the top of a frame grows teeth with the number of different notes in the phrase: dotted up to 2, small teeth up to 7, large teeth beyond.</p>
       <p>Layout, above the pattern, moves things without changing what they mean. One thing to know: justified lines are stretched where one sound ends and the next begins, so there an empty place no longer measures silence.</p>
@@ -900,7 +932,8 @@ import { thumbnail } from "./thumb.js";
 import { chartPdf, chartPlan, MAX_PAGES } from "./chart.js";
 import { partsAt, partGrid, tilesOf, drawInside, shortCode, plainNumber, sayTile } from "./inside.js";
 import { SoundReader, drawSound, medallion, sayAt, soundAround, withoutTaps, withConsonants, noteName, synth, packSound, unpackSound, SLICE, LOW_NOTE, HIGH_NOTE, MAX_SLICES } from "./sound.js";
-import { openEar, playSound, readSoundFile } from "./audio.js";
+import { openEar, openSoundFile, playSound, readTape } from "./audio.js";
+import { recorded, recordedIn, recordingOf } from "./tape.js";
 import { createStudio } from "./studio.js";
 import { openShelf } from "./shelf.js";
 import { hang } from "./strand.js";
@@ -1214,7 +1247,7 @@ function choose(hit) {
     const [from, to] = one ? soundAround(slices, hit.at) : [hit.from, hit.to];
     tapped = { at: hit.at, from, to };
     showBar(hit.glyph, more, false, what);
-    placeMarks();
+    placeMarks(); playButtons();
     return true;
   }
   const line = lineOf(current.starts, hit.at);
@@ -1244,12 +1277,12 @@ box.addEventListener("click", (e) => {
 });
 
 // ---- sound to draw --------------------------------------------------------
-// The microphone, or a sound file, is cut into slices of an eighth of a second (SoundReader in sound.js)
-// and each slice is drawn as a tile (drawSound). Nothing of the sound leaves the page or is kept: the
-// samples are looked at and dropped. Only the slices stay: in memory, and what was sung or painted here on the
-// shelf in this browser (shelf.js).
+// What the microphone hears is cut into slices of an eighth of a second (SoundReader in sound.js) and each slice is drawn
+// as a tile (drawSound). Nothing of the sound leaves the page or is kept: the samples are looked at and dropped. Only the
+// slices stay: in memory, and what was sung or painted here on the shelf in this browser (shelf.js). A sound file is read
+// into slices as well, and stays in memory as it is (tape.js), so that Play can play it.
 const soundStatus = $("sound-status"), liveCanvas = $("live-canvas");
-const USUAL = window.claude ? "Inside Claude a page cannot use the microphone or feel a tablet turn. Choose or record a sound file here, or open the public site to sing into it." : "";      // what the line under the buttons says when there is nothing else to say
+const USUAL = window.claude ? "Inside Claude a page cannot use the microphone or feel a tablet turn. Open or record a sound file here, or go to the public site to sing into it." : "";      // what the line under the buttons says when there is nothing else to say
 let ear = null;           // while listening: { mic, reader }
 const seconds = (n) => `${(n * SLICE).toFixed(1).replace(/\.0$/, "")} ${n * SLICE === 1 ? "second" : "seconds"}`;
 function convertSound() {
@@ -1260,14 +1293,14 @@ function convertSound() {
   $("sound-clear").hidden = !slices.length || !!ear || studio.lent;
   if (!slices.some((s) => s.kind !== "quiet")) {
     drawing++; setStats([]); box.replaceChildren(); current = null; saveBtn.disabled = true; clearTapped(); fillJump([]); $("drawing").hidden = true;
-    note.className = ""; note.textContent = slices.length ? "Nothing but silence was heard, so there is nothing to draw." : window.claude ? "Choose a sound file above to see its pattern." : "Make a sound above to see its pattern.";
+    note.className = ""; note.textContent = slices.length ? "Nothing but silence was heard, so there is nothing to draw." : window.claude ? "Open a sound file above to see its pattern." : "Open a sound file or make a sound above to see its pattern.";
     return;
   }
   const pattern = drawSound(slices, { width: +picked("width"), ...layoutNow() }), s = pattern.stats;
   clearTapped();
   draw(pattern, "", [], null);
   soundStats(pattern, "phrase");
-  note.className = ""; note.textContent = `${studio.lent ? "An example. What you sing takes its place." : "Drawn from your sound."} ${pattern.w} by ${pattern.h} cells.`;
+  note.className = ""; note.textContent = `${studio.lent ? "An example. What you sing takes its place." : tapeNow() ? `Drawn from ${tapeNow().name}.` : "Drawn from your sound."} ${pattern.w} by ${pattern.h} cells.`;
 }
 function soundStats({ stats: s, beat }, phrase) {
   setStats([
@@ -1294,6 +1327,7 @@ function heard(fresh) {
 }
 async function startListening() {
   if (ear) return;
+  if (opening) { opening = null; studio.hold(false); }
   stopPlaying(); forgetShared(); $("sound-back").hidden = true;
   $("mic-start").disabled = true;
   let mic, reader;
@@ -1338,25 +1372,58 @@ $("mic-stop").addEventListener("click", stopListening);
 document.addEventListener("visibilitychange", () => { if (document.hidden) { stopListening("Listening stopped when the page was put away."); stopPlaying(); } });
 $("sound-clear").addEventListener("click", () => { stopPlaying(); studio.clear(); });
 $("sound-back").addEventListener("click", () => studio.back());
-$("sound-file").addEventListener("change", async (e) => {
-  const file = e.target.files && e.target.files[0];
+// ---- a sound file -------------------------------------------------------------
+// It is put on a tape and read from it (audio.js). Then it is drawn flat and laid in 3D alike, and Play plays the tape.
+let opening = null;       // the file that is being opened. If another one or the microphone comes in between, it is given up
+const tapeNow = () => { const one = (inSpace() ? studio.slices : slices).find((s) => s.tape); return one ? one.tape : null; };
+async function openFile(file) {
   if (!file) return;
-  stopListening(); studio.stop();
-  try {
-    soundStatus.textContent = `Reading ${file.name}.`;
-    const read = await readSoundFile(file, (percent) => { soundStatus.textContent = `Reading ${file.name}: ${percent}%.`; });
-    const name = file.name.length > 26 ? `${file.name.slice(0, 24)}…` : file.name;
-    slices = read.slices;
-    forgetShared();
-    studio.take(slices, { name, file });
-    soundStatus.textContent = `Read ${seconds(slices.length)} from ${file.name}.` + (read.cut ? " Only the first two minutes are drawn." : "") + (inSpace() && sounding() ? ` To lay it where you look, step inside and choose “Paint with ${name}”.` : "");
-    convert();
-  } catch (e) { soundStatus.textContent = e.message; }
-  e.target.value = "";
+  const mine = opening = {};
+  stopListening(); studio.stop(); stopPlaying();
+  if (mode !== "sound") setMode("sound");
+  soundStatus.textContent = `Opening ${file.name}.`;
+  studio.hold(true);
+  try { const tape = await openSoundFile(file); if (opening === mine) await drawTape(tape, null, mine); }
+  catch (e) { if (opening === mine) soundStatus.textContent = e.shown ? e.message : "Something went wrong with that file. Try another one."; }
+  if (opening === mine) { opening = null; studio.hold(false); }
+}
+// Read a tape and draw it. `voice`: as one voice, or not; null leaves that to be found out.
+async function drawTape(tape, voice, mine) {
+  const { name } = tape, read = await readTape(tape, { voice, progress: (percent) => { if (opening === mine) soundStatus.textContent = `Reading ${name}: ${percent}%.`; } }), short = name.length > 26 ? `${name.slice(0, 24)}…` : name;
+  if (opening !== mine) return;
+  stopListening(); studio.stop(); stopPlaying();
+  slices = read; forgetShared();
+  studio.take(slices, { name: short });
+  convert(); showSong();
+  soundStatus.textContent = !sounding() ? `There is only silence in ${name}.`
+    : `${name} is open.${tape.cut ? " It is longer than ten minutes, so it is drawn up to there." : ""} Play plays the file itself, and ${inSpace() ? `its symbols light up as they are heard. To lay it where you look, step inside and choose “Paint with ${short}”.` : "a yellow frame goes along. Tap a symbol to play it from there."}`;
+  if (sounding()) (inSpace() ? $("stage-view") : $("h-pattern")).scrollIntoView({ block: inSpace() ? "center" : "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+// What the file is called, and how it was read. That can be changed, but not any more for what somebody has painted with it.
+function showSong() {
+  const tape = mode === "sound" ? tapeNow() : null;
+  $("sound-song").hidden = !tape;
+  if (!tape) return;
+  $("song-name").textContent = `${tape.name}, ${lasts(tape.seconds)}`;
+  $("song-as").hidden = !studio.laid; pick("read-as", tape.voice ? "voice" : "music");
+}
+$("sound-open").addEventListener("click", () => $("sound-file").click());
+$("sound-file").addEventListener("change", (e) => { const [file] = e.target.files || []; openFile(file); e.target.value = ""; });
+for (const r of document.querySelectorAll('input[name="read-as"]')) r.addEventListener("change", async () => {
+  const tape = tapeNow(), mine = opening = {};
+  studio.hold(true);
+  if (tape) await drawTape(tape, r.value === "voice", mine);
+  if (opening === mine) { opening = null; studio.hold(false); }
 });
+// It can also be dropped on the page, from wherever it is.
+const isSound = (type, name = "") => /^audio\//.test(type) || /\.(wav|mp3|m4a|aac|flac|og[ga]|opus|aiff?|caf)$/i.test(name);
+const carried = (e) => (e.dataTransfer ? [...e.dataTransfer.items].some((i) => i.kind === "file" && isSound(i.type)) : false), dropping = (on) => document.body.classList.toggle("dropping", on);
+addEventListener("dragover", (e) => { if (carried(e)) { e.preventDefault(); dropping(true); } });
+addEventListener("dragleave", (e) => { if (!e.relatedTarget) dropping(false); });
+addEventListener("drop", (e) => { dropping(false); const file = [...(e.dataTransfer ? e.dataTransfer.files : [])].find((f) => isSound(f.type, f.name)); if (file) { e.preventDefault(); openFile(file); } });
 // ---- playing a pattern, and sharing one -------------------------------------
-// Play makes sound of a flat drawing: of a sound the sound again, from its slices (synth in sound.js), and of code its
-// tune (tune.js, band.js). It plays all of it, or what was tapped: a phrase, one sound, or a program from one motif on.
+// Play makes sound of a flat drawing: of a file the file itself (tape.js), of what was sung the sound again, from its slices
+// (synth in sound.js), and of code its tune (tune.js, band.js). It plays all of it, or what was tapped: a phrase, one sound, or a program from one motif on.
 // A frame follows what is heard. In 3D it is the studio that plays. Share link packs the slices and the look into the part
 // of a link after the #, which a browser keeps to itself and does not send to the server; opening such a link draws them again.
 const HOME = "https://misterclarity.github.io/see-your-slop/";
@@ -1368,8 +1435,10 @@ function playButtons() {
   if (inSpace()) saveBtn.disabled = none || !!ear;
   $("paint-start").hidden = !inSpace() || !studio.able;
   $("play").textContent = (space ? studio.doing === "play" : playing && playing.whole) ? "Stop" : "Play";
-  $("tapped-play").textContent = playing && !(sound && playing.whole) ? "Stop" : sound ? "Play this" : "Play from here";
+  $("tapped-play").textContent = playing && !(sound && playing.whole) ? "Stop" : sound && !songFromHere() ? "Play this" : "Play from here";
 }
+// A symbol of a song is the place to play it from. A phrase, or what was sung here, is played by itself.
+const songFromHere = () => mode === "sound" && !!tapped && tapped.at >= 0 && recorded(slices);
 function stopPlaying() {
   if (!playing) return;
   const was = playing;
@@ -1380,11 +1449,11 @@ function stopPlaying() {
   if (was.bar) hideBar();
   playButtons();
 }
-function playAloud({ samples, rate, whole, text = "", hears }) {
+function playAloud({ whole, text = "", hears, ...heard }) {
   stopPlaying();
   const mine = playing = { whole, text, hears, was: null, bar: false, said: null, free: false, frame: 0, sound: null };
   mine.sound = playSound({
-    samples, rate,
+    ...heard,
     ended: () => { if (playing === mine) stopPlaying(); },
     failed: () => { if (playing === mine) { stopPlaying(); (mode === "sound" ? soundStatus : note).textContent = "The sound could not be played here."; } },
   });
@@ -1401,9 +1470,9 @@ function boxesAt(at) {
 const heardIn = (from) => (seconds) => { const at = from + Math.floor(seconds / SLICE); return { at, boxes: boxesAt(at) }; };
 function playSlices(from, to, whole) {
   if (ear || mode !== "sound" || to <= from) return;
-  playAloud({ samples: synth(slices, { from, to }), whole, hears: heardIn(from) });
+  playAloud({ ...(recordingOf(slices, { from, to }) || { samples: synth(slices, { from, to }) }), whole, hears: heardIn(from) });
 }
-const soundLong = () => slices.findLastIndex((s) => s.kind !== "quiet") + 1;      // without the silence at the end
+const soundLong = () => (recorded(slices) ? slices.length : slices.findLastIndex((s) => s.kind !== "quiet") + 1);      // without the silence at the end; but a file is played as it is
 // The tune of the code that is drawn, and what is heard when: all of it, or from the motif on that was drawn from this place in the text.
 function tuneFrom(at = null) {
   if (!current || !current.ir) return null;
@@ -1456,7 +1525,7 @@ $("play").addEventListener("click", () => {
 $("tapped-play").addEventListener("click", () => {
   if (playing && !(mode === "sound" && playing.whole)) { stopPlaying(); return; }
   if (mode !== "sound") { if (looked) playCode(looked.at); return; }
-  if (tapped && tapped.to > tapped.from) playSlices(tapped.from, tapped.to, false);
+  if (tapped && tapped.to > tapped.from) { const on = songFromHere(); playSlices(tapped.from, on ? soundLong() : tapped.to, on); }
 });
 // Sharing: the phone's own share sheet where there is one; otherwise the link is copied, or shown to be copied by hand.
 async function shareSound() {
@@ -1467,7 +1536,7 @@ async function shareSound() {
     try { await navigator.share({ title: `${space ? "A sound painting" : "A sound drawing"} · See Your Slop`, url }); return; }
     catch (e) { if (e && e.name === "AbortError") return; }
   }
-  const holds = space ? "It holds the notes that were heard and where you looked, not the sound." : "It holds the notes that were heard and the look of the drawing, not the sound.";
+  const notes = (space ? studio.slices : slices).length > MAX_SLICES ? "the notes of the first two minutes" : "the notes that were heard", holds = `It holds ${notes} and ${space ? "where you looked" : "the look of the drawing"}, not the sound.`;
   try { await navigator.clipboard.writeText(url); say(`Link copied. ${holds}`); }
   catch { studio.close(); field.value = url; field.hidden = false; field.focus(); field.select(); say(`Copy this link. ${holds}`); }
 }
@@ -1518,10 +1587,10 @@ function paintingChanged(why) {
   const other = ["kept", "example", "cleared", "back"].includes(why);      // something else is on the stage than a moment ago
   if (other || why === "painted" || why === "link") slices = studio.slices;
   if (other || why === "painted") forgetShared();
-  if (other) soundStatus.textContent = why === "cleared" ? "Cleared." : USUAL;
+  if (other) soundStatus.textContent = why === "cleared" ? `Cleared.${studio.holds ? " The file is still open, to paint with." : ""}` : USUAL;
   if (why && why !== "cleared") lost = null;
   $("sound-back").hidden = !studio.cleared;
-  showShelf();
+  showShelf(); showSong();
   if (other && !inSpace() && mode === "sound") { clearTapped(); convert(); }
   if (!inSpace()) return;
   const none = !studio.slices.length;
@@ -1529,8 +1598,9 @@ function paintingChanged(why) {
   $("sound-clear").hidden = !studio.holds || studio.lent;
   if (none) setStats([]); else soundStats(drawSound(studio.slices, { width: 80 }), "stroke");
   note.className = "";
-  note.textContent = none ? (window.claude ? "Choose a sound file above to paint with." : "Tap Paint in 3D, then make a sound and look around.")
+  note.textContent = none ? (window.claude ? "Open a sound file above to see it in 3D." : "Open a sound file above, or tap Paint in 3D, make a sound and look around.")
     : studio.lent ? "An example in three strokes: ornaments, stitches and a ribbon. Drag it to turn it."
+    : studio.laid && tapeNow() ? `${tapeNow().name} hangs around the place where you would stand: up to five times round, and then on around the next place. Play it, or step inside and paint with it to lay it yourself.`
     : studio.laid ? "Nobody has painted this sound yet, so it is laid in a wave around the place where you would stand. Step inside and paint with it to lay it yourself."
     : "Painted in 3D. Drag it to turn it, or step inside to see it from where it was painted.";
   playButtons();
@@ -1593,7 +1663,7 @@ function soundView() {
   $("opt-space").hidden = sound;
   if (codeInSpace()) $("opt-space").append(jump); else if (jump.parentElement !== $("dock-row")) $("dock-row").prepend(jump);      // a flat pattern can be long, so there the list stays in reach; the stage it would only cover
   $("sound-hint-solid").hidden = !space;
-  $("sound-hint-flat").hidden = space;
+  $("sound-hint-flat").hidden = space; showSong();
   $("mic-start").hidden = space || !!ear || !!window.claude;
   $("opt-style").hidden = sound;                          // the styles are for code;
   $("opt-look").hidden = $("opt-layout").hidden = !sound || space;      // a flat sound has two looks and a layout of its own,
@@ -1616,10 +1686,7 @@ for (const r of document.querySelectorAll('input[name="code-draw"]')) r.addEvent
 for (const name of ["solid", "brush", "sky"]) for (const r of document.querySelectorAll(`input[name="${name}"]`)) r.addEventListener("change", () => saveDraft());
 $("st-thread").addEventListener("change", () => saveDraft());
 for (const id of ["st-disco", "st-live"]) $(id).addEventListener("click", () => saveDraft());
-if (window.claude) {                                    // inside Claude a page is not given the microphone
-  $("l-sound-file").textContent = "A sound file";
-  soundStatus.textContent = USUAL;
-}
+if (window.claude) soundStatus.textContent = USUAL;      // inside Claude a page is not given the microphone
 // The reading guide for sound: its swatches are drawn with the same code as the pattern.
 {
   const grid = (rows) => { const w = rows[0].length, cells = new Uint8Array(w * rows.length); rows.forEach((r, y) => cells.set(r, y * w)); return { w, h: rows.length, cells }; };
@@ -2139,13 +2206,13 @@ function toFilm() {
   if (onStage()) {
     const code = !!studio.program, { lasts, seen } = studio;
     if (!lasts) return null;
-    return { of: [code ? studio.program : studio.slices, JSON.stringify(seen)], what: `the ${code ? "program plays, and each sign lights up when it is heard" : "painting plays, and grows as it is heard"}${seen.disco ? ", in the disco" : ""}`, name: code ? "code-3d-film" : "sound-painting-film", lasts, round: seen.disco, cut: code && !!studio.program.tune.cut, inside: studio.stage.inside, reel: studio.reel };
+    return { of: [code ? studio.program : studio.slices, JSON.stringify(seen)], what: `the ${code ? "program plays, and each sign lights up when it is heard" : tapeNow() ? "file plays, and the painting grows as it is heard" : "painting plays, and grows as it is heard"}${seen.disco ? ", in the disco" : ""}`, name: code ? "code-3d-film" : "sound-painting-film", lasts, round: seen.disco, cut: code && !!studio.program.tune.cut, inside: studio.stage.inside, reel: studio.reel };
   }
   const { pattern } = current, code = mode === "sound" ? null : tuneFrom(), lasts = (code ? code.tune.long : mode === "sound" ? soundLong() : 0) * SLICE, hears = code ? code.hears : heardIn(0);
   if (!lasts) return null;
   return {
-    of: [pattern], what: `the pattern goes past while its ${code ? "tune plays" : "sound plays"}, with a frame around what is heard`, name: code ? "code-film" : "sound-film", lasts, round: false, cut: !!code && !!code.tune.cut, inside: null,
-    reel: ({ seconds, ...size }) => { stopPlaying(); return scrollReel({ pattern, sound: upTo(code ? twice(soundOf(code.tune)) : synth(slices, { to: soundLong() }), Math.min(seconds, lasts)), hears, whole: seconds >= lasts, font: getComputedStyle(document.documentElement).getPropertyValue("--mono"), ...size }); },
+    of: [pattern], what: `the pattern goes past while ${code ? "its tune plays" : tapeNow() ? "the file plays" : "its sound plays"}, with a frame around what is heard`, name: code ? "code-film" : "sound-film", lasts, round: false, cut: !!code && !!code.tune.cut, inside: null,
+    reel: ({ seconds, ...size }) => { stopPlaying(); return scrollReel({ pattern, sound: upTo(code ? twice(soundOf(code.tune)) : recordedIn(slices, { to: soundLong() }) || synth(slices, { to: soundLong() }), Math.min(seconds, lasts)), hears, whole: seconds >= lasts, font: getComputedStyle(document.documentElement).getPropertyValue("--mono"), ...size }); },
   };
 }
 function openSave() {

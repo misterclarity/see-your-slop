@@ -4,7 +4,8 @@
 //              large it is, and how bright.
 //   crowdOf    a table on the graphics chip with every symbol in it: where its middle is and what it turns round. The
 //              corners of its blocks know its number (`slot` in solid.js). So nothing is built again for the disco, and
-//              what turns the blocks also turns the light.
+//              what turns the blocks also turns the light. It has room for as many slices as are shown at a time; in a song
+//              that is longer, one that comes takes the place of one that has gone.
 //   lightsOf   the light: beams that leave a symbol, as many of each colour as its share of the stitches; and in the room
 //              of chart paper pictures on the walls, where a symbol throws its own pattern, a square for each stitch.
 //
@@ -13,6 +14,7 @@
 // bead to bead. Played back, a symbol pulses as it is heard. The signs of a program have their places in its tune (tune.js).
 //
 // With music in the room (live.js) they fall into step: all of them pulse on its beat, and each shines as its own note sounds.
+// So they do on the beat of a song that was opened as a file, and there each shines when it is heard.
 //
 // Flashing light can bring on a seizure. The web's rules for safe pages draw the line at three flashes a second (WCAG
 // 2.3.1). Here nothing pulses more than twice a second, or 2.2 times with live music: where the beat is faster, every second one is left out. Light
@@ -49,7 +51,7 @@ uniform float disco, dance, beat, since, lag, now, lap, score, live, tight, swin
 vec2 played(float slice) { return texelFetch(struck, ivec2(int(slice + 0.5), 0), 0).rg; }
 float ageOf(float slice) { return score > 0.5 ? now - played(slice).r : now - slice + (now < slice ? lap : 0.0); }      // how many slices ago it was heard; below 0 if it was not
 float placeOf(float slice) { float b = (score > 0.5 ? played(slice).g : slice) * lag; return mix(b, floor(b + 0.5), tight); }      // its place in the rhythm, in beats
-vec4 crowded(float slice, int slot, int which) { int n = (int(slice + 0.5) * ${SLOTS} + slot - 1) * ${TEXELS} + which; return texelFetch(crowd, ivec2(n % ${WIDE}, n / ${WIDE}), 0); }
+vec4 crowded(float slice, int slot, int which) { int n = (int(slice + 0.5) % ${MAX_SLICES} * ${SLOTS} + slot - 1) * ${TEXELS} + which; return texelFetch(crowd, ivec2(n % ${WIDE}, n / ${WIDE}), 0); }
 vec3 turned(vec3 v, vec3 axis, float by) { float c = cos(by), s = sin(by); return v * c + cross(axis, v) * s + axis * dot(axis, v) * (1.0 - c); }
 float quarters(float b) { float n = floor(b), f = b - n; return (n + mix(f, f * f * (3.0 - 2.0 * f), 0.7)) * 1.5707963; }      // a quarter turn for each, lingering where the stitches are upright
 float turnAt(float slice, float spin) { float at = placeOf(slice), was = quarters((since - at) * abs(spin)); return (quarters((beat - at) * abs(spin)) - (1.0 - dance) * (was - 6.2831853 * floor(was / 6.2831853 + 0.5))) * sign(spin); }
@@ -74,7 +76,7 @@ export function crowdOf(T) {
     },
     /** Put these symbols in it, as solid.js tells of them. Each has a place of its own there, so that the others stay. */
     fill(crowd) {
-      for (const one of crowd) rows.set([...one.at, one.flat ? -one.size : one.size, ...one.axis, SPIN[one.kind] * ((one.slice + one.slot) % 2 ? -1 : 1), one.name ?? 12, 0, 0, 0], (one.slice * SLOTS + one.slot - 1) * TEXELS * 4);      // its size is below 0 if it lies on cloth, from which it is lifted to turn
+      for (const one of crowd) rows.set([...one.at, one.flat ? -one.size : one.size, ...one.axis, SPIN[one.kind] * ((one.slice + one.slot) % 2 ? -1 : 1), one.name ?? 12, 0, 0, 0], (one.slice % MAX_SLICES * SLOTS + one.slot - 1) * TEXELS * 4);      // its size is below 0 if it lies on cloth, from which it is lifted to turn
       table.needsUpdate = true;
     },
     /** What is shown is a program, whose signs are played at these times, in slices (tuneOf in tune.js); or, with null, a painting. */

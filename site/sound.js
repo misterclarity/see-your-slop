@@ -64,6 +64,8 @@ export const noteOf = (colours) => NAMED.get(`${colours[0]},${colours[1]}`);
 // The windows of each eighth of a second are then put together into one slice:
 //   { kind: "note", note, hz, db, bright } | { kind: "noise", sign, db } | { kind: "quiet" }
 // db is how loud it is, in decibels below full scale; bright is 0, 1 or 2 for dark, middle, bright.
+// A slice from a recording of music (music.js) can have marks as well: `again`, the same note is struck once more here;
+// `opens`, a new phrase begins, though there was no pause; `beat`, a beat falls here.
 // A slice gets a tile when sound fills at least half of it, so a sound of four eighths has four
 // tiles wherever it falls. A shorter sound, such as a clap, gets one tile: in the slice that holds
 // it, or, if it lies across two, in the second.
@@ -377,13 +379,13 @@ export function readSound(samples, sampleRate, limit = MAX_SLICES) {
 }
 
 // ------------------------------------------------------------- drawing
-/** The slices as phrases: [{ from, to }], cut where the sound stops for PHRASE_GAP slices or more. */
+/** The slices as phrases: [{ from, to }], cut where the sound stops for PHRASE_GAP slices or more, and where a slice says that it opens one. */
 export function phrasesOf(slices) {
   const out = [];
   let from = -1, last = -1;
   slices.forEach((s, i) => {
     if (s.kind === "quiet") return;
-    if (from < 0 || i - last > PHRASE_GAP) { if (from >= 0) out.push({ from, to: last + 1 }); from = i; }
+    if (from < 0 || i - last > PHRASE_GAP || s.opens) { if (from >= 0) out.push({ from, to: last + 1 }); from = i; }
     last = i;
   });
   if (from >= 0) out.push({ from, to: last + 1 });
@@ -406,12 +408,12 @@ export function levelsOf(slices) {
   return slices.map((s) => (s.kind === "quiet" ? -1 : s.db >= top - 3 ? 3 : s.db >= top - 8 ? 2 : s.db >= top - 14 ? 1 : 0));
 }
 
-/** One phrase as what happens in it: [{ kind, at, n, note | sign }]. A note that is held, a noise that goes on and a silence are each one. */
+/** One phrase as what happens in it: [{ kind, at, n, note | sign }]. A note that is held, a noise that goes on and a silence are each one. What is struck again is another. */
 export function eventsOf(slices, { from, to }) {
   const out = [];
   for (let i = from; i < to; i++) {
     const s = slices[i], last = out[out.length - 1];
-    const same = last && last.kind === s.kind && (s.kind === "quiet" || (s.kind === "note" ? last.note === s.note && last.also === String(s.also || "") : last.sign === s.sign));
+    const same = last && !s.again && last.kind === s.kind && (s.kind === "quiet" || (s.kind === "note" ? last.note === s.note && last.also === String(s.also || "") : last.sign === s.sign));
     if (same) last.n++; else out.push({ kind: s.kind, at: i, n: 1, note: s.note, sign: s.sign, also: String(s.also || "") });
   }
   return out;
@@ -458,6 +460,11 @@ export const BEADS = [["...", ".#.", "..."], [".#.", "###", ".#."], ["###", "#.#
  *      fourth line of it: whichever brings it between 75 and 150 a minute and has the longer sounds starting on it.
  */
 export function beatOf(slices) {
+  const known = slices.flatMap((s, k) => (s.beat ? [k] : []));             // music was read for its beat when it was read (music.js)
+  if (known.length >= 6) {
+    const gaps = known.slice(1).map((k, i) => k - known[i]), usual = gaps.slice().sort((a, b) => a - b)[gaps.length >> 1], held = gaps.filter((gap) => Math.abs(gap - usual) <= 1), period = held.reduce((a, b) => a + b, 0) / held.length;
+    return { period: +period.toFixed(3), bpm: Math.round(60 / (period * SLICE)), steady: 1, beats: known };
+  }
   const starts = [];
   for (const phrase of phrasesOf(slices)) for (const e of eventsOf(slices, phrase)) if (e.kind !== "quiet") starts.push({ at: e.at, n: Math.min(e.n, 8) });
   const count = starts.length;
@@ -843,12 +850,13 @@ function drawRibbon(slices, { width, align, spacing, between, margin }) {
   return { w: width, h, cells, boxes, levels, beat, stats: { slices: slices.length, phrases: phrases.length, notes, noises, chords, lowest, highest } };
 }
 
-/** The slices around `at` that are one sound, [from, to): a note that is held, or a noise of one kind that goes on. */
+/** The slices around `at` that are one sound, [from, to): a note that is held until it is struck again, or a noise of one kind that goes on. */
 export function soundAround(slices, at) {
   const s = slices[at], same = (o) => o && o.kind === s.kind && (s.kind === "note" ? o.note === s.note && String(o.also || "") === String(s.also || "") : s.kind === "noise" ? o.sign === s.sign : true);
   let from = at, to = at + 1;
-  while (from > 0 && same(slices[from - 1])) from--;
-  while (to < slices.length && same(slices[to])) to++;
+  const joins = (k) => !slices[k].again && !slices[k].opens;                // whether slice k goes on with what was there before it
+  while (from > 0 && joins(from) && same(slices[from - 1])) from--;
+  while (to < slices.length && joins(to) && same(slices[to])) to++;
   return [from, to];
 }
 
@@ -860,7 +868,7 @@ export function soundAround(slices, at) {
 export function sayAt(slices, at, levels) {
   const s = slices[at], [from, to] = soundAround(slices, at), n = to - from;
   const seconds = (v, places) => { const text = String(+v.toFixed(places)); return `${text} ${text === "1" ? "second" : "seconds"}`; };
-  const when = `${seconds(s.index * SLICE, 1)} in`;
+  const at0 = s.index * SLICE, when = at0 < 60 ? `${seconds(at0, 1)} in` : `${Math.floor(at0 / 60)}:${String(Math.floor(at0 % 60)).padStart(2, "0")} minutes in`;
   if (s.kind === "quiet") return ["Silence", `${when}.`];
   const part = n === 1 ? "" : `, held ${seconds(n * SLICE, 2)}: ${at === from ? "its start" : `bead ${at - from} of ${n - 1}`}`;
   if (s.kind === "noise") return [(n === 1 ? SHORT_NOISE : HELD_NOISE)[s.sign] + part, `${n === 1 ? "A short sound" : "A sound"} with no note in it, ${LEVEL_WORDS[levels[at]]}. ${when}.`];
@@ -1041,10 +1049,11 @@ export function wavOf(samples, rate = PLAY_RATE) {
 // ------------------------------------------------------------- a drawing as a link
 // A drawing packed into letters that can stand in a link: what was read from the sound, and how it is laid out.
 // There is no sound in it. Bits, six to a letter:
-//   4 the version (1, or 2 if there is a chord; 3 and 4 the same for the ribbon look) · in versions 1 and 2: 1 the look · 1 teeth · 2 alignment · 2 line spacing · 2 space between phrases · 2 margins · 10 how many slices
+//   4 the version (1, or 2 if there is a chord; 3 and 4 the same for the ribbon look; 5 to 8 the same four again, with marks) · where it is not a ribbon: 1 the look · 1 teeth · 2 alignment · 2 line spacing · 2 space between phrases · 2 margins · 10 how many slices
 //   then each slice:  1, 6 the note, 2 how loud, 2 how bright, 7 how sharp or flat in hundredths of a semitone,
-//                     and in versions 2 and 4: 2 how many other notes sound with it, 6 for each of them
+//                     and where there are chords: 2 how many other notes sound with it, 6 for each of them
 //                     0 1, 2 the kind of noise, 2 how loud
+//                     and where there are marks, after each of these: 0, or 1 and 1 for each mark: struck again, a phrase opens, a beat
 //                     0 0, 6 one less than how many slices of silence follow each other
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 // Loudness as it is unpacked: a level stands for these decibels, which levelsOf reads as the same level again.
@@ -1070,26 +1079,31 @@ export class BitsIn {
   }
   take(n) { let v = 0; for (let k = 0; k < n; k++) { if (this.at >= this.bits.length) this.short = true; v = v * 2 + (this.bits[this.at++] || 0); } return v; }
 }
-/** One slice with sound in it, written as above. `chords`: with room for the other notes of a chord. */
-export function packSlice(out, s, level, chords) {
-  if (s.kind === "noise") { out.add(1, 2); out.add(s.sign, 2); out.add(level, 2); return; }
+/** Whether music.js has marked any of these slices. */
+export const marked = (slices) => slices.some((s) => s.again || s.opens || s.beat);
+/** One slice with sound in it, written as above. `chords`: with room for the other notes of a chord; `marks`: and for the marks of music. */
+export function packSlice(out, s, level, chords, marks = false) {
+  const mark = () => { if (!marks) return; const any = s.again || s.opens || s.beat ? 1 : 0; out.add(any, 1); if (any) for (const one of [s.again, s.opens, s.beat]) out.add(one ? 1 : 0, 1); };
+  if (s.kind === "noise") { out.add(1, 2); out.add(s.sign, 2); out.add(level, 2); mark(); return; }
   // A bead is drawn higher or lower when the note is more than a fifth of a semitone off, so the rounding never crosses that line.
   const off = 12 * Math.log2(s.hz / 440) + 69 - s.note, sign = off < 0 ? -1 : 1, cents = Math.round(Math.abs(off) * 100);
   out.add(1, 1); out.add(Math.max(0, Math.min(62, s.note - LOW_NOTE)), 6); out.add(level, 2); out.add(s.bright, 2);
   out.add(64 + sign * (Math.abs(off) > 0.2 ? Math.max(21, Math.min(63, cents)) : Math.min(19, cents)), 7);
   if (chords) { const also = (s.also || []).slice(0, 2); out.add(also.length, 2); for (const note of also) out.add(Math.max(0, Math.min(62, note - LOW_NOTE)), 6); }
+  mark();
 }
 /** The next slice, or how many slices of silence follow: a slice, a number, or null if what is there is neither. */
-export function unpackSlice(from, index, chords) {
+export function unpackSlice(from, index, chords, marks = false) {
+  const mark = (s) => { if (marks && from.take(1)) for (const name of ["again", "opens", "beat"]) if (from.take(1)) s[name] = true; return s; };
   if (from.take(1)) {
     const note = LOW_NOTE + from.take(6), level = from.take(2), bright = from.take(2), cents = from.take(7) - 64;
     if (note > HIGH_NOTE || bright > 2) return null;
     const also = [];
     if (chords) for (let n = from.take(2); n > 0; n--) also.push(LOW_NOTE + from.take(6));
     if (also.length > 2 || also.some((other) => other > HIGH_NOTE)) return null;
-    return { kind: "note", index, note, hz: 440 * 2 ** ((note + cents / 100 - 69) / 12), db: LEVEL_DB[level], bright, ...(also.length ? { also } : {}) };
+    return mark({ kind: "note", index, note, hz: 440 * 2 ** ((note + cents / 100 - 69) / 12), db: LEVEL_DB[level], bright, ...(also.length ? { also } : {}) });
   }
-  if (from.take(1)) { const sign = from.take(2), level = from.take(2); return sign > 2 ? null : { kind: "noise", index, sign, db: LEVEL_DB[level] }; }
+  if (from.take(1)) { const sign = from.take(2), level = from.take(2); return sign > 2 ? null : mark({ kind: "noise", index, sign, db: LEVEL_DB[level] }); }
   return from.take(6) + 1;
 }
 
@@ -1097,11 +1111,11 @@ export function unpackSlice(from, index, chords) {
 export function packSound(slices, { look = "line", teeth = LAYOUT.teeth, align = LAYOUT.align, spacing = LAYOUT.spacing, between = LAYOUT.between, margin = LAYOUT.margin } = {}) {
   const list = slices.slice(0, MAX_SLICES), levels = levelsOf(list), out = new BitsOut();
   const place = (values, value) => Math.max(0, values.indexOf(value));
-  const chords = list.some((s) => s.also && s.also.length), band = look === "ribbon";      // the first two looks have one bit between them: a third has versions of its own, and links made before it stay as they are
-  out.add((band ? 3 : 1) + (chords ? 1 : 0), 4); if (!band) out.add(place(LOOKS, look), 1); out.add(place(LAYOUTS.teeth, teeth), 1); out.add(place(LAYOUTS.align, align), 2);
+  const chords = list.some((s) => s.also && s.also.length), marks = marked(list), band = look === "ribbon";      // the first two looks have one bit between them: a third has versions of its own, and links made before it stay as they are
+  out.add((marks ? 4 : 0) + (band ? 3 : 1) + (chords ? 1 : 0), 4); if (!band) out.add(place(LOOKS, look), 1); out.add(place(LAYOUTS.teeth, teeth), 1); out.add(place(LAYOUTS.align, align), 2);
   out.add(place(LAYOUTS.spacing, spacing), 2); out.add(place(LAYOUTS.between, between), 2); out.add(place(LAYOUTS.margin, margin), 2); out.add(list.length, 10);
   for (let i = 0; i < list.length; i++) {
-    if (list[i].kind !== "quiet") { packSlice(out, list[i], levels[i], chords); continue; }
+    if (list[i].kind !== "quiet") { packSlice(out, list[i], levels[i], chords, marks); continue; }
     let n = 1;
     while (n < 64 && i + 1 < list.length && list[i + 1].kind === "quiet") { n++; i++; }
     out.add(0, 2); out.add(n - 1, 6);
@@ -1114,13 +1128,13 @@ export function unpackSound(text) {
   if (typeof text !== "string" || !text || text.length > 4000) return null;
   const from = new BitsIn(text);
   if (from.bad) return null;
-  const version = from.take(4);
+  const given = from.take(4), marks = given > 4, version = marks ? given - 4 : given;
   if (version < 1 || version > 4) return null;
   const chords = version % 2 === 0, look = version > 2 ? "ribbon" : LOOKS[from.take(1)], teeth = LAYOUTS.teeth[from.take(1)], align = LAYOUTS.align[from.take(2)], spacing = LAYOUTS.spacing[from.take(2)], between = LAYOUTS.between[from.take(2)], margin = LAYOUTS.margin[from.take(2)];
   const count = from.take(10), slices = [];
   if (spacing === undefined || between === undefined || margin === undefined || count > MAX_SLICES) return null;
   while (slices.length < count && !from.short) {
-    const next = unpackSlice(from, slices.length, chords);
+    const next = unpackSlice(from, slices.length, chords, marks);
     if (next === null) return null;
     if (typeof next !== "number") slices.push(next);
     else for (let n = next; n > 0 && slices.length < count; n--) slices.push({ kind: "quiet", index: slices.length });

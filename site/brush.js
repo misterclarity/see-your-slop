@@ -90,10 +90,10 @@ export class Path {
   clear() { this.n = -1; this.first = []; this.room = []; this.lead = []; this.sums = []; this.states = []; this.set = null; this.closed = false; }
   grow(places) { for (const [name, each] of [["at", 3], ["way", 3], ["along", 3], ["across", 3], ["out", 3], ["bank", 1]]) { const a = new Float64Array(places * each); if (this[name]) a.set(this[name]); this[name] = a; } }
 
-  /** Lay a stroke. `closed`: it is finished, and a little plain cloth follows its last pattern. */
-  lay(slices, eyes, { closed = true } = {}) {
+  /** Lay a stroke. `closed`: it is finished, and a little plain cloth follows its last pattern. `on`: it goes on from the one before with no rest between them (see strokesOf). */
+  lay(slices, eyes, { closed = true, on = false } = {}) {
     const many = slices.length, need = roomOf(slices), sung = slices.find((s) => s.kind === "note"), sums = [];
-    let sum = 2166136261;
+    let sum = on ? 1166136261 : 2166136261;
     for (let k = 0; k < many; k++) { for (const v of [need[k], slices[k].kind === "note" ? slices[k].note : -1, eyes[k][0], eyes[k][1]]) sum = Math.imul(sum ^ v, 16777619); sums.push(sum); }
     // How a stroke sets out depends on its first two slices and on the first note in it. After that nothing depends on what comes later.
     const set = [sums[Math.min(1, many - 1)], many > 1, sung ? sung.note : 60].join();
@@ -102,7 +102,7 @@ export class Path {
     if (same === many && this.sums.length === many && closed === this.closed) return this;
     const aims = eyes.map(aim), keep = same >= 2;
     let s, from;
-    if (keep) { s = { ...this.states[same - 1] }; from = s.n; } else { same = 0; this.clear(); s = this.begin(aims, need, sung ? sung.note : 60); from = 0; }
+    if (keep) { s = { ...this.states[same - 1] }; from = s.n; } else { same = 0; this.clear(); s = this.begin(aims, need, sung ? sung.note : 60, on); from = 0; }
     this.first.length = this.room.length = this.lead.length = this.states.length = same;
     this.sums = sums; this.set = set; this.closed = closed;
     for (let k = same; k < many; k++) { this.slice(s, k, slices[k], aims, need); this.states.push({ ...s }); }
@@ -113,7 +113,7 @@ export class Path {
   }
 
   // Set out: the way the eye is going. If the eye is still, start beside the place looked at, so that the path can wind round it.
-  begin(aims, need, note) {
+  begin(aims, need, note, on) {
     const s = { n: 0, d: aims[0], h: null, note, base: distanceOf(note) - this.layer, r: 0, ruffle: 0, phase: 0, wound: 0, inner: 0, bank: 0, side: 1, centre: aims[0] };
     s.r = s.base;
     s.set = aims.length > 1 ? between(aims[0], aims[1]) * s.r / STITCH : 0;
@@ -127,7 +127,8 @@ export class Path {
     if (still > 0.5) {
       const a = -lead / ROUND, near = dot(s.d, s.centre), from = mix(s.d, 1, s.centre, -near), over = cross(s.centre, from), sign = dot(over, s.h) >= 0 ? 1 : -1;
       s.d = unit(mix(s.centre, near, mix(from, Math.cos(a), over, sign * Math.sin(a)), 1)); s.h = unit(mix(cross(s.centre, s.d), sign, s.d, 0), s.h); s.h = unit(mix(s.h, 1, s.d, -dot(s.h, s.d)));
-    } else { const a = -lead * STITCH / s.r, from = s.d; s.d = unit(mix(from, Math.cos(a), s.h, Math.sin(a))); s.h = unit(mix(s.h, Math.cos(a), from, -Math.sin(a))); }
+    } else if (!on) {                                  // where there was no rest, the end of the last stroke lies there: the star is then where the eye was
+      const a = -lead * STITCH / s.r, from = s.d; s.d = unit(mix(from, Math.cos(a), s.h, Math.sin(a))); s.h = unit(mix(s.h, Math.cos(a), from, -Math.sin(a))); }
     this.place(s);
     for (let c = 0; c < lead; c++) this.stitch(s, still > 0.5 ? this.steer(s, s.centre, still, ROUND) : 0, 0);
     return s;
@@ -219,30 +220,41 @@ export function roomOf(slices) {
   return need;
 }
 
-/** The strokes of a painting: its phrases, each with its own slices, the eye at each of them, the look it was painted in, and where the painter stood. */
+/**
+ * The strokes of a painting: its phrases, each with its own slices, the eye at each of them, the look it was painted in, and where the painter stood.
+ * `on`: it begins where the one before it ended, with no rest and no step to the side between them, as a new part of a song
+ * does that somebody paints with.
+ */
 export function strokesOf({ slices, eyes, looks }) {
-  return phrasesOf(slices).map(({ from, to }, nth) => ({ from, to, nth, look: looks[from] || 0, stand: standOf(eyes[from]), slices: slices.slice(from, to), eyes: eyes.slice(from, to) }));
+  const goesOn = (k) => k > 0 && slices[k - 1].kind !== "quiet" && String(standOf(eyes[k - 1])) === String(standOf(eyes[k])) && between(aim(eyes[k - 1]), aim(eyes[k])) * FAR / STITCH < LEAD * 2 + ROOM.star;
+  return phrasesOf(slices).map(({ from, to }, nth) => ({ from, to, nth, look: looks[from] || 0, stand: standOf(eyes[from]), on: goesOn(from), slices: slices.slice(from, to), eyes: eyes.slice(from, to) }));
 }
 
 /**
- * Where the eye might have been, for a sound that was not painted: a drawing made flat, or opened from a link of
- * one. It goes round the painter in a gentle wave, just fast enough for a few ruffles, with its middle straight
- * ahead; a long one goes round again lower down, then higher up.
+ * Where the eye might have been, for a sound that was not painted: a drawing made flat, a sound file, or one opened from a
+ * link. It goes round the painter in a gentle wave, just fast enough for a few ruffles, with its middle straight
+ * ahead; a longer one goes round again lower down, then higher up. After five times round it is full there. A song that is
+ * longer still goes on around a place next to that one, and then around the next: whoever listens is taken along (see
+ * PLACES). There it begins with a phrase, since a phrase is painted from one place.
  */
 export function wander(slices) {
-  const eyes = slices.map(() => [0, 0]), rows = [0, -46, 46, -92, 92], steps = [], round = 2 * Math.PI;      // half degrees
-  let turn = 0, whole = 0;
+  const eyes = slices.map(() => [0, 0]), rows = [0, -46, 46, -92, 92], steps = [], round = 2 * Math.PI, full = round * rows.length;      // half degrees
+  let whole = 0, place = 0;
   for (const { from, to } of phrasesOf(slices)) {
-    const need = roomOf(slices.slice(from, to));
-    whole += (ROOM.star + 2 * LEAD + 8) * STITCH / FAR;
-    for (let k = from; k < to; k++) { steps.push([k, whole]); whole += need[k - from] * 0.82 * STITCH / FAR; }
+    const need = roomOf(slices.slice(from, to)), before = (ROOM.star + 2 * LEAD + 8) * STITCH / FAR, long = need.reduce((sum, n) => sum + n, 0) * 0.82 * STITCH / FAR;
+    if (whole > full * 0.6 && whole + before + long > full * 1.02) { place++; whole = 0; }
+    whole += before;
+    for (let k = from; k < to; k++) { steps.push([k, whole, place]); whole += need[k - from] * 0.82 * STITCH / FAR; }
   }
-  let yaw = -Math.min(whole, round) / 2;
-  for (const [k, t] of steps) {
-    const lap = Math.floor(t / round), pitch = rows[lap % rows.length] + (rows[(lap + 1) % rows.length] - rows[lap % rows.length]) * smooth(0.85, 1, t / round % 1) + 14 * Math.sin(t * 2.6);
+  let yaw = -Math.min(place ? round : whole, round) / 2, turn = 0, there = 0;
+  for (const [k, t, place] of steps) {
+    if (place !== there) { there = place; turn = 0; }
+    const lap = Math.floor(t / round), pitch = rows[lap % rows.length] + (rows[(lap + 1) % rows.length] - rows[lap % rows.length]) * smooth(0.85, 1, t / round % 1) + 14 * Math.sin(t * 2.6), stand = PLACES[place % PLACES.length];
     yaw += (t - turn) / Math.max(0.5, Math.cos(pitch * Math.PI / 360));           // higher up and lower down, once round is not as far
     turn = t;
-    eyes[k] = eyeOf(aim([yaw * 360 / Math.PI, pitch]));
+    eyes[k] = place ? [...eyeOf(aim([yaw * 360 / Math.PI, pitch])), stand[0] * ROAM, 0, stand[1] * ROAM] : eyeOf(aim([yaw * 360 / Math.PI, pitch]));
   }
   return eyes;
 }
+// Where a long song goes on: the nine places of a square, each next to the last, beginning in the middle and going ahead. [to the right, behind], in steps of as far as one can go.
+const PLACES = [[0, 0], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];

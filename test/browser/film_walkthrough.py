@@ -209,7 +209,7 @@ with sync_playwright() as pw:
     page.reload(); page.wait_for_function("() => !document.getElementById('play').disabled", timeout=30000); page.click("#save"); check(box(page)["shape"] == "upright", "the shape is kept for the next visit", box(page)); page.click("#save-close")
     # a long program: a part of it can be filmed, and that fades out
     page.fill("#code", (ROOT / "site" / "brush.js").read_text()); page.wait_for_function("() => document.getElementById('stats').textContent.includes('statements') && document.querySelectorAll('#pattern img').length > 1", timeout=30000); page.wait_for_timeout(600); page.click("#save"); got = box(page)
-    check(got["lengths"] == ["The first 30 seconds", "The first minute", "All of it · 2:12"] and got["chosen"] == "1", "a long tune: a part of it can be filmed", got)
+    check(got["lengths"][:2] == ["The first 30 seconds", "The first minute"] and got["lengths"][2:][0].startswith("All of it · 2:") and got["chosen"] == "1", "a long tune: a part of it can be filmed", got)
     page.click("label[for='film-long-0']"); page.click("label[for='film-wide']"); page.click("#film-go"); check(made(page), "a part of a long one: a film is made", page.inner_text("#save-film")); path = taken(page, "film of a part.mp4"); seen = pictures(path); heard = sound(path)
     check(len(seen) == 30.5 * 30 and min(seen[-1]) > 215 and min(seen[-60]) < 90 and max(map(abs, heard[-2000:])) < 0.004 < max(map(abs, heard[-96000:-48000])), "it is as long as was asked, and at its end the picture and the sound fade away", [len(seen), min(seen[-1]), min(seen[-60])])
     page.close(); context.close()
@@ -217,7 +217,7 @@ with sync_playwright() as pw:
     # ---- a phone: the box fits, the film is upright, and a sound that was drawn flat can be filmed as well
     context, phone = new(390, 720, touch=True)
     phone.goto(URL + "#sound"); phone.wait_for_function("() => document.getElementById('draw-flat')", timeout=20000); phone.click("label[for='draw-flat']"); phone.set_input_files("#sound-file", str(SONG)); phone.wait_for_function("() => document.querySelectorAll('#pattern img').length > 0", timeout=20000)
-    phone.click("#save"); got = box(phone); check(got["shape"] == "upright" and got["side"] is None and "its sound plays" in got["what"], "a phone held upright: so is the film", got)
+    phone.click("#save"); got = box(phone); check(got["shape"] == "upright" and got["side"] is None and "goes past while the file plays" in got["what"], "a phone held upright: so is the film", got)
     check(phone.evaluate("() => { const b = document.getElementById('save-box'); return b.scrollWidth <= b.clientWidth && document.documentElement.scrollWidth <= innerWidth; }"), "the box fits a phone")
     phone.click("#film-go"); check(made(phone), "a sound drawn flat: a film is made", phone.inner_text("#save-film")); phone.wait_for_function("() => document.getElementById('film-seen').readyState >= 1", timeout=10000); phone.screenshot(path=str(OUT / "film-box-phone.png"))
     path = taken(phone, "film of a sound.mp4"); video, audio, wrong = about(path); heard = sound(path); loud = [max(map(abs, heard[round((1 + 0.75 * n + 0.1) * RATE):round((1 + 0.75 * n + 0.4) * RATE)])) for n in range(4)]

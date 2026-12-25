@@ -1,7 +1,9 @@
 // Sound into the page and out of it: the microphone, sound files and the loudspeaker. Nothing here leaves the page.
-// What is heard is worked out in sound.js.
+// What a voice sings is worked out in sound.js, what a band plays in music.js, and tape.js keeps a file to be played again.
 
-import { MAX_SLICES, PLAY_RATE, SLICE, SoundReader, wavOf, withConsonants } from "./sound.js";
+import { PLAY_RATE, SLICE, SoundReader, wavOf, withConsonants } from "./sound.js";
+import { LONGEST, TAPE_RATE, halved, tapeOf } from "./tape.js";
+import { isVoice, readMusic } from "./music.js";
 
 /** What kind of sound the page is making, for iPads and iPhones: "playback" is heard on a silent device, and "auto" is what listening starts from. */
 export function audioSession(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch { /* not every browser has it */ } }
@@ -17,7 +19,7 @@ const say = (words) => Object.assign(new Error(words), { shown: true });
 export async function openEar(take, { file = true } = {}) {
   audioSession("auto");                                  // back to what the browser picks by itself, which lets the microphone in
   const Context = window.AudioContext || window.webkitAudioContext, media = navigator.mediaDevices;
-  const or = file ? " Choose a sound file instead." : "";
+  const or = file ? " Open a sound file instead." : "";
   if (!Context || !media || !media.getUserMedia) throw say(`This browser cannot give a page the microphone.${or}`);
   const context = new Context();
   context.resume().catch(() => {});
@@ -27,7 +29,7 @@ export async function openEar(take, { file = true } = {}) {
     stream = await media.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
   } catch (e) {
     context.close().catch(() => {});
-    throw say(e && (e.name === "NotAllowedError" || e.name === "SecurityError") ? `The microphone was not allowed. Allow it for this page in the browser's settings${file ? ", or choose a sound file instead" : ""}.`
+    throw say(e && (e.name === "NotAllowedError" || e.name === "SecurityError") ? `The microphone was not allowed. Allow it for this page in the browser's settings${file ? ", or open a sound file instead" : ""}.`
       : e && e.name === "NotFoundError" ? `No microphone was found.${or}` : `The microphone could not be opened.${or}`);
   }
   const source = context.createMediaStreamSource(stream), mute = context.createGain();
@@ -55,28 +57,62 @@ export async function openEar(take, { file = true } = {}) {
   };
 }
 
+// ------------------------------------------------------------- sound files
+// The page has a turn of its own twenty times a second, so that it stays awake. Timers would not do for that: in a window that is not in front they come once a second.
+let turned = 0;
+const turn = async () => { if (performance.now() - turned < 50) return; await new Promise((go) => { const { port1, port2 } = new MessageChannel(); port1.onmessage = () => { port1.close(); go(); }; port2.postMessage(0); }); turned = performance.now(); };
+const HEAVIEST = 160e6, LONG = LONGEST * SLICE;      // the largest file that is opened, in bytes, and the longest, in seconds. What it unpacks to takes 23 megabytes a minute
+
+/** How long a sound file is, in seconds, as the browser's player says. NaN if it does not say. */
+function lengthOf(file) {
+  return new Promise((ok) => {
+    const player = new Audio(), url = URL.createObjectURL(file), done = () => { clearTimeout(timer); const { duration } = player; player.onloadedmetadata = player.onerror = null; player.removeAttribute("src"); player.load(); URL.revokeObjectURL(url); ok(duration); }, timer = setTimeout(done, 2500);
+    player.preload = "metadata"; player.onloadedmetadata = player.onerror = done; player.src = url;
+  });
+}
+const decoded = (Offline, data) => new Promise((ok, no) => { const p = new Offline(1, 1, TAPE_RATE).decodeAudioData(data, ok, no); if (p && p.catch) p.catch(no); });
+
 /**
- * Read a sound file. `progress` is told how far it is, in percent. Resolves to { slices, cut }: `cut` says whether
- * there was more than two minutes of it. Fails with words that can be shown.
+ * Open a sound file, and put it on a tape (tape.js): the first ten minutes of it, if there are more. Any kind that this
+ * browser can play will do. Fails with words that can be shown.
  */
-export async function readSoundFile(file, progress = () => {}) {
-  const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-  if (file.size > 60e6) throw say("That file is too large to open here. Choose one under 60 megabytes.");
-  try {
-    if (!Offline) throw new Error("no decoder");
-    const data = await file.arrayBuffer();
-    const audio = await new Promise((ok, no) => { const p = new Offline(1, 1, 44100).decodeAudioData(data, ok, no); if (p && p.catch) p.catch(no); });
-    const most = Math.ceil(audio.sampleRate * MAX_SLICES * SLICE), n = Math.min(audio.length, most), mono = new Float32Array(n);
-    for (let c = 0; c < audio.numberOfChannels; c++) { const from = audio.getChannelData(c); for (let i = 0; i < n; i++) mono[i] += from[i] / audio.numberOfChannels; }
-    const reader = new SoundReader(audio.sampleRate), got = [], piece = audio.sampleRate * 2;
-    for (let at = 0; at < n; at += piece) {             // two seconds at a time, so the page stays awake
-      got.push(...reader.push(mono.subarray(at, at + piece)));
-      progress(Math.round(Math.min(n, at + piece) / n * 100));
-      await new Promise((go) => setTimeout(go));
+export async function openSoundFile(file) {
+  const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext, no = () => say("That file could not be read as sound. Try a WAV, MP3 or M4A file.");
+  if (!Offline) throw no();
+  // Of a file that is much longer only the first part is unpacked: with all of it the browser could run out of memory. Most kinds can be cut anywhere.
+  const long = await lengthOf(file), much = long > LONG * 1.1, some = much ? file.slice(0, Math.ceil(file.size * (LONG + 15) / long)) : file;
+  if (some.size > HEAVIEST) throw say(`That file is too large to open here. Choose one under ${HEAVIEST / 1e6} megabytes.`);
+  let audio;
+  try { audio = await decoded(Offline, await some.arrayBuffer()); }
+  catch { throw much ? say(`That file is ${Math.round(long / 60)} minutes long, and one of its kind can only be opened up to ${LONG / 60} minutes. Choose a shorter one, or save it as an MP3.`) : no(); }
+  if (!(audio.length > TAPE_RATE / 100)) throw say("There is no sound in that file.");
+  const tape = await tapeOf(audio, { name: file.name || "", rest: turn });
+  if (much) tape.cut = true;
+  return tape;
+}
+
+/**
+ * Read a tape: what is heard in each eighth of a second of it. `voice`: whether it is read as one voice (SoundReader in
+ * sound.js) or as music (music.js); null leaves that to be found out. What it was read as, and its beat, is then noted on the
+ * tape. `progress` is told how far it is, in percent.
+ */
+export async function readTape(tape, { voice = null, progress = () => {} } = {}) {
+  const many = tape.count * TAPE_RATE * SLICE, piece = TAPE_RATE * 2, got = [];
+  tape.voice = voice ?? await isVoice((at, n) => tape.mono(at, n), { rate: TAPE_RATE, length: many, rest: turn });
+  tape.beats = [];
+  if (tape.voice) {
+    const reader = new SoundReader(TAPE_RATE);
+    for (let at = 0; at < many; at += piece) {          // two seconds at a time
+      got.push(...reader.push(tape.mono(at, Math.min(piece, many - at))));
+      progress(Math.round(Math.min(many, at + piece) / many * 100));
+      await turn();
     }
     got.push(...reader.finish());
-    return { slices: withConsonants(got.slice(0, MAX_SLICES)), cut: audio.length > most };           // a consonant is part of its note
-  } catch { throw say("That file could not be read as sound. Try a WAV, MP3 or M4A file."); }
+  } else {
+    const { slices, beats } = await readMusic(await halved(tape, { rest: turn }), { progress: (part) => progress(Math.round(part * 100)), rest: turn });
+    got.push(...slices); tape.beats = beats;
+  }
+  return (tape.voice ? withConsonants(got.slice(0, tape.count)) : got).map((s, index) => ({ ...s, index, tape, cue: index }));           // a consonant is part of its note
 }
 
 // The sound goes out as a sound file through the browser's own player (an audio element). On an iPad or iPhone that
@@ -87,25 +123,26 @@ const speaker = new Audio();
 let voice = null;         // Web Audio's way out, made only if the player fails
 
 /**
- * Play samples, `rate` a second, or a sound file as it is (`file`). Call it in a tap. `ended` is called when it is over by
- * itself, `failed` when it cannot be played here. With `loop` the samples are played over and over until they are
+ * Play samples, `rate` a second, or a sound file (`file`, so many `seconds` long). Call it in a tap. `ended` is called when it is over by
+ * itself, `failed` when it cannot be played here. With `loop` it is played over and over until it is
  * stopped. Returns { clock, stop }: the seconds played so far, every time through counted, and the way to end it.
  */
-export function playSound({ samples = null, rate = PLAY_RATE, file = null, loop = false, ended = () => {}, failed = () => {} }) {
+export function playSound({ samples = null, rate = PLAY_RATE, file = null, seconds = samples ? samples.length / rate : 0, loop = false, ended = () => {}, failed = () => {} }) {
   audioSession("playback");
   let over = false;
   const mine = { clock: () => 0, stop() { if (over) return; over = true; halt(); } };
   let halt = () => {};
   const finish = (how) => { if (over) return; over = true; halt(); how(); };
-  const byWebAudio = () => {
+  const byWebAudio = async () => {
     if (over) return;
     const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context || !samples) { finish(failed); return; }
+    if (!Context) { finish(failed); return; }
     try {
       voice = voice || new Context();
       if (voice.state === "suspended") voice.resume();
-      const buffer = voice.createBuffer(1, samples.length, rate);
-      buffer.getChannelData(0).set(samples);
+      let buffer;
+      if (file) { const data = await file.arrayBuffer(); buffer = await new Promise((ok, no) => { const p = voice.decodeAudioData(data, ok, no); if (p && p.catch) p.catch(no); }); if (over) return; }
+      else { buffer = voice.createBuffer(1, samples.length, rate); buffer.getChannelData(0).set(samples); }
       const source = voice.createBufferSource(), began = voice.currentTime + 0.06;
       source.buffer = buffer; source.loop = loop; source.connect(voice.destination); source.start(began);
       source.onended = () => finish(ended);
@@ -114,7 +151,7 @@ export function playSound({ samples = null, rate = PLAY_RATE, file = null, loop 
     } catch { finish(failed); }
   };
   try {
-    const url = URL.createObjectURL(file || new Blob([wavOf(samples, rate)], { type: "audio/wav" })), long = loop ? samples.length / rate : 0;
+    const url = URL.createObjectURL(file || new Blob([wavOf(samples, rate)], { type: "audio/wav" })), long = loop ? seconds : 0;
     let moved = false, times = 0, was = 0;
     const drop = () => { speaker.onended = speaker.onerror = null; speaker.pause(); URL.revokeObjectURL(url); };
     const other = () => { if (moved || over) return; moved = true; drop(); byWebAudio(); };       // the player would not take it

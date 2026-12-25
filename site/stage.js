@@ -110,6 +110,7 @@ function components(AFRAME) {
       Object.defineProperty(this, "byTurning", { get: () => this.turning && !!this.sensed });      // here, because A-Frame copies the value of a getter and not the getter
       this.said = null; this.settled = false; this.shown = 0;      // what the browser last said of how the page is shown on the device, whether it is clear what to make of it, and that in quarter turns
       this.sensed = null; this.zero = null; this.held = new T.Quaternion();      // the last reading of the sensors, and which way was ahead when they began
+      this.tilt = 0; this.led = -1e9;                  // while the view is led along with something that is played: how much higher it looks than the device does, and when it was led last
       this.orbit = { round: 0.5, high: 0.3, far: 8, middle: new T.Vector3(...EYE), spin: true };
       this.move = null;                                // on the way from one place to look from to another
       this.around = null;                              // what the view goes round from inside, if it holds on to something: { at, size, slice, far, since }
@@ -122,7 +123,7 @@ function components(AFRAME) {
       this.a = new T.Vector3(); this.b = new T.Vector3(); this.q = new T.Quaternion(); this.e = new T.Euler(); this.m = new T.Matrix4(); this.r = new T.Quaternion();
       const scene = this.el.sceneEl, o = this.el.object3D;
       // In a headset the pose of the head is the camera's: nothing may be added to it. So the painter is back at the start, and walks on their own feet.
-      scene.addEventListener("enter-vr", () => { if (!scene.checkHeadsetConnected()) return; this.stand([0, 0, 0]); o.position.set(0, 0, 0); o.quaternion.identity(); o.matrixAutoUpdate = false; o.updateMatrix(); this.worn = true; this.trail.length = 0; });
+      scene.addEventListener("enter-vr", () => { if (!scene.checkHeadsetConnected()) return; this.stand([0, 0, 0]); o.position.set(0, 0, 0); o.quaternion.identity(); o.matrixAutoUpdate = false; o.updateMatrix(); this.home = null; this.worn = true; this.trail.length = 0; });
       scene.addEventListener("exit-vr", () => { o.matrixAutoUpdate = true; this.worn = false; this.trail.length = 0; });
     },
     /** A reading of the sensors, as the browser gives it. */
@@ -153,6 +154,10 @@ function components(AFRAME) {
           if (this.zero === null) { this.zero = this.yaw - heading; this.held.copy(q); }
           this.held.slerp(q, calm() ? 1 : clamp(dt / 40, 0.2, 1));
           q.copy(this.r.setFromAxisAngle(this.up, -this.zero)).multiply(this.held);
+          if (this.tilt) {
+            if (clock.now() - this.led > 150) this.tilt = Math.abs(this.tilt) < 0.004 ? 0 : this.tilt * Math.exp(-dt / 350);      // then it looks as high as the device again
+            this.e.setFromQuaternion(q, "YXZ"); this.e.x = clamp(this.e.x + this.tilt, -HIGHEST, HIGHEST); q.setFromEuler(this.e);
+          }
           this.b.set(0, 0, -1).applyQuaternion(q);
           this.yaw = this.want.yaw = Math.atan2(this.b.x, -this.b.z); this.pitch = this.want.pitch = Math.asin(clamp(this.b.y, -1, 1));
         } else {
@@ -261,13 +266,22 @@ function components(AFRAME) {
     },
     /** Stand at a place, kept as brush.js keeps it: so many stitches to the right of the start, above it and behind it. */
     stand(place, slowly) {
-      if (this.worn) return;
       this.release();
-      const to = this.a.set(...place).multiplyScalar(STITCH), o = this.el.object3D;
+      const to = this.a.set(...place).multiplyScalar(STITCH);
       to.set(to.x + EYE[0], to.y + EYE[1], to.z + EYE[2]);
-      if (slowly && this.inside && !this.worn && !calm() && this.eye.distanceToSquared(to) > 1e-4) this.move = { p: o.position.clone(), q: o.quaternion.clone(), t: 0, takes: 900 };
+      if (this.worn) { this.jump(to); return; }
+      if (slowly && this.inside && this.eye.distanceToSquared(to) > 1e-4) this.glide(clamp(this.eye.distanceTo(to) * 170, 900, 2400));
       this.eye.copy(to); this.goal.copy(to);
     },
+    // In a headset one is there all at once: gliding would make people sick. What is moved is the place that the headset counts from.
+    jump(to) {
+      const { xr } = this.el.sceneEl.renderer, home = this.home ??= xr.getReferenceSpace();
+      if (!home || !home.getOffsetReferenceSpace || this.eye.distanceToSquared(to) < 1e-4) return;
+      xr.setReferenceSpace(home.getOffsetReferenceSpace(new XRRigidTransform({ x: EYE[0] - to.x, y: EYE[1] - to.y, z: EYE[2] - to.z })));
+      this.eye.copy(to); this.goal.copy(to); this.trail.length = 0;
+    },
+    /** Whatever the view is told next, it goes there from where it is now, in so many milliseconds. */
+    glide(takes) { if (this.worn || calm()) return; const o = this.el.object3D; this.move = { p: o.position.clone(), q: o.quaternion.clone(), t: 0, takes }; },
     /** Stand before something, so many metres from it on the side of the start and as high as it is, and look at it. */
     face(at, far) {
       if (this.worn) return;
@@ -307,8 +321,17 @@ function components(AFRAME) {
       const way = this.b.copy(goes).sub(this.eye).normalize();
       this.follow(Math.atan2(way.x, -way.z), Math.asin(clamp(way.y, -1, 1)), 1 - Math.exp(-dt / 160));
     },
-    /** Look this way, slowly: the view follows the brush while a painting is played. */
-    follow(yaw, pitch, near) { if (this.byTurning || this.worn) return; const round = Math.PI * 2, by = ((yaw - this.want.yaw) % round + round * 1.5) % round - Math.PI; this.want.yaw += by * near; this.want.pitch += (clamp(pitch, -HIGHEST, HIGHEST) - this.want.pitch) * near; },
+    /**
+     * Look this way, slowly: the view follows the brush while a painting is played. A device that turns the view does so by
+     * itself. But with `led` it is also taken along: what is played comes to the middle however the device is held, and
+     * whoever turns it looks to the side of that for a moment.
+     */
+    follow(yaw, pitch, near, led = false) {
+      if (this.worn || (this.byTurning && (!led || this.zero === null))) return;
+      const round = Math.PI * 2, by = ((yaw - this.want.yaw) % round + round * 1.5) % round - Math.PI, up = clamp(pitch, -HIGHEST, HIGHEST) - this.want.pitch;
+      if (this.byTurning) { this.zero += by * near; this.tilt = clamp(this.tilt + up * near, -Math.PI, Math.PI); this.led = clock.now(); return; }
+      this.want.yaw += by * near; this.want.pitch += up * near;
+    },
   });
 
   AFRAME.registerComponent("slop-painting", {
@@ -481,9 +504,9 @@ function components(AFRAME) {
       this.on = false; this.much = 0;                  // whether it is to be on, and how far it is
       this.period = timeOf(null); this.beat = 0;       // slices from one beat to the next, and the time in beats
       this.lights = this.painting = this.night = null;
-      this.music = null;                               // what is heard of the music in the room (LiveMusic in live.js)
+      this.music = null;                               // what is heard of the music in the room, or of a song that is played (live.js)
     },
-    /** Go by the music in the room, or, with null, by its own time again. */
+    /** Go by the music in the room or of a file, or, with null, by its own time again. */
     listen(music) { this.music = music; if (music) music.beat = this.beat; },
     /** Turn it on or off. */
     turn(on, slowly) {
@@ -508,8 +531,9 @@ function components(AFRAME) {
       this.lights.dials.upTo.value = painting.upTo ?? 1e6; this.lights.pictures.visible = this.night.walls.visible;
       this.lights.straight(this.el.sceneEl.renderer.xr.isPresenting);      // otherwise they are drawn with the light that spills over (Glow in night.js)
       const { live, tight, swing, tones } = wool.dials, hears = this.music && this.music.frame(clock.now() / 1000, Math.min(dt, 1000) / 1000), near = (takes) => 1 - Math.exp(-Math.min(dt, 100) / takes);
-      live.value += ((hears ? 1 : 0) - live.value) * near(300); tight.value += ((hears ? 1 : 0) - tight.value) * near(700); swing.value += ((hears ? hears.swing : 1) - swing.value) * near(120);
-      if (hears) tones.value.set(hears.tones); else if (live.value < 0.005) live.value = tight.value = 0;
+      live.value += ((hears && hears.tones ? 1 : 0) - live.value) * near(300); tight.value += ((hears ? 1 : 0) - tight.value) * near(700); swing.value += ((hears ? hears.swing : 1) - swing.value) * near(120);
+      if (hears && hears.tones) tones.value.set(hears.tones); else if (live.value < 0.005) live.value = 0;
+      if (!hears && tight.value < 0.005) tight.value = 0;
       if (this.on && !calm() && hears) this.beat = (hears.beat % BAR + BAR) % BAR;
       else if (this.on && !calm()) {
         // The time goes on by itself, and keeps to the sound while there is one.
@@ -711,7 +735,7 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
     /** The disco, on or off; and the time it keeps, in slices from beat to beat (beatOf in sound.js), or null for its own. */
     disco(on, { slowly = true } = {}) { disco.turn(on, slowly); },
     keepTime(period) { disco.keep(period); },
-    /** Let the disco go by music that is listened to: a LiveMusic, which is given its samples by the clock of performance.now(), in seconds. Null: no longer. */
+    /** Let the disco go by music: a LiveMusic, which is given its samples by the clock of performance.now(), in seconds, or a KnownMusic. Null: no longer. */
     listen(music) { disco.listen(music); },
     /** Whether the brush is held down to paint: a finger then does not turn the view as well when the sensors do. */
     holding: false,
@@ -731,8 +755,8 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
     view(inside, { slowly = true } = {}) { eye.go(inside, inside ? null : painting.whole() || { middle: new AFRAME.THREE.Vector3(...EYE), balls: [{ center: new AFRAME.THREE.Vector3(...EYE), radius: 4 }] }, slowly); if (inside) return; if (locked) document.exitPointerLock(); down(false); },
     /** How large the painting is, in metres: [across, high, deep]. */
     size() { painting.finish(); const box = new AFRAME.THREE.Box3(); for (const m of painting.parts.values()) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox); } return box.isEmpty() ? [0, 0, 0] : box.getSize(new AFRAME.THREE.Vector3()).toArray(); },
-    /** The painting has changed: seen from outside, it is brought into view again. */
-    reframe() { const whole = painting.whole(); if (whole && !eye.inside) eye.frame(whole, false); },
+    /** The painting has changed: seen from outside, it is brought into view again, all at once or `slowly`. */
+    reframe({ slowly = false } = {}) { const whole = painting.whole(); if (whole && !eye.inside) { if (slowly) eye.glide(2400); eye.frame(whole, false); } },
     /** Let the sensors turn the view, once askSensors has said they may. */
     sense() { if (!sensing) { sensing = true; addEventListener("deviceorientation", onTurn); } },
     get byTurning() { return eye.byTurning; },
@@ -760,8 +784,8 @@ export async function createStage(box, hand, { frame = () => {}, press = () => {
     steady() { eye.release(); const at = eye.goal.toArray().map((v, q) => (v - EYE[q]) / STITCH); if (at.some((v) => Math.abs(v) > ROAM)) eye.stand(at.map((v) => clamp(v, -ROAM, ROAM)), true); },
     /** For what share of the time between two moments the brush was held down, 0 to 1. */
     downAt(from, to) { let sum = 0; for (const [a, b] of presses) sum += Math.max(0, Math.min(b, to) - Math.max(a, from)); return sum / (to - from); },
-    /** Turn the view towards a direction kept in half degrees, a little at a time. `dt`: how many milliseconds have gone by since the last time. */
-    follow(kept, dt = 16) { const d = aim(kept); eye.follow(Math.atan2(d[0], -d[2]), Math.asin(clamp(d[1], -1, 1)), 1 - Math.exp(-dt / 270)); },
+    /** Turn the view towards a direction kept in half degrees, a little at a time. `dt`: how many milliseconds have gone by since the last time. `led`: also if it is a device that turns it. */
+    follow(kept, dt = 16, { led = false } = {}) { const d = aim(kept); eye.follow(Math.atan2(d[0], -d[2]), Math.asin(clamp(d[1], -1, 1)), 1 - Math.exp(-dt / 270), led); },
     /** The view as it is, drawn again as a picture `long` pixels along its longer side. */
     picture(long = 3200) {
       const r = scene.renderer, most = Math.min(long, r.capabilities.maxTextureSize || 4096), w = box.clientWidth, h = box.clientHeight, k = most / Math.max(w, h);
