@@ -1,5 +1,5 @@
-"""The same page in WebKit, the engine that Safari is built on: does it start, does it draw in 3D, can a motif be opened, and
-are its films right?
+"""The same page in WebKit, the engine that Safari is built on: does it start, does it draw in 3D, can a motif be opened, does the
+song that comes with it play, can the sound of a video be opened, and are its films right?
 
 The other walk-throughs use Chrome. This one starts WebKitGTK's own little browser through its WebDriver, which is as near
 as one comes to an iPad on Linux. What Apple builds around the engine is not in it: the encoders for films are others, and
@@ -53,6 +53,10 @@ source = (ROOT / "site" / "filmbox.js").read_text(); old = "{ wide: [1920, 1080]
 assert source.count(old) == 1
 OTHER = {"/filmbox.js": ("text/javascript", source.replace(old, f"{{ wide: [{W}, {H}], upright: [{H}, {W}], square: [{H}, {H}] }}, FPS = {FPS}")), "/lab.html": ("text/html", "<!doctype html><meta charset=utf-8><title>film</title><body>")}
 handed = {}
+# a video with a song in it, as a phone makes them
+VIDEO = pathlib.Path(tempfile.mkdtemp(prefix="video-")) / "phone.mp4"; subprocess.run(["node", str(ROOT / "test" / "band.mjs"), str(VIDEO.with_suffix(".wav")), "1", "120"], check=True, capture_output=True)
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-nostdin", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25", "-i", str(VIDEO.with_suffix(".wav")), "-shortest", "-c:v", "mpeg4", "-b:v", "4M", "-c:a", "aac", "-b:a", "192k", str(VIDEO)], check=True)
+OTHER["/phone.mp4"] = ("video/mp4", VIDEO.read_bytes())
 
 
 class Site(http.server.SimpleHTTPRequestHandler):
@@ -62,8 +66,8 @@ class Site(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path not in OTHER:
             return super().do_GET()
-        kind, body = OTHER[self.path]
-        self.send_response(200); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body.encode()))); self.end_headers(); self.wfile.write(body.encode())
+        kind, body = OTHER[self.path]; body = body if isinstance(body, bytes) else body.encode()
+        self.send_response(200); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
 
     def do_POST(self):
         handed[self.path] = self.rfile.read(int(self.headers["Content-Length"]))
@@ -115,6 +119,12 @@ def wait(what, seconds=60):
     return False
 
 
+def press(css):
+    """A click by the browser itself: only after one does it let a page make a sound."""
+    [found] = ask("POST", session + "/element", {"using": "css selector", "value": css}).values()
+    ask("POST", f"{session}/element/{found}/click", {})
+
+
 def look(name):
     (OUT / name).write_bytes(base64.b64decode(ask("GET", session + "/screenshot")))
 
@@ -164,6 +174,14 @@ try:
       const colours = [...at("value").querySelectorAll(".strip canvas")].map((c) => new Set(new Uint32Array(c.getContext("2d").getImageData(0, 0, c.width, c.height).data.buffer)).size); at("value").scrollIntoView();
       return { painted, want: String((await import("./pattern.js")).repaintNumber(34n, 4, 4)), value: at("value").querySelector("input").value, ready, colours, code: document.getElementById("written").textContent.split("\\n").find((l) => l.startsWith("shelf =")), wide: document.documentElement.scrollWidth - innerWidth };""")
     look("webkit pieces.png"); check(got["painted"] == f"Shelf({got['want']})" and got["value"] == f"Shelf({got['want']} + len(\"wool\"))" and got["ready"] and min(got["colours"]) > 1 and got["code"] == "shelf = " + got["value"] and got["wide"] <= 0, "WebKit: a number is painted and a value goes on by taps", got)
+    # ---- the song that comes with the page, and the sound of a video
+    js("document.querySelector(\"label[for='mode-sound']\").click();"); check(wait("document.getElementById('stage-example').textContent === 'Play Carol of the Bells' && document.getElementById('stage-example').offsetParent", 30), "WebKit: a song is there for whoever comes for the first time"); js("document.getElementById('stage-view').scrollIntoView();"); press("#stage-example")
+    check(wait("/^0:(0[3-9]|[1-4])/.test(document.getElementById('st-time').textContent)", 90) and js("return document.getElementById('st-play').textContent;") == "Stop" and js("return document.getElementById('song-stays').textContent;") == "", "WebKit: it is fetched and played", js("return [document.getElementById('st-time').textContent, document.getElementById('stage-say').textContent, document.getElementById('song-stays').textContent];")); look("webkit example.png")
+    js("document.getElementById('st-play').click(); document.getElementById('stage-close').click(); document.querySelector(\"label[for='draw-flat']\").click();")
+    got = js("const file = new File([await (await fetch('/phone.mp4')).blob()], 'phone.mp4', { type: 'video/mp4' }), { openSoundFile } = await import('./audio.js'), tape = await openSoundFile(file); return [tape.file.type, file.size > tape.file.size * 3, tape.seconds, tape.channels];")
+    check(got[0] == "audio/aac" and got[1] and abs(got[2] - 8.3) < 0.3 and got[3] == 2, "WebKit: the sound of a video can be unpacked by itself", got)
+    js("const file = new File([await (await fetch('/phone.mp4')).blob()], 'phone.mp4', { type: 'video/mp4' }), input = document.getElementById('sound-file'); Object.defineProperty(input, 'files', { configurable: true, get: () => [file] }); input.dispatchEvent(new Event('change')); delete input.files;")
+    check(wait("document.getElementById('sound-status').textContent.startsWith('phone.mp4 is open.')", 60) and "120beats a minute" in js("return [...document.querySelectorAll('#stats li')].map((li) => li.textContent);"), "WebKit: and is drawn", js("return [document.getElementById('sound-status').textContent, document.getElementById('stats').textContent];"))
     check(js("return wrong;") == [], "WebKit: the page logged no errors", js("return wrong;"))
 finally:
     try:

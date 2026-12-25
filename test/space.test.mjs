@@ -4,13 +4,14 @@
 // Run from the repository root.
 import { ALPHABET } from '../site/pattern.js';
 import { SLOTS, SNAP, beatOf, drawSound, levelsOf, noteColours, noteTile, PHRASE_GAP, MAX_SLICES, roundOf } from '../site/sound.js';
-import { EYE, FARTHEST, NEAR, Path, ROAM, STEPS, STITCH, aim, distanceOf, eyeOf, pathOf, roomOf, standOf, strokesOf, wander } from '../site/brush.js';
+import { EYE, FARTHEST, NEAR, Path, ROAM, STEPS, STITCH, aim, climb, distanceOf, eyeOf, pathOf, roomOf, standOf, strokesOf, wander } from '../site/brush.js';
 import { SOLIDS, TOGETHER, partsOf, symbolsOf } from '../site/solid.js';
 import { NIGHT, lightOf } from '../site/night.js';
 import { beamsOf, evenly, shareFor, shareOut, timeOf } from '../site/disco.js';
-import { Go, LONGEST, MOST, REST, blank, inLook, join, packPainting, takeBack, trimmed, unpackPainting } from '../site/painting.js';
+import { Go, LONGEST, MOST, REST, blank, inLook, join, laidAround, packPainting, takeBack, trimmed, unpackPainting } from '../site/painting.js';
 import { glbOf, sizeOf, stlOf, zipOf } from '../site/model.js';
-import { example } from '../site/example.js';
+import { ABOUT, NAME, example, tapeOfExample } from '../site/example.js';
+import { cuesOf, onTapes, taped } from '../site/tape.js';
 
 const OLD_LINK = 'GBlXYAAAtKswBWIApGx0CcfhQlgVuryHXEgEA4m';
 let fails = 0;
@@ -471,12 +472,33 @@ SOLIDS.forEach((name, look) => {
     && new TextDecoder().decode(zip.subarray(central + 46, central + 46 + z.getUint16(central + 28, true))) === 'a painting.glb' && new TextDecoder().decode(zip.subarray(body, body + z.getUint32(central + 24, true))) === '123456789', 'zip: the file inside comes back as it was');
 }
 
-{ // the example: one stroke of each pattern, on a beat that the disco finds, and a painting like any other
-  const p = example(), strokes = strokesOf(p), beat = beatOf(p.slices), back = unpackPainting(packPainting(p, { night: true, disco: true })), levels = levelsOf(p.slices);
-  check(strokes.map((s) => SOLIDS[s.look]).join() === 'ornaments,stitches,ribbon' && p.slices.length === 116 && p.eyes.length === 116 && p.looks.length === 116 && p.slices.every((s, k) => s.index === k), 'example: three strokes, one in each pattern', strokes.map((s) => s.look));
-  check(beat && beat.bpm === 120 && beat.period === 4 && beat.steady === 1 && roundOf(p.slices, beat.period) === 128, 'example: it keeps time, and a round is eight bars of two seconds', beat);
-  check(new Set(p.slices.filter((s) => s.kind === 'note').flatMap((s) => noteColours(s.note))).size === 4 && [1, 2, 3].every((n) => levels.includes(n)) && p.slices.some((s) => s.also), 'example: all four colours are in it, several degrees of loudness, and chords');
-  check(back && back.night && back.disco && back.eyes.every((e, k) => p.slices[k].kind === 'quiet' || e.join() === p.eyes[k].join()) && strokesOf(back).map((s) => s.look).join() === '2,1,0', 'example: it goes into a link like any painting');
+// ---- a sound that nobody has painted
+{
+  const heard = tune(30, { rests: 0 }), some = made([quiet(), quiet(), ...heard, ...times(20, quiet)]), sung = laidAround(some, { look: 1 }), song = laidAround(some, { song: true }), full = tune(LONGEST + 40);
+  check(sung.slices.length === 30 && sung.slices.every((s, k) => s.index === k && s.note === heard[k].note) && sung.looks.every((n) => n === 1) && sung.eyes.join() === wander(sung.slices).join(), 'laid around: from the first thing that is heard to the last, in one look', sung.slices.length);
+  check(song.slices.length === 30 + REST && song.slices.at(-1).kind === 'quiet' && laidAround(some.slice(0, 33), { song: true }).slices.length === 31, 'laid around: a rest belongs to a recording, if there is one', song.slices.length);
+  check(laidAround(made(times(5, quiet))).slices.length === 0 && laidAround([]).slices.length === 0 && laidAround(full, { song: true }).slices.length === LONGEST, 'laid around: silence is nothing, and there is an end to it');
+}
+{ // the way upwards
+  const p = laidAround(tune(400, { rests: 0.05, chords: 0.5 }), { way: climb }), on = p.slices.map((s, k) => k).filter((k) => p.slices[k].kind !== 'quiet'), up = on.map((k) => p.eyes[k][1] / 2), turned = on.slice(1).map((k, i) => { const d = p.eyes[k][0] - p.eyes[on[i]][0]; return (d + STEPS) % STEPS / 2; });
+  check(up[0] > -38.6 && up[0] < -36 && up.at(-1) < 72 && up.at(-1) > 60 && up.every((v, i) => !i || v >= up[i - 1] - 0.5) && turned.every((d) => d < 60) && p.eyes.every((e) => e.length === 2), 'upwards: it rises from its first note to its last, and goes to the right all the time, around one place', [up[0], up.at(-1), Math.max(...turned)]);
+  let round = 0; const heights = [0]; turned.forEach((d, i) => { round += d; if (Math.floor(round / 360) >= heights.length) heights.push(Math.sin(up[i + 1] / deg)); }); heights[0] = Math.sin(up[0] / deg);
+  const rises = heights.slice(1).map((h, i) => Math.asin(h) * deg - Math.asin(heights[i]) * deg);
+  check(rises.length >= 3 && Math.max(...rises) - Math.min(...rises) < 1.2, 'upwards: each round lies as much above the one before', rises);
+}
+{ // the example: a song in five strokes, in all three patterns, on a beat that the disco finds, and a painting like any other
+  const { painting: p, slices } = example(), strokes = strokesOf(p), beat = beatOf(p.slices), back = unpackPainting(packPainting(p, { night: true, disco: true })), levels = levelsOf(p.slices), { tape } = slices[0];
+  check(strokes.map((s) => SOLIDS[s.look]).join() === 'ornaments,stitches,ribbon,stitches,ornaments' && strokes.map((s) => s.from).join() === '0,80,160,240,320' && p.eyes.length === p.slices.length && p.looks.length === p.slices.length && p.slices.every((s, k) => s.index === k), 'example: five strokes, a new one every eight bars, in all three patterns', strokes.map((s) => [s.look, s.from]));
+  check(beat && beat.bpm === 96 && beat.period === 5 && beat.steady > 0.95 && roundOf(p.slices, 5) % 5 === 0 && tape.beats.length === 75 && tape.beats.every((t, k) => Math.abs(t - 0.151 - k * 0.625) < 0.04) && tape.beats.every((t) => slices[Math.floor(t / 0.125)].beat), 'example: it keeps time, 96 beats a minute, on its tape and in its slices', [beat, tape.beats.length]);
+  // the four notes that go through all of it, in the first four bars: a bar is ten slices
+  const bars = times(4, (b) => p.slices.slice(b * 10, b * 10 + 10).map((s) => s.note % 12));
+  check(bars.every((bar) => [0, 1, 2].every((k) => bar[k] === 3) && bar[3] === 2 && bar[4] === 2 && bar[5] === 3 && [7, 8, 9].every((k) => bar[k] === 0)), 'example: its four notes stand in the same places in every bar', bars);
+  check(new Set(p.slices.filter((s) => s.kind === 'note').flatMap((s) => noteColours(s.note))).size === 4 && [1, 2, 3].every((n) => levels.includes(n)) && p.slices.some((s) => s.also) && p.slices.every((s) => s.kind !== 'noise'), 'example: all four colours are in it, several degrees of loudness, and chords');
+  check(back && back.night && back.disco && back.eyes.every((e, k) => p.slices[k].kind === 'quiet' || e.join() === p.eyes[k].join()) && strokesOf(back).map((s) => s.look).join() === '2,1,0,1,2' && !taped(back.slices), 'example: it goes into a link like any painting');
+  // it lies on a tape that is not there yet, and is found again by its number
+  check(slices.every((s, k) => s.tape === tape && s.cue === k) && p.slices[0].cue === 1 && tape.asleep && tape.count === slices.length && tape.name === NAME && tape.url.endsWith('/site/shchedryk.mp3') && ABOUT.includes(NAME) && !tape.voice, 'example: all of it is on one tape, which is fetched when it is played', [tape.count, tape.url]);
+  const kept = JSON.parse(JSON.stringify(cuesOf(p.slices.slice(80, 100)))), again = onTapes(unpackPainting(packPainting({ slices: p.slices.slice(80, 100), eyes: p.eyes.slice(80, 100), looks: p.looks.slice(80, 100) })).slices, kept.songs.map((one) => tapeOfExample(one.id)), kept.cues);
+  check(tapeOfExample('another') === null && again.every((s, k) => s.tape === tape && s.cue === 81 + k) && example().slices === slices && await tape.told === slices, 'example: what was painted with it finds its tape again', kept);
 }
 
 console.log(fails ? `space: ${fails} FAILED` : 'space: all passed');

@@ -230,6 +230,8 @@ export function strokesOf({ slices, eyes, looks }) {
   return phrasesOf(slices).map(({ from, to }, nth) => ({ from, to, nth, look: looks[from] || 0, stand: standOf(eyes[from]), on: goesOn(from), slices: slices.slice(from, to), eyes: eyes.slice(from, to) }));
 }
 
+// So far the eye goes on, in radians, while such a sound is laid: for the star that opens a phrase, and for what needs so many stitches.
+const SET_OUT = (ROOM.star + 2 * LEAD + 8) * STITCH / FAR, farOf = (room) => room * 0.82 * STITCH / FAR;
 /**
  * Where the eye might have been, for a sound that was not painted: a drawing made flat, a sound file, or one opened from a
  * link. It goes round the painter in a gentle wave, just fast enough for a few ruffles, with its middle straight
@@ -241,10 +243,10 @@ export function wander(slices) {
   const eyes = slices.map(() => [0, 0]), rows = [0, -46, 46, -92, 92], steps = [], round = 2 * Math.PI, full = round * rows.length;      // half degrees
   let whole = 0, place = 0;
   for (const { from, to } of phrasesOf(slices)) {
-    const need = roomOf(slices.slice(from, to)), before = (ROOM.star + 2 * LEAD + 8) * STITCH / FAR, long = need.reduce((sum, n) => sum + n, 0) * 0.82 * STITCH / FAR;
-    if (whole > full * 0.6 && whole + before + long > full * 1.02) { place++; whole = 0; }
-    whole += before;
-    for (let k = from; k < to; k++) { steps.push([k, whole, place]); whole += need[k - from] * 0.82 * STITCH / FAR; }
+    const need = roomOf(slices.slice(from, to)).map(farOf), long = need.reduce((sum, n) => sum + n, 0);
+    if (whole > full * 0.6 && whole + SET_OUT + long > full * 1.02) { place++; whole = 0; }
+    whole += SET_OUT;
+    for (let k = from; k < to; k++) { steps.push([k, whole, place]); whole += need[k - from]; }
   }
   let yaw = -Math.min(place ? round : whole, round) / 2, turn = 0, there = 0;
   for (const [k, t, place] of steps) {
@@ -254,6 +256,17 @@ export function wander(slices) {
     turn = t;
     eyes[k] = place ? [...eyeOf(aim([yaw * 360 / Math.PI, pitch])), stand[0] * ROAM, 0, stand[1] * ROAM] : eyeOf(aim([yaw * 360 / Math.PI, pitch]));
   }
+  return eyes;
+}
+/**
+ * Another way, for one that is not long: a line that winds upwards round the painter, from so many degrees below the eye to so
+ * many above, in rings that are narrower at the bottom and at the top. From outside it then looks like a bauble for a Christmas tree.
+ */
+export function climb(slices, { low = -38, high = 72 } = {}) {
+  const eyes = slices.map(() => [0, 0]), steps = [], [a, b] = [low, high].map((d) => Math.sin(d * Math.PI / 180));
+  let all = 0;
+  for (const { from, to } of phrasesOf(slices)) { all += SET_OUT; roomOf(slices.slice(from, to)).forEach((n, i) => { steps.push([from + i, all]); all += farOf(n); }); }
+  for (const [k, t] of steps) { const up = Math.asin(a + (b - a) * t / all); eyes[k] = eyeOf(aim([(up - low * Math.PI / 180) * all / (b - a) * 360 / Math.PI, up * 360 / Math.PI])); }      // it rises as much in each round, and higher up a round is shorter
   return eyes;
 }
 // Where a long song goes on: the nine places of a square, each next to the last, beginning in the middle and going ahead. [to the right, behind], in steps of as far as one can go.

@@ -1039,11 +1039,17 @@ export function rounds(samples, long, many) {
 
 /** Samples as a sound file: 16-bit WAV, one channel. Returns an ArrayBuffer. A sound file is played by the browser's own player. */
 export function wavOf(samples, rate = PLAY_RATE) {
-  const data = new DataView(new ArrayBuffer(44 + samples.length * 2)), text = (at, word) => { for (let i = 0; i < word.length; i++) data.setUint8(at + i, word.charCodeAt(i)); };
-  text(0, "RIFF"); data.setUint32(4, 36 + samples.length * 2, true); text(8, "WAVEfmt "); data.setUint32(16, 16, true); data.setUint16(20, 1, true); data.setUint16(22, 1, true);
-  data.setUint32(24, rate, true); data.setUint32(28, rate * 2, true); data.setUint16(32, 2, true); data.setUint16(34, 16, true); text(36, "data"); data.setUint32(40, samples.length * 2, true);
+  const all = new Uint8Array(44 + samples.length * 2), data = new DataView(all.buffer);
+  all.set(wavHead(samples.length * 2, rate));
   for (let i = 0; i < samples.length; i++) data.setInt16(44 + i * 2, Math.round(Math.max(-1, Math.min(1, samples[i])) * 32767), true);
-  return data.buffer;
+  return all.buffer;
+}
+/** The 44 bytes that stand in front of so many bytes of samples, 16 bits each, `channels` in turn. */
+export function wavHead(bytes, rate = PLAY_RATE, channels = 1) {
+  const head = new DataView(new ArrayBuffer(44)), text = (at, word) => { for (let i = 0; i < word.length; i++) head.setUint8(at + i, word.charCodeAt(i)); };
+  text(0, "RIFF"); head.setUint32(4, 36 + bytes, true); text(8, "WAVEfmt "); head.setUint32(16, 16, true); head.setUint16(20, 1, true); head.setUint16(22, channels, true);
+  head.setUint32(24, rate, true); head.setUint32(28, rate * channels * 2, true); head.setUint16(32, channels * 2, true); head.setUint16(34, 16, true); text(36, "data"); head.setUint32(40, bytes, true);
+  return new Uint8Array(head.buffer);
 }
 
 // ------------------------------------------------------------- a drawing as a link
@@ -1125,7 +1131,7 @@ export function packSound(slices, { look = "line", teeth = LAYOUT.teeth, align =
 
 /** Unpack what packSound made: { slices, look, teeth, align, spacing, between, margin }, or null if the string is not one. */
 export function unpackSound(text) {
-  if (typeof text !== "string" || !text || text.length > 4000) return null;
+  if (typeof text !== "string" || !text || text.length > 6 * MAX_SLICES + 9) return null;      // a slice takes six letters at the most: a chord of three notes, with all that can be marked on it
   const from = new BitsIn(text);
   if (from.bad) return null;
   const given = from.take(4), marks = given > 4, version = marks ? given - 4 : given;

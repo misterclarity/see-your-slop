@@ -10,7 +10,7 @@
 // two, and at most a second and a half.
 
 import { BitsIn, BitsOut, MAX_SLICES, PHRASE_GAP, levelsOf, marked, packSlice, phrasesOf, unpackSlice, withConsonants, withoutTaps } from "./sound.js";
-import { ROAM, STEPS, standOf } from "./brush.js";
+import { ROAM, STEPS, standOf, wander } from "./brush.js";
 import { LONGEST } from "./tape.js";
 
 /** The longest rest that is kept, in slices. */
@@ -99,6 +99,20 @@ export function trimmed(p, most = LONGEST) {
   let to = most;
   while (to > 0 && p.slices[to - 1].kind === "quiet") to--;
   return { slices: p.slices.slice(0, to), eyes: p.eyes.slice(0, to), looks: p.looks.slice(0, to) };
+}
+
+/**
+ * A sound that nobody has painted, as a painting: it is laid around the painter, from the first thing that is heard to the last,
+ * in one look. `song`: it is a recording, whose end dies away, and so a rest belongs to it. `way`: where the eye would have been (wander in brush.js).
+ */
+export function laidAround(slices, { look = 0, song = false, way = wander } = {}) {
+  const from = slices.findIndex((s) => s.kind !== "quiet");
+  if (from < 0) return blank();
+  let to = slices.length;
+  while (slices[to - 1].kind === "quiet") to--;
+  if (song) to = Math.min(slices.length, to + REST);
+  const heard = slices.slice(from, to).map((s, index) => ({ ...s, index }));
+  return trimmed({ slices: heard, eyes: way(heard), looks: heard.map(() => look) });
 }
 
 // ------------------------------------------------------------- a painting as a link

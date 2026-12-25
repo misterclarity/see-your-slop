@@ -7,7 +7,7 @@
 // from the slices alone. Those that follow each other on the tape are one piece of it, and are played as they were
 // recorded. A slice that the microphone heard has no tape, and is played from its note (synth in sound.js).
 
-import { PLAY_RATE, SLICE, synth } from "./sound.js";
+import { PLAY_RATE, SLICE, synth, wavHead } from "./sound.js";
 
 /** Samples a second on a tape. An eighth of a second is a whole number of them. */
 export const TAPE_RATE = PLAY_RATE;
@@ -26,16 +26,20 @@ const none = () => {};
  *   beats      where its beats fall, in seconds from the start, once it was read as music (music.js); [] if it has no steady beat
  *   voice      whether it was read as one voice, and not as music
  *   id, file   its number among the songs that are kept (songs.js), and the file it is from
+ *   url        for the one that came with the page (example.js): where its file is fetched from
  *   stays      false if there was no room to keep it
- * One that is kept can be asleep: its samples are not there yet, and wakeTape in audio.js brings them. If its file is gone, the
- * tape is `lost`, and what was read from it is played from its notes. `told` resolves to that: all its slices, on this tape.
+ * One that is kept can be asleep, and so can the one that came with the page: its samples are not there yet, and wakeTape in audio.js
+ * brings them. If its file is gone, the tape is `lost`, and what was read from it is played from its notes. `told` resolves to
+ * that: all its slices, on this tape.
  */
 export class Tape {
-  constructor({ name = "", channels = 1, samples = null, cut = false, id = "" }) { this.name = name; this.channels = channels; this.samples = samples; this.count = samples ? samples.length / channels / PER : 0; this.cut = cut; this.beats = []; this.voice = false; this.id = id; this.file = null; this.stays = true; this.lost = false; this.told = this.waking = null; }
+  constructor({ name = "", channels = 1, samples = null, cut = false, id = "" }) { this.name = name; this.channels = channels; this.samples = samples; this.count = samples ? samples.length / channels / PER : 0; this.cut = cut; this.beats = []; this.voice = false; this.id = id; this.file = null; this.url = ""; this.stays = true; this.lost = false; this.tried = 0; this.told = this.waking = null; }
   get asleep() { return !this.samples && !this.lost; }
   /** What it is called where there is little room. */
   get short() { return this.name.length > 26 ? `${this.name.slice(0, 24)}…` : this.name; }
   get seconds() { return this.count * SLICE; }
+  /** What is said when it is lost. */
+  get gone() { return this.url ? `${this.name} could not be fetched, so its notes are played.` : `${this.name} is not in this browser any more, so its notes are played. Open the file again to hear it.`; }
   /** So many samples from one place on, all channels as one, a number from -1 to 1 each. */
   mono(from, many, out = new Float32Array(many)) {
     const { channels, samples } = this, by = 1 / 32768 / channels;
@@ -142,10 +146,7 @@ export function recordingOf(slices, { from = 0, to = slices.length, round = to -
   let left = whole * channels;
   const one = parts.flatMap((part) => { const some = part.length > left ? part.subarray(0, left) : part; left -= some.length; return some.length ? [some] : []; });
   if (left > 0) one.push(new Int16Array(left));
-  const bytes = whole * times * channels * 2, head = new DataView(new ArrayBuffer(44)), text = (at, word) => { for (let i = 0; i < word.length; i++) head.setUint8(at + i, word.charCodeAt(i)); };
-  text(0, "RIFF"); head.setUint32(4, 36 + bytes, true); text(8, "WAVEfmt "); head.setUint32(16, 16, true); head.setUint16(20, 1, true); head.setUint16(22, channels, true);
-  head.setUint32(24, TAPE_RATE, true); head.setUint32(28, TAPE_RATE * channels * 2, true); head.setUint16(32, channels * 2, true); head.setUint16(34, 16, true); text(36, "data"); head.setUint32(40, bytes, true);
-  return { file: new Blob([head.buffer, ...Array.from({ length: times }, () => one).flat()], { type: "audio/wav" }), seconds: whole * times / TAPE_RATE };
+  return { file: new Blob([wavHead(whole * times * channels * 2, TAPE_RATE, channels), ...Array.from({ length: times }, () => one).flat()], { type: "audio/wav" }), seconds: whole * times / TAPE_RATE };
 }
 
 /** The same as samples, for a film: [left, right], or one channel if there is only one. Null if none of the slices is from a recording. */
