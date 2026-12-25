@@ -113,6 +113,17 @@ const SONG = [VERSE, VERSE, CHORUS, CHORUS, VERSE, VERSE, CHORUS, CHORUS], one =
   check(await whole(sing(tune, { breath: 0 })) === true, "also without a breath in between");
   check(await whole(sing(tune.slice(0, 9))) === true, "and a short one");
   check(await whole(new Float32Array(RATE * 4)) === false && await whole(new Float32Array(0)) === false, "silence is no voice");
+  // a singer with somebody who plays along softly, and rests with every breath: there is one clear note at a time, and there are pauses, but that is not all there is
+  const song = sing([...tune, ...tune, ...tune]), power = (s) => Math.sqrt(s.reduce((sum, v) => sum + v * v, 0) / s.length), behind = (other, db) => { const v = 10 ** (db / 20) * power(song) / power(other); return song.map((s, i) => s + other[i] * v); };
+  let still = 0; const sings = song.map((v) => ((still = Math.max(Math.abs(v), still * 0.9995)) > 0.012 ? 1 : 0)), chords = [[48, 55, 64], [53, 57, 60], [43, 55, 59], [48, 52, 67]];
+  const tone = (m, s) => { let v = 0; for (let h = 1; h <= 6; h++) v += Math.sin(2 * Math.PI * h * hz(m) * s + m * h) / h ** 1.2; return v; };
+  const harp = song.map((_, i) => { const s = i / RATE, k = Math.floor(s / 0.15), t = s - k * 0.15; return sings[i] * tone(chords[(k >> 3) % 4][[0, 1, 2, 1][k % 4]] + (k % 8 > 3 ? 12 : 0), s) * Math.min(1, t / 0.01, (0.15 - t) / 0.01); });
+  check(await whole(behind(harp, -6)) === false && await whole(behind(harp, -3)) === false, "a singer with a harp is no voice alone");
+  check(await whole(behind(harp, -40)) === true, "one that can hardly be heard changes nothing");
+  // but a room, a hum and a hiss are nobody who plays
+  const room = (dry, wet) => { const out = Float32Array.from(dry); for (let k = 1; k <= 24; k++) { const by = Math.round((0.011 + 0.0237 * k + 0.004 * Math.sin(k * 7)) * RATE), v = wet * 0.82 ** k * (k % 2 ? 1 : -1); for (let i = by; i < out.length; i++) out[i] += dry[i - by] * v; } return out; };
+  check(await whole(room(song, 0.35)) === true, "a voice in a room is a voice");
+  check(await whole(behind(song.map((_, i) => Math.sin(2 * Math.PI * 50 * i / RATE) + 0.4 * Math.sin(2 * Math.PI * 150 * i / RATE)), -26)) === true && await whole(behind(song.map(() => random()), -26)) === true, "so is one with a hum or a hiss behind it");
 }
 
 if (failed) { console.log(`music: ${failed} FAILED`); process.exit(1); }
