@@ -75,6 +75,30 @@ def video(name, *how, sound=True):
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-nostdin", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25", *(["-i", str(WORK / "short.wav")] if sound else []), "-t", str(SHORT["seconds"] + 0.3), *how, str(WORK / name)], check=True)
 video("plain.mov", "-c:v", "mpeg4", "-b:v", "4M", "-c:a", "pcm_s16le"); video("phone.mp4", "-c:v", "mpeg4", "-b:v", "4M", "-c:a", "aac", "-b:a", "192k"); video("other.webm", "-c:v", "libvpx", "-c:a", "libopus"); video("mute.mp4", "-c:v", "mpeg4", sound=False)
 
+# ---- another site, which has these files too. It lets other pages have what is in open/ and slow/, piece by piece, and not what is in closed/
+class Elsewhere(http.server.BaseHTTPRequestHandler):
+    asked = []
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        place, name = self.path.split("?")[0].strip("/").split("/"); self.asked.append(f"{place}/{name}"); body = (WORK / name).read_bytes() if (WORK / name).is_file() else b""
+        self.send_response(200 if body else 404); self.send_header("Content-Type", "text/html" if name.endswith(".html") else "application/octet-stream"); self.send_header("Content-Length", str(len(body)))
+        if place != "closed":
+            self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        try:
+            for k in range(0, len(body), 65536):
+                self.wfile.write(body[k:k + 65536]); time.sleep(0.2 if place == "slow" else 0)
+        except OSError:
+            self.asked.append("stopped")
+
+
+(WORK / "page.html").write_text("<h1>A page about a song</h1>")
+elsewhere = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Elsewhere); threading.Thread(target=elsewhere.serve_forever, daemon=True).start()
+THERE = f"http://127.0.0.1:{elsewhere.server_address[1]}/"
+
 EYE, PAINTING = "document.querySelector('[slop-eye]').components['slop-eye']", "document.querySelector('[slop-painting]').components['slop-painting']"
 DISCO = "document.querySelector('[slop-disco]').components['slop-disco']"
 # What the page gives to the player, and the player itself. And, but for SPY alone, somebody who has been here before and left the stage empty.
@@ -100,6 +124,9 @@ PIECES = """async ({ name, most = 1e9 }) => { const last = given[given.length - 
 NOTES = "async (text) => { const { unpackPainting } = await import('./painting.js'), { strokesOf } = await import('./brush.js'); const p = unpackPainting(text); return p && { notes: p.slices.map((s) => (s.kind === 'note' ? s.note : s.kind === 'noise' ? 'x' : '.')), strokes: strokesOf(p).map((s) => [s.from, s.to]), stands: strokesOf(p).map((s) => s.stand) }; }"
 STAGE = f"() => {{ const p = {PAINTING}; return {{ heard: p.heard, past: p.past, upTo: p.upTo, waiting: p.waiting.length, parts: p.parts.size, from: Math.min(...[...p.parts.values()].map((m) => m.userData.from)), to: Math.max(...[...p.parts.values()].map((m) => m.userData.to)), eye: {EYE}.eye.toArray(), time: document.getElementById('st-time').textContent, player: window.speaker() ? speaker().currentTime : null, says: document.getElementById('st-play').textContent }}; }}"
 ASKED = "(name) => performance.getEntriesByType('resource').filter((one) => one.name.endsWith(name)).length"      # how often a file was fetched
+TOUCHY = "window.asked = 0; if (window.DeviceOrientationEvent) DeviceOrientationEvent.requestPermission = async () => { asked++; return 'granted'; };"      # as iPads and iPhones do
+TAPS = """() => [...document.querySelectorAll('button, a[href], input, select, summary, label')].filter((one) => { const r = one.getBoundingClientRect(), top = r.width && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return top && one.contains(top); }).map((one) => one.textContent.trim())"""      # what can be tapped, because nothing covers it
+SOUNDS = "() => window.speaker() && !speaker().paused && speaker().currentTime > 0.6"
 stats = lambda page: page.evaluate("[...document.querySelectorAll('#stats li')].map((li) => li.textContent)")
 status = lambda page: page.inner_text("#sound-status")
 OPENED = "() => / is open\\./.test(document.getElementById('sound-status').textContent)"
@@ -361,9 +388,6 @@ with sync_playwright() as pw:
 
     # ---- a link to that song: a page of its own, which opens on it over the whole window. All that is left to do is to press Play
     subprocess.run(["node", str(ROOT / "tools" / "stamp.mjs"), str(ROOT / "site"), str(WORK / "see-your-slop")], check=True, capture_output=True); SITE = URL.replace("index.html", "see-your-slop/"); CAROL = SITE + "carol.html"
-    TOUCHY = "window.asked = 0; if (window.DeviceOrientationEvent) DeviceOrientationEvent.requestPermission = async () => { asked++; return 'granted'; };"      # as iPads and iPhones do
-    TAPS = """() => [...document.querySelectorAll('button, a[href], input, select, summary, label')].filter((one) => { const r = one.getBoundingClientRect(), top = r.width && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return top && one.contains(top); }).map((one) => one.textContent.trim())"""      # what can be tapped, because nothing covers it
-    SOUNDS = "() => window.speaker() && !speaker().paused && speaker().currentTime > 0.6"
     def poster(page, address):
         page.goto("about:blank"); page.goto(address); page.wait_for_selector("#stage-example:visible", timeout=60000); page.wait_for_function("() => !document.documentElement.classList.contains('to-carol')", timeout=30000)
     context, phone = new(390, 700, touch=True, script=SPY + TOUCHY); fetched = []; phone.on("request", lambda one: fetched.append(one.url.split("/")[-1].split("?")[0]))
@@ -401,7 +425,54 @@ with sync_playwright() as pw:
     context, bare = new(620, 420, script=SPY); poster(bare, URL + "#carol"); bare.click("#stage-share"); bare.wait_for_timeout(300)
     check(bare.evaluate("navigator.clipboard.readText()") == URL + "#carol", "the song's page: without a served copy the link is the page's own", bare.evaluate("navigator.clipboard.readText()")); context.close()
     context, bare = new(620, 420, script=SPY + "window.claude = { hot: { ready: (f) => f({}) } };"); bare.goto(URL + "#sound"); bare.wait_for_selector("#stage-example:visible", timeout=60000); bare.click("#stage-example"); bare.wait_for_function(SOUNDS, timeout=60000); bare.evaluate("document.getElementById('st-share').click()"); bare.wait_for_timeout(300)
-    check(bare.evaluate("navigator.clipboard.readText()") == "https://misterclarity.github.io/see-your-slop/carol.html" and bare.url == URL + "#sound" and not errors, "the song's page: inside Claude the link leads to it", [bare.evaluate("navigator.clipboard.readText()"), bare.url, errors[:3]]); context.close()
+    check(bare.evaluate("navigator.clipboard.readText()") == "https://misterclarity.github.io/see-your-slop/carol.html" and bare.url == URL + "#sound" and not bare.evaluate("[...document.querySelectorAll('#songlink-form, #songlink-list')].some((one) => !one.hidden)") and not errors, "the song's page: inside Claude the link leads to it", [bare.evaluate("navigator.clipboard.readText()"), bare.url, errors[:3]]); context.close()
+
+    # ---- a song from a link: it is fetched from the other site, opened like any file, and shared as that link
+    QUOTED = lambda address: address.replace(":", "%3A").replace("/", "%2F"); IDLE = "() => document.getElementById('songlink-go').textContent === 'Open'"
+    def follow(page, address, wait=OPENED, timeout=60000):
+        page.fill("#songlink", address); page.press("#songlink", "Enter"); page.wait_for_function(wait, timeout=timeout)
+    def forgive():
+        """What the browser itself says of a file that it was not given is no fault of the page."""
+        errors[:] = [one for one in errors if not ("blocked by CORS policy" in one or "Failed to load resource" in one)]
+    context, page = new(620, 560); page.goto(URL + "#sound"); page.wait_for_function("window.slopLoaded"); page.click("label[for='draw-solid']"); page.wait_for_selector("#stage-open:visible", timeout=60000)
+    bad = []
+    for address in ("", "white christmas", THERE + "closed/short.wav", THERE + "open/none.wav", THERE + "open/page.html", THERE + "open/silence.wav", "https://youtu.be/abc", "https://github.com/a/b"):
+        follow(page, address, "() => document.getElementById('sound-status').textContent && document.getElementById('songlink-go').textContent === 'Open'"); page.wait_for_function("() => !/^(Asking|Loading|Opening|Reading)/.test(document.getElementById('sound-status').textContent)", timeout=30000); bad.append(status(page))
+    page.screenshot(path=str(OUT / "song-link.png")); forgive()
+    check(bad == ["Paste a link to a sound file first.", "This does not look like a link. It should look like https://example.org/song.mp3.", "127.0.0.1 did not give the file to this page. Most sites do not let other pages load their files. Download the file there, then choose Open a sound file.", "There is no file at that address on 127.0.0.1.", "That link leads to a page, not to a sound file. On the page, copy the link that downloads the file.", "There is only silence in silence.wav.", "YouTube plays its songs only on its own pages, so they cannot be opened here. A sound file can, and a link to one.", "That is a page of a repository, not a sound file. Open the file there, and copy the link of its page."] and not errors, "a song from a link: what cannot be opened is said in words", [bad, errors[:3]])
+    page.fill("#songlink", THERE + "slow/bells.mp3"); page.click("#songlink-go"); page.wait_for_function("() => /^Loading bells\\.mp3: [1-9]\\d?%\\.$/.test(document.getElementById('sound-status').textContent)", timeout=20000); going = page.inner_text("#songlink-go"); page.click("#songlink-go"); page.wait_for_timeout(700); stopped = [going, page.inner_text("#songlink-go"), status(page), Elsewhere.asked[-1], page.url]
+    check(stopped == ["Stop", "Open", "Stopped.", "stopped", URL + "#sound"], "a song from a link: it says how far it is, and can be stopped", stopped)
+    follow(page, THERE + "open/short.wav"); page.wait_for_timeout(500); BOX = f"{URL}#song={QUOTED(THERE + 'open/short.wav')}&as=music&in=ribbon"; page.click("#play"); page.wait_for_function(SOUNDS, timeout=30000); got = page.evaluate(HEARD, {"name": "short.wav", "places": [[1, 1], [5, 5]]}); page.click("#play")
+    check(got and all(off <= 1 for off, _ in got["off"]) and page.url == BOX and page.title() == "short.wav · See Your Slop" and page.inner_text("#song-name").startswith("short.wav, 0:") and page.is_checked("#read-music") and "short.wav" in page.evaluate(SHELF)[0], "a song from a link: it is opened, played and kept like a file, and the address says where it is from", [got, page.url, page.title(), page.inner_text("#song-name"), page.evaluate(SHELF)])
+    page.click("#sound-share"); page.wait_for_timeout(300); words = page.inner_text("#sound-shared"); copied = page.evaluate("navigator.clipboard.readText()")
+    page.click("label[for='solid-ornaments']"); page.click("label[for='sky-night']"); page.click("#st-disco") if page.is_visible("#st-disco") else page.evaluate("document.getElementById('st-disco').click()"); page.wait_for_timeout(300); page.click("#sound-share"); page.wait_for_timeout(300); LINK = page.evaluate("navigator.clipboard.readText()")
+    check(copied == BOX and words == "Link copied. It opens short.wav, straight from 127.0.0.1." and LINK == BOX.replace("in=ribbon", "in=ornaments,night,disco") == page.url, "a song from a link: its link is short, and has the look of the stage", [copied, words, LINK, page.url])
+    page.set_input_files("#sound-file", str(WORK / "bells.mp3")); page.wait_for_function("() => /^bells\\.mp3 is open/.test(document.getElementById('sound-status').textContent)", timeout=60000); after = [page.url, page.title()]; page.click("#sound-share"); page.wait_for_timeout(300); after.append(page.evaluate("navigator.clipboard.readText()")[:len(URL) + 10]); page.click(".kept-open[aria-label^='short.wav']"); page.wait_for_timeout(700); after.append(page.url)
+    check(after == [URL + "#sound", "See Your Slop", URL + "#painting=", LINK] and not errors, "a song from a link: a file from this device has none, and on the shelf the song still has its own", [after, errors[:3]]); context.close()
+    # somebody else follows that link: the song is all there is, and one tap plays it
+    context, phone = new(390, 700, touch=True, script=SPY + TOUCHY); phone.goto(LINK.replace("%2Fopen%2F", "%2Fslow%2F")); phone.wait_for_function("() => /^Loading short\\.wav: \\d+%/.test(document.getElementById('sound-status').textContent)", timeout=20000); near = phone.evaluate("() => { const r = document.getElementById('sound-status').getBoundingClientRect(); return [r.top > 0 && r.bottom < innerHeight, document.getElementById('songlink-go').textContent, document.getElementById('songlink').value]; }")
+    phone.wait_for_selector(".poster #stage-example", timeout=60000); phone.wait_for_timeout(700); taps = phone.evaluate(TAPS); phone.screenshot(path=str(OUT / "song-link-poster.png")); shown = [phone.inner_text("#stage-say"), phone.evaluate("document.activeElement.id"), phone.evaluate("[document.querySelector('input[name=solid]:checked').value, document.querySelector('input[name=sky]:checked').value, document.getElementById('st-disco').getAttribute('aria-pressed')]"), phone.title()]
+    check(near == [True, "Stop", THERE + "slow/short.wav"] and taps == ["Play short.wav", "Share link", "See the page"] and shown == ["short.wav, from 127.0.0.1. Each symbol is one of its notes, and lights up when it is heard.", "stage-example", ["ornaments", "night", "true"], "short.wav · See Your Slop"], "a song from a link: whoever gets it sees it come, and then there is one thing to do", [near, taps, shown])
+    phone.tap("#stage-example"); phone.wait_for_function(SOUNDS, timeout=60000); got = phone.evaluate(HEARD, {"name": "short.wav", "places": [[0.5, 0.5], [6, 6]]}); phone.wait_for_function(f"() => {EYE}.inside", timeout=30000)
+    check(got and all(off <= 1 for off, _ in got["off"]) and phone.evaluate("asked") == 0 and not errors, "a song from a link: one tap, and it plays from the start", [got, phone.evaluate("asked"), errors[:3]])
+    before = len(Elsewhere.asked); phone.reload(); phone.wait_for_selector(".poster #stage-example", timeout=60000); phone.wait_for_timeout(500); again = phone.inner_text("#stage-example"); phone.tap("#stage-close"); phone.wait_for_timeout(400)
+    check(len(Elsewhere.asked) == before and again == "Play short.wav" and phone.inner_text("#song-name").startswith("short.wav, 0:") and phone.is_visible("#sound-open") and len(phone.evaluate(SHELF)) == 1, "a song from a link: loaded again it is there without being fetched again, and the page is behind it", [Elsewhere.asked[before:], again, phone.inner_text("#song-name"), phone.evaluate(SHELF)])
+    phone.evaluate("location.hash = '#read'"); phone.wait_for_timeout(300); phone.evaluate("(address) => { location.href = address; }", f"{URL}#song={QUOTED(THERE + 'slow/bells.mp3')}"); phone.wait_for_function("() => /^Loading bells\\.mp3: \\d+%/.test(document.getElementById('sound-status').textContent)", timeout=20000); phone.evaluate("document.querySelector('label[for=mode-write]').click()"); phone.wait_for_timeout(700)
+    check(Elsewhere.asked[-1] == "stopped" and phone.is_checked("#mode-write") and phone.url == URL + "#write" and not phone.is_visible(".poster") and not errors, "a song from a link: whoever goes on to something else is not called back to it", [Elsewhere.asked[-2:], phone.url, errors[:3]]); context.close()
+    # flat, with its layout, and read as somebody chose; a browser without 3D; and a link that leads nowhere
+    context, desk = new(700, 620, script=SPY); desk.goto(f"{URL}#song={QUOTED(THERE + 'open/short.wav')}&as=voice&look=woven,top,centre,1.5,2,0"); desk.wait_for_function(OPENED, timeout=60000); desk.wait_for_selector("#pattern img"); desk.wait_for_timeout(400)
+    ready = desk.evaluate("() => { const r = document.getElementById('play').getBoundingClientRect(); return [document.activeElement.id, r.top >= 0 && r.bottom <= innerHeight, ...['draw', 'look', 'align', 'spacing', 'read-as'].map((name) => document.querySelector(`input[name=${name}]:checked`).value)]; }"); desk.keyboard.press("Enter"); desk.wait_for_function(SOUNDS, timeout=30000); desk.click("#play"); desk.click("#sound-share"); desk.wait_for_timeout(300)
+    check(ready == ["play", True, "flat", "woven", "centre", "1.5", "voice"] and "&as=voice&look=woven,top,centre,1.5,2,0" in desk.evaluate("navigator.clipboard.readText()") and not errors, "a song from a link: flat, it has its look and its layout, with Play at hand", [ready, desk.evaluate("navigator.clipboard.readText()"), errors[:3]]); context.close()
+    context, plain_one = new(620, 520, script=SPY + "const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...more) { return /webgl/.test(kind) ? null : get.call(this, kind, ...more); };"); plain_one.goto(LINK); plain_one.wait_for_function(OPENED, timeout=60000); plain_one.wait_for_selector("#pattern img", timeout=30000); plain_one.wait_for_timeout(300)
+    check(plain_one.evaluate("[document.activeElement.id, document.querySelector('.full') === null]") == ["play", True] and not errors, "a song from a link: a browser that cannot draw in 3D shows it flat", [plain_one.evaluate("document.activeElement.id"), errors[:3]]); context.close()
+    context, lost = new(620, 520, script=SPY); gone = f"{URL}#song={QUOTED(THERE + 'closed/short.wav')}&as=music&in=ribbon"; lost.goto(gone); lost.wait_for_function("() => /did not give the file/.test(document.getElementById('sound-status').textContent)", timeout=30000); lost.wait_for_selector("#stage-example:visible", timeout=60000); forgive()
+    check(lost.url == gone and lost.input_value("#songlink") == THERE + "closed/short.wav" and lost.inner_text("#stage-example") == "Play Carol of the Bells" and not lost.is_visible(".poster") and not errors, "a song from a link: if it cannot be had, that is said, and the page is there as always", [lost.url, lost.input_value("#songlink"), lost.inner_text("#stage-example"), errors[:3]]); context.close()
+    # a page with several songs, as the Internet Archive answers for it: one of them is chosen
+    OPEN = {"Access-Control-Allow-Origin": "*"}; ITEM = {"result": [{"name": "one.mp3", "source": "original", "title": "The Bells", "length": "47.25", "track": "1"}, {"name": "two.flac", "source": "original", "title": "The Short One", "length": "0:08", "track": "2"}, {"name": "two.wav", "source": "derivative", "original": "two.flac"}]}
+    context, desk = new(620, 620); desk.route("https://archive.org/metadata/**", lambda route: route.fulfill(status=200, headers=OPEN, content_type="application/json", body=json.dumps(ITEM))); desk.route("https://archive.org/download/**", lambda route: route.fulfill(status=200, headers=OPEN, content_type="audio/x-wav", body=(WORK / "short.wav").read_bytes()))
+    desk.goto(URL + "#sound"); desk.wait_for_function("window.slopLoaded"); desk.click("label[for='draw-flat']"); follow(desk, "archive.org/details/some_songs", "() => !document.getElementById('songlink-list').hidden"); offered = [status(desk), desk.evaluate("[...document.querySelectorAll('#songlink-list button')].map((b) => b.textContent)")]; desk.screenshot(path=str(OUT / "song-link-list.png")); desk.click("#songlink-list li:nth-child(2) button"); desk.wait_for_function(OPENED, timeout=60000); chosen = [status(desk)[:23], desk.evaluate("document.querySelector('#songlink-list [aria-current]').textContent"), "archive.org%2Fdetails%2Fsome_songs%2Ftwo." in desk.url, desk.input_value("#songlink")]
+    desk.set_input_files("#sound-file", str(WORK / "short.wav")); desk.wait_for_function("() => /^short\\.wav is open/.test(document.getElementById('sound-status').textContent)", timeout=60000)
+    check(offered == ["There are 2 songs on that page. Choose one.", ["The Bells, 0:47", "The Short One, 0:08"]] and chosen == ["The Short One is open. ", "The Short One, 0:08", True, "archive.org/details/some_songs"] and not desk.is_visible("#songlink-list") and not errors, "a song from a link: of a page with several, one is chosen", [offered, chosen, desk.is_visible("#songlink-list"), errors[:3]]); context.close()
 
     # ---- videos: their sound is taken out, and only that is kept
     context, films = new(900, 700); films.goto(URL + "#sound"); films.wait_for_function("window.slopLoaded"); films.click("label[for='draw-flat']")

@@ -116,9 +116,11 @@ button[aria-pressed="true"]{background:var(--ink);color:var(--sheet)}
 .layout[open] summary{margin-bottom:14px}
 .seg svg{display:block}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-#gh-link{flex:1 1 14rem;min-width:0;font:400 1rem/1.4 var(--mono);color:var(--ink);background:var(--paper);border:2px solid var(--ink);border-radius:0;padding:10px}
+#gh-link,#songlink{flex:1 1 14rem;min-width:0;font:400 1rem/1.4 var(--mono);color:var(--ink);background:var(--paper);border:2px solid var(--ink);border-radius:0;padding:10px}
 #gh-panel{display:grid;gap:12px}
 #gh-status.warn{color:var(--ink);border-left:6px solid var(--orange);padding-left:10px}
+.songs{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:19rem;overflow:auto}
+.songs button{width:100%;text-align:left;overflow-wrap:anywhere}
 .files{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:10px;align-items:start}
 .file{display:grid;gap:5px;width:100%;text-align:left;padding:6px;background:var(--paper)}
 .thumb{display:block;max-width:100%;height:auto;margin:0 auto;image-rendering:pixelated;background:#f8f6f1;border:1px solid var(--rule)}
@@ -451,6 +453,13 @@ dialog.box .end{justify-self:end}
     <button type="button" id="sound-example" hidden>Open the example</button>
     <button type="button" id="sound-clear" hidden>Clear</button>
   </div>
+  <form class="row" id="songlink-form" hidden>
+    <label class="label" for="songlink">From a link</label>
+    <input type="text" id="songlink" inputmode="url" enterkeyhint="go" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="https://example.org/song.mp3" aria-describedby="songlink-hint">
+    <button type="submit" id="songlink-go">Open</button>
+    <p class="hint" id="songlink-hint">Paste a link to a sound file or a video, or to a song's page on the Internet Archive, Wikimedia Commons or GitHub. Share link then passes on the song itself. Many sites do not let other pages load their files: from there, download the file and open it.</p>
+  </form>
+  <ol class="songs" id="songlink-list" aria-label="The songs on that page" hidden></ol>
   <div class="row" id="sound-song" hidden>
     <span id="song-name"></span>
     <div class="row" id="song-as" role="radiogroup" aria-labelledby="l-read-as">
@@ -960,9 +969,10 @@ import { thumbnail } from "./thumb.js";
 import { chartPdf, chartPlan, MAX_PAGES } from "./chart.js";
 import { partsAt, partGrid, tilesOf, drawInside, shortCode, plainNumber, sayTile } from "./inside.js";
 import { SoundReader, drawSound, medallion, sayAt, soundAround, withoutTaps, withConsonants, noteName, synth, packSound, unpackSound, SLICE, LOW_NOTE, HIGH_NOTE, MAX_SLICES } from "./sound.js";
-import { openEar, openSoundFile, playSound, prime, readTape, wakeAll, wakeTape } from "./audio.js";
+import { HEAVIEST, openEar, openSoundFile, playSound, prime, readTape, wakeAll, wakeTape } from "./audio.js";
 import { recordedIn, recordingOf, taped, tapesOf } from "./tape.js";
 import { openSongs } from "./songs.js";
+import { SOUND, addressIn, fetchSong, siteOf, songAt } from "./link.js";
 import { createStudio } from "./studio.js";
 import { ABOUT, NAME } from "./example.js";
 import { openShelf } from "./shelf.js";
@@ -1357,8 +1367,7 @@ function heard(fresh) {
 }
 async function startListening() {
   if (ear) return;
-  if (opening) { opening = null; studio.hold(false); }
-  stopPlaying(); forgetShared(); $("sound-back").hidden = true;
+  giveUp(); stopPlaying(); forgetShared(); $("sound-back").hidden = true;
   $("mic-start").disabled = true;
   let mic, reader;
   try { mic = await openEar((samples) => { if (ear && ear.reader === reader) heard(reader.push(samples)); }); }
@@ -1404,43 +1413,53 @@ $("sound-clear").addEventListener("click", () => { stopPlaying(); studio.clear()
 $("sound-back").addEventListener("click", () => studio.back());
 // ---- a sound file -------------------------------------------------------------
 // It is put on a tape and read from it (audio.js). Then it is drawn flat and laid in 3D alike, and Play plays the tape.
-let opening = null;       // the file that is being opened. If another one or the microphone comes in between, it is given up
+let opening = null;       // the file that is being opened. If another one or the microphone comes in between, it is given up. One that is still on its way from another site has a `stop`
+function giveUp() { if (!opening) return; if (opening.stop) opening.stop.abort(); opening = null; studio.hold(false); linkBusy(false); }
 const tapeNow = () => { const one = (inSpace() ? studio.slices : slices).find((s) => s.tape); return one ? one.tape : null; };
-async function openFile(file) {
-  if (!file) return;
+async function openFile(file, { from = "", voice = null, show = true } = {}) {
+  if (!file) return null;
+  let there = null;       // its tape, once it is drawn
+  giveUp(); if (!from) listSongs([]);
   const mine = opening = {}, painting = studio.id, lost = studio.laid ? [] : studio.slices.filter((s) => s.tape && s.tape.lost).map((s) => s.tape.id);
   stopListening(); studio.stop(); stopPlaying();
   if (mode !== "sound") setMode("sound");
   soundStatus.textContent = `Opening ${file.name}.`;
   studio.hold(true);
   try {
-    const tape = await openSoundFile(file);
-    if (opening === mine) await drawTape(tape, null, mine);
+    const tape = await openSoundFile(file); tape.from = from;
+    if (opening === mine && await drawTape(tape, voice, mine, { show })) there = tape;
     if (opening === mine && lost.includes(tape.id) && studio.bring(painting)) soundStatus.textContent = `${tape.name} is back, and Play plays it again.`;      // it was opened for the painting that had lost it
   }
   catch (e) { if (opening === mine) soundStatus.textContent = e.shown ? e.message : "Something went wrong with that file. Try another one."; }
   if (opening === mine) { opening = null; studio.hold(false); }
+  return there;
 }
-// Read a tape and draw it. `voice`: as one voice, or not; null leaves that to be found out.
-async function drawTape(tape, voice, mine) {
+// Read a tape and draw it. `voice`: as one voice, or not; null leaves that to be found out. `show`: bring it into view. Returns whether it is there, and there is something in it.
+async function drawTape(tape, voice, mine, { show = true } = {}) {
   const { name, short } = tape;
   await wakeTape(tape, songs.file);
-  if (tape.lost) { if (opening === mine) { soundStatus.textContent = `${name} is not in this browser any more. Open the file again to read it another way.`; showSong(); } return; }
+  if (tape.lost) { if (opening === mine) { soundStatus.textContent = `${name} is not in this browser any more. Open ${tape.from ? "its link" : "the file"} again to read it another way.`; showSong(); } return false; }
   const read = await readTape(tape, { voice, progress: (percent) => { if (opening === mine) soundStatus.textContent = `Reading ${name}: ${percent}%.`; } });
-  if (opening !== mine) return;
+  if (opening !== mine) return false;
   stopListening(); studio.stop(); stopPlaying();
   slices = read; forgetShared();
   studio.take(slices, { name: short, picture: inSpace() ? "" : flatPicture() });
-  convert(); showSong();
-  soundStatus.textContent = !sounding() ? `There is only silence in ${name}.`
-    : `${name} is open.${tape.cut ? " It is longer than ten minutes, so it is drawn up to there." : ""} Play plays the file itself, and ${inSpace() ? `its symbols light up as they are heard. To lay it where you look, step inside and choose “Paint with ${short}”.` : "a yellow frame goes along. Tap a symbol to play it from there."}`;
-  if (sounding()) (inSpace() ? $("stage-view") : $("h-pattern")).scrollIntoView({ block: inSpace() ? "center" : "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  convert(); showSong(); sayOpen(tape);
+  if (sounding() && show) lookAtSong();
+  return sounding();
 }
+function sayOpen(tape) {
+  soundStatus.textContent = !sounding() ? `There is only silence in ${tape.name}.`
+    : `${tape.name} is open.${tape.cut ? " It is longer than ten minutes, so it is drawn up to there." : ""} Play plays the file itself, and ${inSpace() ? `its symbols light up as they are heard. To lay it where you look, step inside and choose “Paint with ${tape.short}”.` : "a yellow frame goes along. Tap a symbol to play it from there."}`;
+  saySong();
+}
+const lookAtSong = () => (inSpace() ? $("stage-view") : $("h-pattern")).scrollIntoView({ block: inSpace() ? "center" : "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 // What the file is called, and how it was read. That can be changed, but not any more for what somebody has painted with it.
 function showSong() {
   const tape = mode === "sound" ? tapeNow() : null;
   $("sound-example").hidden = studio.lent; $("sound-song").hidden = !tape;
   if (!tape) return;
+  if (tape.lost && tape.from) $("songlink").value = tape.from;
   $("song-name").textContent = tape.count ? `${tape.name}, ${lasts(tape.seconds)}` : tape.name;
   $("song-as").hidden = !studio.laid || tape.lost; pick("read-as", tape.voice ? "voice" : "music");
   $("song-stays").textContent = tape.lost ? tape.gone : tape.stays === false ? "There is no room for this file in this browser: once the page is closed, its notes are played instead." : "";
@@ -1448,22 +1467,88 @@ function showSong() {
 $("sound-open").addEventListener("click", () => $("sound-file").click());
 // The song that came with the page, for somebody who has none at hand. A file that is still being opened is given up for it.
 $("sound-example").addEventListener("click", () => {
-  if (opening) { opening = null; studio.hold(false); }
+  giveUp(); listSongs([]);
   stopListening(); stopPlaying(); studio.lend(); lookAt();
 });
 $("sound-file").addEventListener("change", (e) => { const [file] = e.target.files || []; openFile(file); e.target.value = ""; });
-for (const r of document.querySelectorAll('input[name="read-as"]')) r.addEventListener("change", async () => {
+async function readAs(voice) {
+  giveUp();
   const tape = tapeNow(), mine = opening = {};
   studio.hold(true);
-  if (tape) await drawTape(tape, r.value === "voice", mine);
+  if (tape) await drawTape(tape, voice, mine);
   if (opening === mine) { opening = null; studio.hold(false); }
-});
+}
+for (const r of document.querySelectorAll('input[name="read-as"]')) r.addEventListener("change", () => readAs(r.value === "voice"));
 // It can also be dropped on the page, from wherever it is.
-const isSound = (type, name = "") => /^(audio|video)\//.test(type) || /\.(wav|mp3|m4a|aac|flac|og[ga]|opus|aiff?|caf|mp4|m4v|mov|webm)$/i.test(name);
+const isSound = (type, name = "") => /^(audio|video)\//.test(type) || SOUND.test(name);
 const carried = (e) => (e.dataTransfer ? [...e.dataTransfer.items].some((i) => i.kind === "file" && isSound(i.type)) : false), dropping = (on) => document.body.classList.toggle("dropping", on);
 addEventListener("dragover", (e) => { if (carried(e)) { e.preventDefault(); dropping(true); } });
 addEventListener("dragleave", (e) => { if (!e.relatedTarget) dropping(false); });
 addEventListener("drop", (e) => { dropping(false); const file = [...(e.dataTransfer ? e.dataTransfer.files : [])].find((f) => isSound(f.type, f.name)); if (file) { e.preventDefault(); openFile(file); } });
+// ---- a song from a link -------------------------------------------------------
+// The browser fetches the file from the other site, if that site lets it (link.js), and then it is opened like any other. It
+// keeps the link it is from. Share link passes that on, and so does the address of this page: #song= opens the song again.
+function linkBusy(on) { $("songlink-go").textContent = on ? "Stop" : "Open"; }
+// Of a page with several songs, which one.
+function listSongs(list) {
+  $("songlink-list").hidden = !list.length;
+  $("songlink-list").replaceChildren(...list.map(({ name, seconds: long, from }) => {
+    const li = document.createElement("li"), button = document.createElement("button");
+    button.type = "button"; button.textContent = long ? `${name}, ${lasts(long)}` : name;
+    button.addEventListener("click", () => { for (const b of $("songlink-list").querySelectorAll("button")) b.removeAttribute("aria-current"); button.setAttribute("aria-current", "true"); openLink(from, { listed: true }); });
+    li.append(button);
+    return li;
+  }));
+}
+// `seen`: somebody else sent this link, and this is the look that the stage had there (see openSharedSound); the song is then all that is shown.
+async function openLink(text, { voice = null, listed = false, seen = null } = {}) {
+  giveUp(); stopListening(); studio.stop(); stopPlaying(); $("sound-shared").hidden = $("sound-link").hidden = true;
+  if (!listed) { listSongs([]); $("songlink").value = text; }
+  const mine = opening = { stop: new AbortController() }, says = (words) => { if (opening === mine) soundStatus.textContent = words; };
+  linkBusy(true);
+  // Without the song there is what was there before; or, for somebody who came to this page by the link, what everybody finds here.
+  const over = (words) => { if (opening !== mine) return; giveUp(); asBefore(); soundStatus.textContent = words; };
+  try {
+    const at = addressIn(text, { safe: location.protocol === "https:" });
+    says(`Asking ${siteOf(at.href)} for it.`);
+    const kept = await keptFrom(at.href); if (opening !== mine) return;
+    if (kept) {
+      studio.bring(kept); giveUp(); const tape = tapeNow(); await tape.told;
+      if (tapeNow() !== tape) return;
+      if (voice !== null && tape.voice !== voice) await readAs(voice); else { showSong(); sayOpen(tape); if (!seen) lookAtSong(); }
+      if (seen && tapeNow() === tape) await showSent(tape, seen);
+      return;
+    }
+    const got = await songAt(at); if (opening !== mine) return;
+    if (got.list) { listSongs(got.list); over(`There are ${got.list.length} songs on that page. Choose one.`); return; }
+    const file = await fetchSong(got, { signal: mine.stop.signal, most: HEAVIEST, progress: (part) => says(`Loading ${got.name}${part === null ? "" : `: ${Math.floor(part * 100)}%`}.`) });
+    if (opening !== mine) return;
+    const tape = await openFile(file, { from: got.from, voice, show: !seen });
+    if (tape && seen && tapeNow() === tape) await showSent(tape, seen);
+  } catch (e) { over(e.shown ? e.message : "Something went wrong with that link. Try another one."); }
+}
+// Whoever followed a link to it has nothing left to do but to press Play, as with the song that comes with the page.
+async function showSent(tape, seen) {
+  if (inSpace()) studio.wear(seen);
+  let space = inSpace() && await studio.present(`${tape.name}, from ${siteOf(tape.from)}.`);
+  if (tapeNow() !== tape) return;
+  if (!space && inSpace()) { pick("draw", "flat"); soundView(); convert(); }
+  atHand(space);
+}
+function atHand(space) {
+  if (!space) $("h-pattern").closest(".sheet").scrollIntoView();
+  $(space ? "stage-example" : "play").focus({ preventScroll: true });      // so that Enter plays it
+}
+// The address stays, so that the page can be loaded again to try once more.
+function asBefore() { if (studio.slices.length) return; const { href } = location, { title } = document; studio.begin(); if (location.href !== href) sayWhere(href, title); }
+// One that was opened from this link before, and is still in this browser: its number on the shelf.
+async function keptFrom(from) {
+  const one = shelf.list().find((e) => e.laid && e.songs && e.songs[0].from === from);
+  return one && await songs.file(one.songs[0].id) ? one.id : null;
+}
+$("songlink-form").addEventListener("submit", (e) => { e.preventDefault(); if (opening && opening.stop) { giveUp(); asBefore(); soundStatus.textContent = "Stopped."; } else openLink($("songlink").value); });
+// While the song of a link is on its way, that is what is in view.
+const toLink = () => { if (opening && opening.stop) $("songlink-form").scrollIntoView({ block: "center" }); };
 // ---- playing a pattern, and sharing one -------------------------------------
 // Play makes sound of a flat drawing: of a file the file itself (tape.js), of what was sung the sound again, from its slices
 // (synth in sound.js), and of code its tune (tune.js, band.js). It plays all of it, or what was tapped: a phrase, one sound, or a program from one motif on.
@@ -1480,8 +1565,18 @@ function carolAsked() {
   return m ? (["line", "woven", "ribbon"].includes(m[1]) ? m[1] : "solid") : atCarol() && location.hash.length < 2 ? "solid" : "";
 }
 // The address and the title say what is shown, so that they can be shared as they are.
+let titled = NAMED;       // the title that a song gave the page
 function sayWhere(address, title) { if (window.claude) return; try { history.replaceState(null, "", address); } catch { /* the address stays; nothing else depends on it */ } document.title = title; }
-const sayCarol = () => { if (mode === "sound" && studio.lent && !atCarol()) sayWhere(carolLink(), NAMED); };
+const sayCarol = () => { if (mode === "sound" && studio.lent && !atCarol()) sayWhere(carolLink(), titled = NAMED); };
+// A song from a link, if that is what is shown: nobody has painted with it. Its own link says how it was read, and in which look it is shown: "in" on the stage, or, flat, "look" with the whole layout.
+const fromLink = () => { const tape = studio.laid && !studio.lent ? tapeNow() : null; return tape && tape.from ? tape : null; };
+const seenNow = () => { const { solid, thread, night, disco } = studio.seen; return [solid, night && "night", disco && "disco", !thread && "bare"].filter(Boolean).join(","); };
+const songLink = ({ from, voice }) => `${here()}#song=${encodeURIComponent(from)}&as=${voice ? "voice" : "music"}&${inSpace() ? `in=${seenNow()}` : `look=${LAYOUT_NAMES.map((name) => picked(name)).join(",")}`}`;
+const songTitle = ({ name }) => `${name} · See Your Slop`;
+function saySong() {
+  const tape = mode === "sound" && fromLink(), say = () => { if (mode === "sound" && fromLink() === tape && location.href !== songLink(tape)) sayWhere(songLink(tape), titled = songTitle(tape)); };
+  if (tape) { if (tape.count) say(); else tape.told.then(say); }      // of one from the shelf it is known a moment later how it was read
+}
 let playing = null;       // { whole, text, hears(seconds), was, free, frame, sound }: hears gives { at, boxes, name, words }, what is heard at that moment, where it is drawn, the function's name, and what the bar says of it
 const sounding = () => slices.some((s) => s.kind !== "quiet");
 function playButtons() {
@@ -1490,7 +1585,7 @@ function playButtons() {
   if (inSpace()) saveBtn.disabled = none || !!ear;
   $("paint-start").hidden = !inSpace() || !studio.able;
   const plays = space ? ["play", "open"].includes(studio.doing) : !!playing && playing.whole;
-  if (plays) sayCarol();
+  if (plays) { sayCarol(); saySong(); }
   $("play").textContent = plays ? "Stop" : "Play";
   $("tapped-play").textContent = playing && !(sound && playing.whole) ? "Stop" : sound && !songFromHere() ? "Play this" : "Play from here";
 }
@@ -1594,14 +1689,14 @@ $("tapped-play").addEventListener("click", () => {
 });
 // Sharing: the phone's own share sheet where there is one; otherwise the link is copied, or shown to be copied by hand.
 async function shareSound() {
-  const space = inSpace(), carol = studio.lent, url = carol ? carolLink(space ? "" : picked("look")) : (window.claude ? HOME : here()) + (space ? "#painting=" + studio.link() : "#sound=" + packSound(slices, layoutNow()));
+  const space = inSpace(), carol = studio.lent, song = fromLink(), url = carol ? carolLink(space ? "" : picked("look")) : song ? songLink(song) : (window.claude ? HOME : here()) + (space ? "#painting=" + studio.link() : "#sound=" + packSound(slices, layoutNow()));
   const say = (words) => { if (studio.full) { studio.say(words); return; } $("sound-shared").textContent = words; $("sound-shared").hidden = false; }, field = $("sound-link");
   field.hidden = true;
   if (navigator.share) {
-    try { await navigator.share({ title: carol ? NAMED : `${space ? "A sound painting" : "A sound drawing"} · See Your Slop`, url }); return; }
+    try { await navigator.share({ title: carol ? NAMED : song ? songTitle(song) : `${space ? "A sound painting" : "A sound drawing"} · See Your Slop`, url }); return; }
     catch (e) { if (e && e.name === "AbortError") return; }
   }
-  const notes = (space ? studio.slices : slices).length > MAX_SLICES ? "the notes of the first two minutes" : "the notes that were heard", holds = carol ? `It opens ${NAME}, ready to play.` : `It holds ${notes} and ${space ? "where you looked" : "the look of the drawing"}, not the sound.`;
+  const notes = (space ? studio.slices : slices).length > MAX_SLICES ? "the notes of the first two minutes" : "the notes that were heard", holds = carol ? `It opens ${NAME}, ready to play.` : song ? `It opens ${song.name}, straight from ${siteOf(song.from)}.` : `It holds ${notes} and ${space ? "where you looked" : "the look of the drawing"}, not the sound.`;
   try { await navigator.clipboard.writeText(url); say(`Link copied. ${holds}`); }
   catch { studio.close(); field.value = url; field.hidden = false; field.focus(); field.select(); say(`Copy this link. ${holds}`); }
 }
@@ -1619,6 +1714,13 @@ async function shareCode() {
 }
 // A link with a drawing or a painting in it: take the slices and the look from it. Returns whether the address held one.
 function openSharedSound() {
+  if (/^#song=/.test(location.hash) && !window.claude) {
+    const asks = new URLSearchParams(location.hash.slice(1)), words = (name) => (asks.get(name) || "").split(",").filter((word) => /^[a-z0-9.]+$/.test(word)), flat = words("look"), seen = words("in"), as = asks.get("as");
+    flat.forEach((value, k) => { if (LAYOUT_NAMES[k]) pick(LAYOUT_NAMES[k], value); });
+    pick("draw", flat.length ? "flat" : "solid"); if (mode === "sound") soundView();
+    openLink(asks.get("song"), { voice: as === "voice" ? true : as === "music" ? false : null, seen: { solid: seen[0], thread: !seen.includes("bare"), night: seen.includes("night"), disco: seen.includes("disco") } });
+    return true;
+  }
   const m = /^#(sound|painting)=(.*)$/.exec(location.hash);
   if (!m) return false;
   stopListening(); stopPlaying();
@@ -1640,7 +1742,7 @@ function openSharedSound() {
 // Once another sound takes its place, the address no longer says what is drawn.
 function forgetShared() {
   $("sound-shared").hidden = $("sound-link").hidden = true;
-  if (atCarol() || /^#(sound|painting)=/.test(location.hash)) sayWhere(here() + location.search + "#sound", document.title === NAMED ? "See Your Slop" : document.title);
+  if (atCarol() || /^#(sound|painting|song)=/.test(location.hash)) sayWhere(here() + location.search + "#sound", document.title === titled ? "See Your Slop" : document.title);
 }
 /**
  * Show the song that comes with the page to somebody who followed a link to it: all that is left to do is to press Play. In 3D
@@ -1648,14 +1750,13 @@ function forgetShared() {
  */
 async function showCarol(look) {
   const show = (draw) => { pick("draw", draw); if (mode === "sound") { soundView(); convert(); } else setMode("sound"); };
-  document.title = NAMED;
+  document.title = titled = NAMED;
   if (look === "solid") { show("solid"); if (!await studio.present()) look = "line"; }
   if (look !== "solid") {
     pick("look", look); studio.lend(); show("flat"); wakeAll(slices, songs.file);
-    $("h-pattern").closest(".sheet").scrollIntoView();
   }
   document.documentElement.classList.remove("to-carol");
-  $(look === "solid" ? "stage-example" : "play").focus({ preventScroll: true });      // so that Enter plays it
+  atHand(look === "solid");
 }
 // ---- painting in 3D ----------------------------------------------------------
 // The studio (studio.js) has the painting, the stage it stands on and the controls on the stage. The flat drawing
@@ -1668,7 +1769,7 @@ const filmBox = createFilmBox({ $, save: (blob, name) => saveFile(blob, name), m
 function paintingChanged(why) {
   const other = ["kept", "example", "cleared", "back"].includes(why);      // something else is on the stage than a moment ago
   if (other || why === "painted" || why === "link") slices = studio.slices;
-  if (why === "painted" || (other && !studio.lent)) forgetShared(); else if (other) { $("sound-shared").hidden = $("sound-link").hidden = true; sayCarol(); }
+  if (why === "painted" || (other && !studio.lent)) { forgetShared(); if (other) saySong(); } else if (other) { $("sound-shared").hidden = $("sound-link").hidden = true; sayCarol(); }
   if (other) soundStatus.textContent = why === "cleared" ? `Cleared.${studio.holds ? " The file is still open, to paint with." : ""}` : USUAL;
   if (why && why !== "cleared") lost = null;
   $("sound-back").hidden = !studio.cleared;
@@ -1976,7 +2077,7 @@ $("copy").addEventListener("click", async () => {
 });
 
 function setMode(next) {
-  if (mode === "sound" && next !== "sound") stopListening();
+  if (mode === "sound" && next !== "sound") { stopListening(); if (opening && opening.stop) { giveUp(); soundStatus.textContent = USUAL; } }
   mode = next === "write" || next === "sound" ? next : "read";
   pick("mode", mode);
   $("read").hidden = mode !== "read";
@@ -1993,11 +2094,11 @@ function setMode(next) {
   saveDraft();
   convert();
 }
-const modeInHash = () => (/^#(sound|painting)=/.test(location.hash) ? "sound" : ["#read", "#write", "#sound"].includes(location.hash) ? location.hash.slice(1) : null);
+const modeInHash = () => (/^#(sound|painting|song)=/.test(location.hash) ? "sound" : ["#read", "#write", "#sound"].includes(location.hash) ? location.hash.slice(1) : null);
 addEventListener("hashchange", () => {
   const look = carolAsked();
   if (look) { showCarol(look); return; }
-  if (openSharedSound()) { if (mode === "sound") convert(); else setMode("sound"); return; }
+  if (openSharedSound()) { if (mode === "sound") convert(); else setMode("sound"); toLink(); return; }
   const m = modeInHash();
   if (m && m !== mode) setMode(m);
 });
@@ -2050,7 +2151,7 @@ for (const r of document.querySelectorAll('input[name="style"]')) r.addEventList
 for (const r of document.querySelectorAll('input[name="out"]')) r.addEventListener("change", () => { showWritten(); saveDraft(); });
 for (const r of document.querySelectorAll('input[name="mode"]')) r.addEventListener("change", () => {
   const m = picked("mode");
-  if (atCarol()) sayWhere(`${here()}#${m}`, "See Your Slop"); else try { location.hash = m; } catch { /* the view still changes below */ }
+  if (atCarol() || /^#song=/.test(location.hash)) sayWhere(`${here()}#${m}`, "See Your Slop"); else try { location.hash = m; } catch { /* the view still changes below */ }
   setMode(m);
 });
 
@@ -2227,6 +2328,7 @@ let started = false;
 function saveDraft() {
   if (!started) return;
   try { localStorage.setItem(DRAFT, JSON.stringify({ v: 1, mode, out: picked("out"), guide: !$("legend").hidden, layout: layoutPicked(), space: spacePicked(), program: editor.program })); } catch { /* no storage here: nothing is lost but the draft */ }
+  if (/^#song=/.test(location.hash)) saySong();            // the address says in which look
 }
 function loadDraft() {
   try { const d = JSON.parse(localStorage.getItem(DRAFT) || "null"); return d && d.v === 1 ? d : null; } catch { return null; }
@@ -2264,13 +2366,13 @@ function start(saved) {
   markSample();
   const shared = window.claude ? null : new URLSearchParams(location.search).get("link");
   if (shared) pick("code-draw", new URLSearchParams(location.search).get("in") === "3d" ? "solid" : "flat");
-  ghForm.hidden = !!window.claude;
+  ghForm.hidden = $("songlink-form").hidden = !!window.claude;
   const look = window.claude ? "" : carolAsked();
   if (look) showCarol(look);
   else {
     if (!openSharedSound()) studio.begin(typeof saved.painting === "string" ? saved.painting : "");      // a link with a sound drawing in it brings its own look and layout; otherwise the stage has what it had when the page was left
     setMode(modeInHash() || (shared ? "read" : saved.mode || (draft && draft.mode) || "read"));
-    document.documentElement.classList.remove("to-carol");
+    document.documentElement.classList.remove("to-carol"); toLink();
   }
   parsersReady.then(() => { if (mode !== "sound") convert(); });
   if (shared) { ghLink.value = shared; ghShow(shared, { open: new URLSearchParams(location.search).get("file"), jump: false }); }

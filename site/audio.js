@@ -63,7 +63,9 @@ export async function openEar(take, { file = true } = {}) {
 // The page has a turn of its own twenty times a second, so that it stays awake. Timers would not do for that: in a window that is not in front they come once a second.
 let turned = 0;
 const turn = async () => { if (performance.now() - turned < 50) return; await new Promise((go) => { const { port1, port2 } = new MessageChannel(); port1.onmessage = () => { port1.close(); go(); }; port2.postMessage(0); }); turned = performance.now(); };
-const HEAVIEST = 160e6, LONG = LONGEST * SLICE;      // the largest file that is opened, in bytes, and the longest, in seconds. What it unpacks to takes 23 megabytes a minute
+/** The largest file that is opened, in bytes. */
+export const HEAVIEST = 160e6;
+const LONG = LONGEST * SLICE;      // and the longest, in seconds. What it unpacks to takes 23 megabytes a minute
 
 /** How long a sound file is, in seconds, as the browser's player says. NaN if it does not say. */
 function lengthOf(file) {
