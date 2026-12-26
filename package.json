@@ -4,7 +4,7 @@
   "description": "Reads Python, JavaScript and TypeScript as cross-stitch style patterns, and writes programs from motifs.",
   "type": "module",
   "scripts": {
-    "test": "node test/emit.test.mjs && node test/pieces.test.mjs && node test/github.test.mjs && node test/pattern.test.mjs && node test/inside.test.mjs && node test/sound.test.mjs && node test/music.test.mjs && node test/tape.test.mjs && node test/track.test.mjs && node test/space.test.mjs && node test/shelf.test.mjs && node test/songs.test.mjs && node test/strand.test.mjs && node test/unfold.test.mjs && node test/tune.test.mjs && node test/live.test.mjs && node test/film.test.mjs && node test/chart.test.mjs && node test/stamp.test.mjs",
+    "test": "node test/emit.test.mjs && node test/pieces.test.mjs && node test/github.test.mjs && node test/pattern.test.mjs && node test/inside.test.mjs && node test/sound.test.mjs && node test/music.test.mjs && node test/link.test.mjs && node test/tape.test.mjs && node test/track.test.mjs && node test/space.test.mjs && node test/shelf.test.mjs && node test/songs.test.mjs && node test/strand.test.mjs && node test/unfold.test.mjs && node test/tune.test.mjs && node test/live.test.mjs && node test/film.test.mjs && node test/chart.test.mjs && node test/stamp.test.mjs",
     "stamp": "node tools/stamp.mjs site _site",
     "render": "node tools/render.mjs",
     "serve": "python3 -m http.server 8765 --directory site"

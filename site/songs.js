@@ -48,8 +48,8 @@ export function openSongs(base = own(), { patience = 5000 } = {}) {
      * The tape of a song that is kept, by its number and its name. It is asleep: what is known of it comes a moment later,
      * and the sound itself with wakeTape in audio.js. `told` resolves to what was read from it, on this tape, or to null if it is not here any more.
      */
-    tape({ id, name }) {
-      const tape = new Tape({ id, name });
+    tape({ id, name, from }) {
+      const tape = new Tape({ id, name, from });
       tape.told = tried(() => known(id), null).then((song) => {
         if (!song) { tape.lost = true; return null; }
         Object.assign(tape, { count: song.count, cut: song.cut, voice: song.voice, beats: song.beats });

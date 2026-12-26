@@ -11,14 +11,14 @@
 //   seconds   how long it is, and `strokes` how many it has
 //   laid      nobody painted it: it was sung to be drawn flat, or is a sound file, and is laid around whoever looks at it in 3D
 //   picture   a data URL, or "" if there is none
-//   songs     the sound files it was made with, [{ id, name }], which are kept in songs.js; and `cues`: which part of it is from
-//             where in them (cuesOf in tape.js). Only if there are any
+//   songs     the sound files it was made with, [{ id, name, from }], which are kept in songs.js, `from` being the link that one was
+//             opened from, if it was; and `cues`: which part of it is from where in them (cuesOf in tape.js). Only if there are any
 
 const PLACE = "see-your-slop:painting:v1:", STAGE = "see-your-slop:on-stage:v1";
 
 const own = () => { try { return globalThis.localStorage || null; } catch { return null; } };
 const isKept = (e) => !!e && typeof e === "object" && typeof e.letters === "string" && e.letters !== "" && Number.isFinite(e.at);
-const songsIn = ({ songs, cues }) => (Array.isArray(songs) && Array.isArray(cues) && songs.length && cues.length && songs.every((s) => s && typeof s.id === "string" && typeof s.name === "string") && cues.every((c) => Array.isArray(c) && c.length === 4 && c.every((v) => Number.isInteger(v) && v >= 0)) ? { songs: songs.map(({ id, name }) => ({ id, name })), cues } : {});
+const songsIn = ({ songs, cues }) => (Array.isArray(songs) && Array.isArray(cues) && songs.length && cues.length && songs.every((s) => s && typeof s.id === "string" && typeof s.name === "string") && cues.every((c) => Array.isArray(c) && c.length === 4 && c.every((v) => Number.isInteger(v) && v >= 0)) ? { songs: songs.map(({ id, name, from }) => ({ id, name, ...(typeof from === "string" && from && { from }) })), cues } : {});
 const tidy = (e) => ({ ...songsIn(e), at: e.at, letters: e.letters, seconds: +e.seconds || 0, strokes: +e.strokes || 0, laid: !!e.laid, picture: typeof e.picture === "string" && e.picture.startsWith("data:image/") ? e.picture : "" });
 
 /** Open the shelf. `store` keeps strings under names, as localStorage does; null for none. */

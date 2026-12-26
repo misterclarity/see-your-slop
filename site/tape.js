@@ -27,19 +27,20 @@ const none = () => {};
  *   voice      whether it was read as one voice, and not as music
  *   id, file   its number among the songs that are kept (songs.js), and the file it is from
  *   url        for the one that came with the page (example.js): where its file is fetched from
+ *   from       the address that somebody opened it from (link.js), or ""; it can be passed on
  *   stays      false if there was no room to keep it
  * One that is kept can be asleep, and so can the one that came with the page: its samples are not there yet, and wakeTape in audio.js
  * brings them. If its file is gone, the tape is `lost`, and what was read from it is played from its notes. `told` resolves to
  * that: all its slices, on this tape.
  */
 export class Tape {
-  constructor({ name = "", channels = 1, samples = null, cut = false, id = "" }) { this.name = name; this.channels = channels; this.samples = samples; this.count = samples ? samples.length / channels / PER : 0; this.cut = cut; this.beats = []; this.voice = false; this.id = id; this.file = null; this.url = ""; this.stays = true; this.lost = false; this.tried = 0; this.told = this.waking = null; }
+  constructor({ name = "", channels = 1, samples = null, cut = false, id = "", from = "" }) { this.name = name; this.channels = channels; this.samples = samples; this.count = samples ? samples.length / channels / PER : 0; this.cut = cut; this.beats = []; this.voice = false; this.id = id; this.file = null; this.url = ""; this.from = from; this.stays = true; this.lost = false; this.tried = 0; this.told = this.waking = null; }
   get asleep() { return !this.samples && !this.lost; }
   /** What it is called where there is little room. */
   get short() { return this.name.length > 26 ? `${this.name.slice(0, 24)}…` : this.name; }
   get seconds() { return this.count * SLICE; }
   /** What is said when it is lost. */
-  get gone() { return this.url ? `${this.name} could not be fetched, so its notes are played.` : `${this.name} is not in this browser any more, so its notes are played. Open the file again to hear it.`; }
+  get gone() { return this.url ? `${this.name} could not be fetched, so its notes are played.` : `${this.name} is not in this browser any more, so its notes are played. Open ${this.from ? "its link" : "the file"} again to hear it.`; }
   /** So many samples from one place on, all channels as one, a number from -1 to 1 each. */
   mono(from, many, out = new Float32Array(many)) {
     const { channels, samples } = this, by = 1 / 32768 / channels;
@@ -89,10 +90,10 @@ export const taped = (slices) => slices.some((s) => s.tape);
 export const recorded = (slices) => slices.some((s) => s.tape && !s.tape.lost);
 /** The tapes that these slices are from, each once. */
 export const tapesOf = (slices) => [...new Set(slices.map((s) => s.tape).filter((tape) => tape && !tape.lost))];
-/** Which slice is from where, to be kept beside a painting: { songs: [{ id, name }], cues }, with [which song, from which slice on, its cue, how many] for each piece. */
+/** Which slice is from where, to be kept beside a painting: { songs: [{ id, name, from }], cues }, `from` only for one from a link, with [which song, from which slice on, its cue, how many] for each piece. */
 export function cuesOf(slices) {
   const pieces = piecesOf(slices, 0, slices.length, { lost: true }).filter((p) => p.tape), tapes = [...new Set(pieces.map((p) => p.tape))];
-  return { songs: tapes.map(({ id, name }) => ({ id, name })), cues: pieces.map((p) => [tapes.indexOf(p.tape), p.from, p.at, p.n]) };
+  return { songs: tapes.map(({ id, name, from }) => ({ id, name, ...(from && { from }) })), cues: pieces.map((p) => [tapes.indexOf(p.tape), p.from, p.at, p.n]) };
 }
 /** The same slices, on their tapes again: the songs that `cues` speaks of. */
 export function onTapes(slices, tapes, cues) {

@@ -53,7 +53,7 @@ export function createStudio({ $, shelf, songs, changed = () => {}, kept = () =>
   let stage = null, coming = null, full = false, shown = false, awake = null, turning = false;
   let chosen = null;                               // the symbol the view goes round, one of symbols()
   let filming = false;                             // whether the stage is being drawn for a film (reel)
-  let poster = false;                              // whether the example fills the window and waits for its Play button, as it does for whoever follows a link to it (see present)
+  let poster = "";                                 // what is said of a song that fills the window and waits for its Play button, as it does for whoever follows a link to it (see present)
   let program = null, other = null;                // a program that is shown in place of the painting (see weave), and the look of the side that is not shown
   let within = null;                               // a motif of the program that was opened: its statement hangs there now, as if it were a program (see enter)
   const paths = [], area = $("stage"), view = $("stage-view"), hand = $("stage-hand");
@@ -193,15 +193,16 @@ export function createStudio({ $, shelf, songs, changed = () => {}, kept = () =>
   function tour() {
     if (!stage) return;
     if (!program && empty()) lend();
-    if (poster) { poster = false; feel({ ask: false }); stage.view(true); hand.focus({ preventScroll: true }); } else open();
+    if (poster) { poster = ""; feel({ ask: false }); stage.view(true); hand.focus({ preventScroll: true }); } else open();
     play();
   }
   /**
-   * The example by itself, over the whole window and seen from outside, with a button that plays it: for whoever follows a
-   * link to it. Its file is fetched meanwhile, so that it begins at once. Resolves to whether it is there.
+   * A song by itself, over the whole window and seen from outside, with a button that plays it: for whoever follows a link to
+   * it. It is the one on the stage, of which `words` are said, or without any the example. Its file is fetched meanwhile, so
+   * that it begins at once. Resolves to whether it is there.
    */
-  async function present() {
-    close(); lend(); poster = true;
+  async function present(words = "") {
+    close(); if (!words) lend(); poster = words || `${ABOUT}.`;
     wakeAll(base.slices, songs.file);
     await open();
     if (!stage) close();
@@ -297,7 +298,7 @@ export function createStudio({ $, shelf, songs, changed = () => {}, kept = () =>
   // The first time it is wanted: load A-Frame and build the stage.
   function ready() {
     return coming ??= (async () => {
-      say(poster ? `Loading ${NAME}.` : "Loading the 3D stage.");
+      say(poster && source ? `Loading ${source.name}.` : "Loading the 3D stage.");
       try { stage = await createStage(view, hand, { frame, press: pressed, undo: back, steered: hint, worn: (on) => { if (!on && within) stage.arrive({ ...within.set, ...program.hung, slowly: false }); hint(); dress(); }, tap: tapped, deeper: () => enter(), loose: () => { chosen = null; hint(); dress(); } }); }
       catch (e) {
         coming = null;
@@ -348,7 +349,7 @@ export function createStudio({ $, shelf, songs, changed = () => {}, kept = () =>
     stop();
     if (within) { leave({ quietly: true }); redraw(); }
     if (stage && stage.wearing) stage.takeOff();
-    full = poster = false; area.classList.remove("full"); more(false); hand.tabIndex = -1; aside(false);
+    full = false; poster = ""; area.classList.remove("full"); more(false); hand.tabIndex = -1; aside(false);
     if (awake) awake.release().catch(() => {});
     if (stage) { stage.open(false); stage.view(false, { slowly: false }); rest(); idle(); }
     dress(); kept();
@@ -362,7 +363,7 @@ export function createStudio({ $, shelf, songs, changed = () => {}, kept = () =>
   // What to do next, in words.
   function hint() {
     if (!stage || !full || (doing && doing.kind === "open")) return;
-    if (poster) { say(`${ABOUT}. Each symbol is one of its notes, and lights up when it is heard.`); return; }
+    if (poster) { say(`${poster} Each symbol is one of its notes, and lights up when it is heard.`); return; }
     const touch = matchMedia("(pointer: coarse)").matches, steers = document.pointerLockElement === hand, one = `${touch ? "Tap" : "Click"} a symbol to go round it.`;
     if (program) {
       const looking = !stage.inside ? `Drag to go round the program, ${touch ? "pinch" : "scroll"} to go nearer or further.` : `${stage.byTurning ? "Turn to look around." : steers ? "The mouse steers. Escape lets it go." : touch ? "Drag to look around." : "Drag to look around, or click once and the mouse steers."} ${touch ? "Pinch" : "Scroll"} to go forward or back.`, deeper = within ? "" : ` ${touch ? "Tap it again" : steers ? "Click" : "Click it again"} to look inside.`;
@@ -383,7 +384,7 @@ export function createStudio({ $, shelf, songs, changed = () => {}, kept = () =>
     const kind = doing ? doing.kind : "", at = painting(), none = empty(), lent = guest === "example" && !program, song = !none && !at && longOne(), door = program || song;
     for (const name of ["st-back", "st-clear", "st-brush", "st-mix-tick"]) $(name).hidden = !!program;      // these are for painting
     hand.setAttribute("aria-label", `The 3D ${within ? "statement" : program ? "program" : "painting"}. The arrow keys look around, plus and minus go forward and back, Enter takes hold of the symbol ahead to go round it${within ? ", and Escape goes back to the program" : program ? " and, pressed again, looks inside it" : ", and the space bar presses the brush"}.`);
-    area.classList.toggle("painting", at); area.classList.toggle("program", !!program); area.classList.toggle("song", song); area.classList.toggle("laid", song && given()); area.classList.toggle("lent", lent); area.classList.toggle("poster", poster); area.classList.toggle("playing", kind === "play"); area.classList.toggle("dancing", kind === "live");
+    area.classList.toggle("painting", at); area.classList.toggle("program", !!program); area.classList.toggle("song", song); area.classList.toggle("laid", song && given()); area.classList.toggle("lent", lent); area.classList.toggle("poster", !!poster); area.classList.toggle("playing", kind === "play"); area.classList.toggle("dancing", kind === "live");
     $("st-go").textContent = at ? "Stop" : "Start painting";
     $("st-go").hidden = !!program || (!at && !!window.claude);   // inside Claude a page is not given the microphone
     $("st-with").hidden = !!program || at || !source; $("st-with").textContent = source ? `${source.at && !none ? "Paint on" : "Paint"} with ${source.name}` : "";
@@ -399,7 +400,7 @@ export function createStudio({ $, shelf, songs, changed = () => {}, kept = () =>
     $("st-share").hidden = !!program && !program.shared;         // only code that lies on GitHub has a link
     $("stage-open").textContent = program || !(none || lent) ? "Step inside" : "Paint in 3D";
     $("stage-open").hidden = program ? none : !!window.claude && (none || lent) && !source;      // there is then nothing to do inside
-    $("stage-example").hidden = !stage || (door ? none || kind === "play" : !(none || lent)); $("stage-example").textContent = door && !lent ? "Play it" : `Play ${NAME}`; $("stage-close").textContent = poster ? "See the page" : "Done";
+    $("stage-example").hidden = !stage || (door ? none || kind === "play" : !(none || lent)); $("stage-example").textContent = door && !lent ? (poster && source ? `Play ${source.name}` : "Play it") : `Play ${NAME}`; $("stage-close").textContent = poster ? "See the page" : "Done";
     $("st-thread-tick").hidden = !threads();
     if (stage) {
       stage.holding = at && byPress();
@@ -922,6 +923,8 @@ export function createStudio({ $, shelf, songs, changed = () => {}, kept = () =>
     fetch: () => (program ? null : wakeAll(base.slices, songs.file)),
     /** The looks that were chosen, for paintings and for programs: { solid, thread, night, disco } each, or null if there is none yet. The example's own is not among them. */
     get looks() { const here = whole(); return { painting: { ...(program ? other : here), ...own }, program: program ? here : other }; },
+    /** Show the painting in this look: { solid, thread, night, disco }, as `seen` gives it. */
+    wear(so) { if (program || !SOLIDS.includes(so.solid)) return; document.querySelector(`input[name="solid"][value="${so.solid}"]`).checked = true; $("st-mix").checked = false; light(so); base = inLook(base, look()); redraw(); dress(); relook(); },
     /** The look that programs had when somebody was here before. */
     remember(so) { if (!program && so && SOLIDS.includes(so.solid)) other = { solid: so.solid, thread: so.thread !== false, night: !!so.night, disco: !!so.disco, mix: false }; },
     /** Its number on the shelf, or null if it is not there. */
